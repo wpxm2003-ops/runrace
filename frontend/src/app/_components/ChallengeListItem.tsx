@@ -67,6 +67,17 @@ export function ChallengeListItem({
             🎁
           </span>
         ) : null}
+        {/* 페이서 봇 — 사람이 없어도 상대가 있다는 표시(인원 수에는 들어가지 않는다). */}
+        {c.hasPacer ? (
+          <span
+            role="img"
+            aria-label={t.races_pacer_badge}
+            title={t.races_pacer_badge}
+            className="shrink-0 leading-none"
+          >
+            🤖
+          </span>
+        ) : null}
       </div>
       <div className="mt-1 text-[11px] text-muted">
         {formatDateRange(c.startAt, c.endAt, locale)}

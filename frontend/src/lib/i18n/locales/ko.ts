@@ -179,6 +179,16 @@ export const ko = {
     rival_manage: "라이벌 관리",
     live_runner_count: (n: number) => `지금 ${n}명이 레이스 중`,
     live_runner_badge: "지금 레이스 중!",
+    pacer_name: (pace: string) => `페이서 ${pace}`,
+    pacer_bot_badge: "봇",
+    pacer_row_desc: (minutes: number) => `하루 ${minutes}분씩 달리는 가상 러너 · 순위 밖`,
+    pacer_result_beat: (pace: string) => `🤖 페이서(${pace})를 이겼어요!`,
+    pacer_result_tie: (pace: string) => `🤖 페이서(${pace})와 나란히 들어왔어요.`,
+    pacer_result_behind: (pace: string, gap: string) => `🤖 페이서(${pace})까지 ${gap}! 다음 레이스에서 따라잡아요.`,
+    pacer_form_label: "페이서 봇",
+    pacer_form_none: "없음",
+    pacer_form_desc: "정한 페이스로 하루 30분씩 달리는 봇이 상대로 들어와요. 참가자 수·순위·우승·기록에는 잡히지 않아요.",
+    races_pacer_badge: "페이서 봇 있음",
 
     // ── 크루 ──────────────────────────────
     crew_title: "크루",

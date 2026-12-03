@@ -180,6 +180,16 @@ export const ja: Translations = {
     rival_manage: "ライバル管理",
     live_runner_count: (n: number) => `現在${n}人がレース中`,
     live_runner_badge: "レース中！",
+    pacer_name: (pace: string) => `ペーサー ${pace}`,
+    pacer_bot_badge: "ボット",
+    pacer_row_desc: (minutes: number) => `1日${minutes}分走るバーチャルランナー・順位外`,
+    pacer_result_beat: (pace: string) => `🤖 ペーサー（${pace}）に勝ちました！`,
+    pacer_result_tie: (pace: string) => `🤖 ペーサー（${pace}）と並んでゴールしました。`,
+    pacer_result_behind: (pace: string, gap: string) => `🤖 ペーサー（${pace}）まで${gap}！次のレースで追いつこう。`,
+    pacer_form_label: "ペーサーボット",
+    pacer_form_none: "なし",
+    pacer_form_desc: "このペースで1日30分走るボットが相手として参加します。参加人数・順位・優勝・記録には含まれません。",
+    races_pacer_badge: "ペーサーボットあり",
 
     // ── クルー ─────────────────────────────
     crew_title: "クルー",

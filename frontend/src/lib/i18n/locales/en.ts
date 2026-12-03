@@ -180,6 +180,16 @@ export const en: Translations = {
     rival_manage: "Manage rivals",
     live_runner_count: (n: number) => `${n} runners racing now`,
     live_runner_badge: "Racing now!",
+    pacer_name: (pace: string) => `Pacer ${pace}`,
+    pacer_bot_badge: "Bot",
+    pacer_row_desc: (minutes: number) => `Virtual runner, ${minutes} min a day · not ranked`,
+    pacer_result_beat: (pace: string) => `🤖 You beat the pacer (${pace})!`,
+    pacer_result_tie: (pace: string) => `🤖 You finished level with the pacer (${pace}).`,
+    pacer_result_behind: (pace: string, gap: string) => `🤖 ${gap} to catch the pacer (${pace})! Get it next race.`,
+    pacer_form_label: "Pacer bot",
+    pacer_form_none: "None",
+    pacer_form_desc: "A bot that runs 30 minutes a day at this pace joins as your opponent. It never counts toward members, rankings, wins or records.",
+    races_pacer_badge: "Pacer bot included",
 
     // ── Crew ──────────────────────────────
     crew_title: "Crew",

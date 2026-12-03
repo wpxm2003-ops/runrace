@@ -29,4 +29,6 @@ public record ChallengeDetailResponse(
      * 라이브를 볼 자격이 없는 조회자(비인증·종료·크루 외부)에게는 0("지금 N명이 뛰는 중" 익명 표시용).
      */
     int liveRunnerCount,
-    List<MemberRow> members) {}
+    List<MemberRow> members,
+    /** 페이서 봇. 없으면 null. 사람 참가자(members·memberCount)에는 포함되지 않는다. */
+    PacerRow pacer) {}

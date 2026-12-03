@@ -86,11 +86,23 @@ public class Challenge {
   @Column(name = "crew_id")
   private Long crewId;
 
+  /**
+   * 페이서 봇 페이스(초/km). null이면 페이서 없음. 봇은 참가자 행이 없고 진행 거리는
+   * {@link Pacer}가 읽을 때 계산한다.
+   */
+  @Column(name = "pacer_pace_sec")
+  private Integer pacerPaceSec;
+
   // ── 도메인 메서드 ──────────────────────────────────────────────
 
   /** 주어진 사용자가 이 레이스의 방장(생성자)인지 여부. */
   public boolean isOwner(UUID userId) {
     return userId != null && creator.getId().equals(userId);
+  }
+
+  /** 페이서를 바꾸거나(값) 뗀다(null). 검증은 호출부({@link Pacer#requireValidOrNone})가 한다. */
+  public void changePacer(Integer pacerPaceSec) {
+    this.pacerPaceSec = pacerPaceSec;
   }
 
   /** 방 속성 일괄 수정 (제목·목표·정원·기간·내기). 수정 API 경로에서만 사용한다. */

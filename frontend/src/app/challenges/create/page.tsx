@@ -14,6 +14,8 @@ import { mapErrorMessage, reportAndDisplay } from "@/lib/api";
 import type { PrizeAwardType, PrizeFormItem } from "@/lib/api/types";
 import { PrizeEditorModal } from "@/app/challenges/_components/PrizeEditorModal";
 import { PrizeAccordionSection } from "@/app/challenges/_components/PrizeAccordionSection";
+import { PacerPicker } from "@/app/challenges/_components/PacerPicker";
+import { DEFAULT_PACER_PACE_SEC } from "@/lib/pacer";
 import { prizeMaxRank } from "@/lib/challengeForm";
 import { RACE_TEMPLATES, raceTemplateWindow, type RaceTemplate, type RaceTemplateKey } from "@/lib/raceTemplates";
 import { goalInputFromKm } from "@/lib/units";
@@ -38,6 +40,8 @@ export default function CreateChallengePage() {
   const [prizeOpen, setPrizeOpen] = useState(false);
   const [prizeModalOpen, setPrizeModalOpen] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState<RaceTemplateKey | null>(null);
+  // 페이서 봇 — 기본 1명(7:30/km). 0이면 없음.
+  const [pacerPaceSec, setPacerPaceSec] = useState<number>(DEFAULT_PACER_PACE_SEC);
   // 크루 홈에서 진입(?crew=1)하면 크루 내부 레이스로 생성 — 마운트 후 읽어 hydration mismatch 방지.
   // 크루가 공개되지 않은 로케일에서는 쿼리를 직접 붙여도 무시한다 — 허용하면 본인이 볼 수 없는
   // 크루 전용 레이스가 만들어진다(크루 화면은 라우트 가드로 막혀 있다).
@@ -105,7 +109,12 @@ export default function CreateChallengePage() {
     setSubmitting(true);
     try {
       const created = await createChallenge(
-        { ...form.getPayload(), langCd: locale, ...(crewMode ? { crewOnly: true } : {}) },
+        {
+          ...form.getPayload(),
+          langCd: locale,
+          pacerPaceSec,
+          ...(crewMode ? { crewOnly: true } : {}),
+        },
         user,
       );
       // 경품은 레이스 생성 후 별도 저장. 실패해도 레이스 생성은 유지하고 경고만.
@@ -118,7 +127,7 @@ export default function CreateChallengePage() {
       }
       invalidateChallengeLists();
       if (crewMode) invalidateCrewRaces(user.uid);
-      void track("race_created", { crew: crewMode });
+      void track("race_created", { crew: crewMode, pacer: pacerPaceSec > 0 });
       toast.success(t.create_success);
       triggerPushPrompt("race_created");
       nativeNavigate(crewMode ? "/crew" : "/challenges");
@@ -213,16 +222,19 @@ export default function CreateChallengePage() {
         stakeDisabledHint={t.reward_mutually_exclusive}
         onStakeOpenChange={setStakeOpen}
         extraSection={
-          <PrizeAccordionSection
-            prizes={prizes}
-            awardType={prizeAwardType}
-            maxRank={maxRank}
-            open={prizeOpen}
-            onToggle={() => setPrizeOpen((v) => !v)}
-            onEdit={() => { if (user) setPrizeModalOpen(true); }}
-            disabled={stakeSelected && !prizeSelected}
-            disabledHint={t.reward_mutually_exclusive}
-          />
+          <>
+            <PrizeAccordionSection
+              prizes={prizes}
+              awardType={prizeAwardType}
+              maxRank={maxRank}
+              open={prizeOpen}
+              onToggle={() => setPrizeOpen((v) => !v)}
+              onEdit={() => { if (user) setPrizeModalOpen(true); }}
+              disabled={stakeSelected && !prizeSelected}
+              disabledHint={t.reward_mutually_exclusive}
+            />
+            <PacerPicker value={pacerPaceSec} onChange={setPacerPaceSec} />
+          </>
         }
         submitNotice={t.create_solo_notice}
         submitLabel={t.create_btn}

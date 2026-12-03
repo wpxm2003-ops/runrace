@@ -80,7 +80,7 @@ SPA 안에서 화면을 옮길 때의 `page_view`는 GA4 웹 스트림의 향상
 
 | 이벤트 | 파라미터 | 발생 위치 | 시점 |
 | --- | --- | --- | --- |
-| `race_created` | `crew`: boolean | `app/challenges/create/page.tsx` | 레이스 생성 성공 |
+| `race_created` | `crew`: boolean, `pacer`: boolean(페이서 봇을 붙였는지) | `app/challenges/create/page.tsx` | 레이스 생성 성공 |
 | `race_joined` | `challengeId`, `crew`: boolean, `goal_km` | `app/challenges/_components/ChallengeDetailContent.tsx` | 레이스 참가 성공 |
 | `rival_added` | — | `app/rivals/_components/RivalAddSection.tsx` | 라이벌 추가 성공 |
 

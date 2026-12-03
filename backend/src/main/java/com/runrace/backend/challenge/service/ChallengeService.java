@@ -4,6 +4,7 @@ import com.runrace.backend.auth.AuthPrincipal;
 import com.runrace.backend.challenge.domain.Challenge;
 import com.runrace.backend.challenge.domain.ChallengeMember;
 import com.runrace.backend.challenge.domain.ChallengePrize;
+import com.runrace.backend.challenge.domain.Pacer;
 import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
 import com.runrace.backend.challenge.repository.ChallengePrizeRepository;
 import com.runrace.backend.challenge.repository.ChallengeRepository;
@@ -76,8 +77,29 @@ public class ChallengeService {
       String langCd,
       String stake,
       boolean crewOnly) {
+    return createRoom(
+        principal, title, goalKm, maxMembers, startAt, endAt, langCd, stake, crewOnly, null);
+  }
+
+  /**
+   * {@code pacerPaceSec}가 null·0이면 페이서 없이, 고를 수 있는 페이스면 페이서 봇 1명을 붙여 만든다.
+   * 페이서는 참가자 행을 만들지 않는다({@link Pacer} 참조).
+   */
+  @Transactional
+  public Challenge createRoom(
+      AuthPrincipal principal,
+      String title,
+      BigDecimal goalKm,
+      int maxMembers,
+      OffsetDateTime startAt,
+      OffsetDateTime endAt,
+      String langCd,
+      String stake,
+      boolean crewOnly,
+      Integer pacerPaceSec) {
     // 입력 검증
     validateRoomInput(title, goalKm, maxMembers, startAt, endAt);
+    Integer pacer = Pacer.requireValidOrNone(pacerPaceSec);
 
     // 크루 전용이면 생성자의 소속 크루에 귀속(미소속이면 여기서 막힌다)
     Long crewId = crewOnly ? requireOwnCrewId(principal) : null;
@@ -90,8 +112,8 @@ public class ChallengeService {
     ensureActiveRoomLimit(creator);
 
     // 방 저장
-    Challenge saved =
-        saveRoom(creator, title, goalKm, maxMembers, startAt, endAt, langCd, stake, crewId);
+    Challenge saved = saveRoom(
+        creator, title, goalKm, maxMembers, startAt, endAt, langCd, stake, crewId, pacer);
 
     // 방장을 첫 참가자로 등록
     challengeMemberRepository.save(newMember(saved, creator));
@@ -127,7 +149,8 @@ public class ChallengeService {
       OffsetDateTime endAt,
       String langCd,
       String stake,
-      Long crewId) {
+      Long crewId,
+      Integer pacerPaceSec) {
     Challenge challenge = Challenge.builder()
         .creator(creator)
         .createdAt(OffsetDateTime.now())
@@ -140,6 +163,7 @@ public class ChallengeService {
         .endAt(endAt)
         .stake(cleanStake(stake))
         .crewId(crewId)
+        .pacerPaceSec(pacerPaceSec)
         .build();
     return challengeRepository.save(challenge);
   }
@@ -165,9 +189,11 @@ public class ChallengeService {
 
     // 방 저장 — 스케줄러가 만드는 공개 레이스라 언어는 ko 고정, 내기·크루 귀속 없음.
     // (방장 활성 방 한도는 적용하지 않는다 — 사용자가 만든 방이 아니다.)
+    // 실사용자가 없어도 들어온 사람이 혼자 남지 않도록 페이서 봇을 기본으로 1명 붙인다.
     AppUser creator = appUserRepository.getRequired(creatorId);
-    Challenge saved =
-        saveRoom(creator, title, goalKm, maxMembers, startAt, endAt, "ko", null, null);
+    Challenge saved = saveRoom(
+        creator, title, goalKm, maxMembers, startAt, endAt, "ko", null, null,
+        Pacer.DEFAULT_PACE_SEC);
 
     // 방장을 첫 참가자로 등록
     challengeMemberRepository.save(newMember(saved, creator));
@@ -185,6 +211,24 @@ public class ChallengeService {
       OffsetDateTime startAt,
       OffsetDateTime endAt,
       String stake) {
+    return updateRoom(principal, id, title, goalKm, maxMembers, startAt, endAt, stake, null);
+  }
+
+  /**
+   * {@code pacerPaceSec}: null이면 페이서를 그대로 두고(이 필드를 모르는 구버전 화면 호환),
+   * 0이면 떼고, 고를 수 있는 페이스면 그 값으로 바꾼다.
+   */
+  @Transactional
+  public Challenge updateRoom(
+      AuthPrincipal principal,
+      Long id,
+      String title,
+      BigDecimal goalKm,
+      int maxMembers,
+      OffsetDateTime startAt,
+      OffsetDateTime endAt,
+      String stake,
+      Integer pacerPaceSec) {
     // 잠근 채로 읽는다 — 잠그지 않으면 정원 축소 검증과 저장 사이에 동시 참가가 끼어들어
     // "정원 < 실제 인원" 모순 상태가 될 수 있다(joinRoom과 같은 이유의 TOCTOU).
     Challenge challenge = challengeRepository.getRequiredForUpdate(id);
@@ -196,9 +240,14 @@ public class ChallengeService {
       throw ApiException.badRequest("max_members_too_small");
     }
 
+    Integer pacer = pacerPaceSec == null
+        ? challenge.getPacerPaceSec()
+        : Pacer.requireValidOrNone(pacerPaceSec);
+
     challenge.updateRoom(
         title.trim(), goalKm.setScale(3, RoundingMode.HALF_UP), maxMembers, startAt, endAt,
         cleanStake(stake));
+    challenge.changePacer(pacer);
     Challenge saved = challengeRepository.save(challenge);
     activityHistoryService.recordSelf(
         principal.userId(), ActivityAction.RACE_UPDATED, ActivityTargetType.RACE, id);

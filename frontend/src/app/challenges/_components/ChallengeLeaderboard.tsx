@@ -11,7 +11,13 @@ import { formatDistanceAmount } from "@/lib/units";
 import { formatHms } from "@/lib/paceMath";
 import { formatDateTimeMinute } from "@/lib/format";
 import { useCollapsibleList } from "@/lib/useCollapsibleList";
-import type { ChallengeMember } from "@/lib/api/types";
+import type { ChallengeMember, PacerInfo } from "@/lib/api/types";
+import {
+  boardEntries,
+  formatPacerPace,
+  pacerOutcome,
+  visibleBoardEntries,
+} from "@/lib/pacer";
 
 /** userId → 현재 사용자 기준 누적 전적. */
 export type HeadToHeadMap = Map<string, { wins: number; losses: number }>;
@@ -184,6 +190,105 @@ const MemberRow = memo(function MemberRow({
   );
 });
 
+/**
+ * 페이서 봇 한 줄 — 사람 행과 섞여 보이지 않게 순위 숫자 대신 🤖, "봇" 뱃지, 점선 테두리,
+ * 회색 진행바로 구분한다. 콕 찌르기·전적·라이브 뱃지는 없다(봇은 사용자가 아니다).
+ */
+const PacerBoardRow = memo(function PacerBoardRow({
+  pacer,
+  goalKm,
+}: {
+  pacer: PacerInfo;
+  goalKm: number;
+}) {
+  const { unit } = useUnit();
+  const { t, locale } = useLocale();
+  const pct = Math.min(100, Math.max(0, Number(pacer.progressPercent) || 0));
+  const pctLabel = Number.isInteger(pct) ? String(pct) : pct.toFixed(1);
+
+  return (
+    <div
+      className="rounded-xl border border-dashed border-zinc-300 bg-zinc-50 p-3"
+      data-testid="pacer-row"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <span className="shrink-0 text-lg leading-none" aria-hidden>
+            🤖
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="truncate text-sm font-medium text-zinc-700">
+                {t.pacer_name(formatPacerPace(pacer.paceSecPerKm, unit))}
+              </span>
+              <span className="shrink-0 rounded-pill bg-zinc-200 px-2 py-0.5 text-[10px] font-bold text-zinc-600">
+                {t.pacer_bot_badge}
+              </span>
+            </div>
+            <div className="mt-0.5 text-[11px] text-zinc-500">
+              {t.pacer_row_desc(pacer.dailyRunMinutes)}
+            </div>
+            {pacer.finished ? (
+              <div className="mt-0.5 text-[11px] font-medium text-zinc-500">
+                {t.detail_finished_badge}
+                {pacer.finishedAt ? ` · ${formatDateTimeMinute(pacer.finishedAt, locale)}` : ""}
+              </div>
+            ) : null}
+          </div>
+        </div>
+        <div className="shrink-0 text-right tabular-nums">
+          <div className="text-sm font-semibold text-zinc-700">{pctLabel}%</div>
+          <div className="mt-0.5 text-[11px] text-zinc-500">
+            {formatDistanceAmount(pacer.totalKm, unit)} / {formatDistanceAmount(goalKm, unit)} {unit}
+          </div>
+        </div>
+      </div>
+      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-zinc-200">
+        <div
+          className="h-full rounded-full bg-zinc-400 transition-all"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+    </div>
+  );
+});
+
+/**
+ * 끝난 레이스에서 나와 페이서 비교 한 줄. 졌을 때도 "…까지 N!"로 추격 프레이밍을 쓴다
+ * (결과 화면에서 패배감을 주지 않는다 — ResultSummary와 같은 원칙).
+ */
+const PacerResult = memo(function PacerResult({
+  me,
+  pacer,
+}: {
+  me: ChallengeMember;
+  pacer: PacerInfo;
+}) {
+  const { t } = useLocale();
+  const { unit } = useUnit();
+  const pace = formatPacerPace(pacer.paceSecPerKm, unit);
+  const outcome = pacerOutcome(me, pacer);
+  let text: string;
+  if (outcome.result === "beat") {
+    text = t.pacer_result_beat(pace);
+  } else if (outcome.result === "tie") {
+    text = t.pacer_result_tie(pace);
+  } else {
+    const gap = outcome.gapSec != null
+      ? formatHms(outcome.gapSec)
+      : `${formatDistanceAmount(outcome.gapKm ?? 0, unit)} ${unit}`;
+    text = t.pacer_result_behind(pace, gap);
+  }
+  return (
+    <div
+      className="mb-4 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-sm font-medium text-zinc-800"
+      role="status"
+    >
+      {text}
+    </div>
+  );
+});
+
 type ChallengeLeaderboardProps = {
   members: ChallengeMember[];
   goalKm: number;
@@ -191,6 +296,8 @@ type ChallengeLeaderboardProps = {
   hasEnded: boolean;
   /** 내 행 강조용 — 내 백엔드 userId (me.id). */
   myUserId: string | null;
+  /** 페이서 봇. 사람 목록 사이에 순위 밖 한 줄로 끼워 보여 준다. */
+  pacer?: PacerInfo | null;
   /** 종료된 레이스 — userId별 나와의 누적 전적(라이벌 참여자만). 미전달 시 전적 미표시. */
   headToHead?: HeadToHeadMap;
   /** 지정 시 다른 참가자에게 콕 찌르기 버튼 노출(진행 중·참여자일 때만 전달). */
@@ -257,6 +364,7 @@ export const ChallengeLeaderboard = memo(function ChallengeLeaderboard({
   hasStarted,
   hasEnded,
   myUserId,
+  pacer,
   headToHead,
   onNudge,
   nudgingId,
@@ -267,6 +375,12 @@ export const ChallengeLeaderboard = memo(function ChallengeLeaderboard({
   // 서버가 순위 순으로 내려주므로 앞에서 자르면 곧 상위 순위다.
   const { visible: visibleMembers, hiddenCount, expanded, toggle } =
     useCollapsibleList(members, COLLAPSED_RANKS);
+  // 페이서는 사람 순번을 밀어내지 않는다(봇은 순위 밖) — 접힘 개수도 사람 기준이다.
+  const entries = visibleBoardEntries(
+    boardEntries(members, pacer, hasStarted),
+    visibleMembers.length,
+  );
+  const me = myUserId ? members.find((m) => m.userId === myUserId) : undefined;
   const heading = !hasStarted
     ? t.detail_progress_scheduled
     : hasEnded
@@ -280,8 +394,14 @@ export const ChallengeLeaderboard = memo(function ChallengeLeaderboard({
         {hasEnded && myUserId ? (
           <ResultSummary members={members} myUserId={myUserId} unit={unit} />
         ) : null}
+        {hasEnded && me && pacer ? <PacerResult me={me} pacer={pacer} /> : null}
         <div className="flex flex-col gap-3">
-          {visibleMembers.map((m, idx) => {
+          {entries.map((entry) => {
+            if (entry.kind === "pacer") {
+              return <PacerBoardRow key="pacer" pacer={entry.pacer} goalKm={goalKm} />;
+            }
+            const m = entry.member;
+            const idx = entry.index;
             const hasProgress = Number(m.totalKm) > 0;
             return (
             <MemberRow

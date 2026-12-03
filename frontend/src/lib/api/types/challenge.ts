@@ -24,6 +24,8 @@ export type ChallengeListItem = {
   hasStake: boolean;
   /** 크루 전용 레이스인지 — 목록 '크루' 라벨용(내 레이스는 공개·크루 레이스가 섞여 나온다). */
   crewOnly: boolean;
+  /** 페이서 봇이 붙은 레이스인지 — 목록 🤖 표시용. 구버전 백엔드는 내려주지 않는다. */
+  hasPacer?: boolean;
 };
 
 /** 공개 목록 페이지 응답 (무한스크롤). */
@@ -123,6 +125,24 @@ export type ChallengeDetail = {
    * 라이브를 볼 자격이 없는 조회자(비인증·종료된 레이스·크루 외부)에게는 항상 0이다.
    */
   liveRunnerCount: number;
+  /**
+   * 페이서 봇(가상 참가자). 없으면 null. 사람 참가자(members·memberCount)에는 들어 있지 않고,
+   * 순위·우승자·전적·푸시 어디에도 잡히지 않는다. 구버전 백엔드는 내려주지 않는다.
+   */
+  pacer?: PacerInfo | null;
+};
+
+/** 레이스 상세의 페이서 봇 한 줄 — 사용자 id·닉네임이 없다(봇은 사용자가 아니다). */
+export type PacerInfo = {
+  /** 페이스(초/km). */
+  paceSecPerKm: number;
+  /** 하루에 달리는 시간(분). */
+  dailyRunMinutes: number;
+  totalKm: string | number;
+  progressPercent: string | number;
+  finished: boolean;
+  /** 완주 시각(ISO). 아직 완주 전이면 null. */
+  finishedAt: string | null;
 };
 
 export type ChallengeWorkoutListItem = {
@@ -185,6 +205,8 @@ export type ChallengeFormBody = {
   langCd?: string;
   /** true면 내 크루 내부 레이스로 생성(멤버 전용·공개 목록 제외). 생성에만 사용. */
   crewOnly?: boolean;
+  /** 페이서 봇 페이스(초/km). 0이면 페이서 없음(수정 시 뗌), 생략하면 수정 시 그대로 둔다. */
+  pacerPaceSec?: number;
 };
 
 
