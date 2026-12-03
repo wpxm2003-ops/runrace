@@ -21,4 +21,6 @@ public record ChallengeListItem(
      * 크루 전용 레이스인지 — 목록의 '크루' 라벨용. 내 레이스 목록은 공개 레이스와 크루
      * 레이스가 섞여 나오는데, 소속 크루명까지는 필요 없고 구분만 되면 되므로 boolean만 낸다.
      */
-    boolean crewOnly) {}
+    boolean crewOnly,
+    /** 페이서 봇이 붙은 레이스인지 — 목록의 '페이서' 표시용. */
+    boolean hasPacer) {}

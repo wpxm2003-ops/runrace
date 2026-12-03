@@ -180,6 +180,16 @@ export const es: Translations = {
     rival_manage: "Gestionar rivales",
     live_runner_count: (n: number) => `${n} corredores compitiendo ahora`,
     live_runner_badge: "¡Compitiendo ahora!",
+    pacer_name: (pace: string) => `Pacer ${pace}`,
+    pacer_bot_badge: "Bot",
+    pacer_row_desc: (minutes: number) => `Corredor virtual, ${minutes} min al día · sin puesto`,
+    pacer_result_beat: (pace: string) => `🤖 ¡Le ganaste al pacer (${pace})!`,
+    pacer_result_tie: (pace: string) => `🤖 Llegaste a la par del pacer (${pace}).`,
+    pacer_result_behind: (pace: string, gap: string) => `🤖 ¡${gap} para alcanzar al pacer (${pace})! A por él en la próxima.`,
+    pacer_form_label: "Bot pacer",
+    pacer_form_none: "Ninguno",
+    pacer_form_desc: "Un bot que corre 30 minutos al día a este ritmo entra como rival. No cuenta en participantes, clasificación, victorias ni registros.",
+    races_pacer_badge: "Con bot pacer",
 
     // ── Crew ──────────────────────────────
     crew_title: "Crew",

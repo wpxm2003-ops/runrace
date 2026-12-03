@@ -6,6 +6,8 @@ import { useChallengeForm } from "@/app/challenges/_components/useChallengeForm"
 import { useChallengeFormMessages } from "@/app/challenges/_components/useChallengeFormMessages";
 import { PrizeAccordionSection } from "@/app/challenges/_components/PrizeAccordionSection";
 import { PrizeEditorModal } from "@/app/challenges/_components/PrizeEditorModal";
+import { PacerPicker } from "@/app/challenges/_components/PacerPicker";
+import { NO_PACER } from "@/lib/pacer";
 import { useChallengeDetail, updateChallenge, invalidateChallengeLists, toDisplayError } from "@/lib/api";
 import { usePrizes, invalidatePrizes } from "@/lib/api/hooks";
 import { savePrizes } from "@/lib/api/prizes";
@@ -38,6 +40,8 @@ export default function ChallengeEditContent() {
   const [prizeOpen, setPrizeOpen] = useState(false);
   const [prizeModalOpen, setPrizeModalOpen] = useState(false);
   const [prizesModified, setPrizesModified] = useState(false);
+  // 페이서 봇(초/km, 0=없음). 상세를 받은 뒤 기존 값으로 채운다.
+  const [pacerPaceSec, setPacerPaceSec] = useState<number>(NO_PACER);
   const prizesInitializedRef = useRef(false);
 
   const { labels, hints, validationMsgs, validateOptions } =
@@ -69,6 +73,7 @@ export default function ChallengeEditContent() {
       endAt: detail.endAt ? toDateTimeInputValue(detail.endAt) : "",
       stake: detail.stake ?? "",
     });
+    setPacerPaceSec(detail.pacer?.paceSecPerKm ?? NO_PACER);
   }, [detail, id, unit, form]);
 
   // 기존 경품 한 번만 초기화
@@ -109,7 +114,7 @@ export default function ChallengeEditContent() {
     }
     setSubmitting(true);
     try {
-      await updateChallenge(id, form.getPayload(), user);
+      await updateChallenge(id, { ...form.getPayload(), pacerPaceSec }, user);
       if (prizesModified) {
         try {
           await savePrizes(id, prizes, prizeAwardType, user);
@@ -150,16 +155,19 @@ export default function ChallengeEditContent() {
         stakeDisabledHint={t.reward_mutually_exclusive}
         onStakeOpenChange={setStakeOpen}
         extraSection={
-          <PrizeAccordionSection
-            prizes={prizes}
-            awardType={prizeAwardType}
-            maxRank={maxRank}
-            open={prizeOpen}
-            onToggle={() => setPrizeOpen((v) => !v)}
-            onEdit={() => { if (user) setPrizeModalOpen(true); }}
-            disabled={stakeSelected && !prizeSelected}
-            disabledHint={t.reward_mutually_exclusive}
-          />
+          <>
+            <PrizeAccordionSection
+              prizes={prizes}
+              awardType={prizeAwardType}
+              maxRank={maxRank}
+              open={prizeOpen}
+              onToggle={() => setPrizeOpen((v) => !v)}
+              onEdit={() => { if (user) setPrizeModalOpen(true); }}
+              disabled={stakeSelected && !prizeSelected}
+              disabledHint={t.reward_mutually_exclusive}
+            />
+            <PacerPicker value={pacerPaceSec} onChange={setPacerPaceSec} disabled={!loaded} />
+          </>
         }
         submitLabel={t.edit_btn}
         submitBusyLabel={t.edit_btn_busy}

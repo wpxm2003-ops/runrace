@@ -180,6 +180,16 @@ export const zh: Translations = {
     rival_manage: "劲敌管理",
     live_runner_count: (n: number) => `现在有${n}人正在比赛`,
     live_runner_badge: "正在比赛！",
+    pacer_name: (pace: string) => `配速员 ${pace}`,
+    pacer_bot_badge: "机器人",
+    pacer_row_desc: (minutes: number) => `每天跑${minutes}分钟的虚拟跑者 · 不计排名`,
+    pacer_result_beat: (pace: string) => `🤖 你赢了配速员（${pace}）！`,
+    pacer_result_tie: (pace: string) => `🤖 你和配速员（${pace}）并列完成。`,
+    pacer_result_behind: (pace: string, gap: string) => `🤖 距离配速员（${pace}）还差${gap}！下次比赛追上它。`,
+    pacer_form_label: "配速机器人",
+    pacer_form_none: "无",
+    pacer_form_desc: "一个按此配速每天跑30分钟的机器人会作为对手加入。不计入参赛人数、排名、冠军和记录。",
+    races_pacer_badge: "有配速机器人",
 
     // ── 跑团 ──────────────────────────────
     crew_title: "跑团",

@@ -407,6 +407,7 @@ export default function ChallengeDetailContent() {
             hasStarted={detail.hasStarted}
             hasEnded={detail.hasEnded}
             myUserId={detail.currentUserId}
+            pacer={detail.pacer ?? null}
             headToHead={headToHead}
             onNudge={
               detail.isMember && detail.hasStarted && !detail.hasEnded ? onNudge : undefined

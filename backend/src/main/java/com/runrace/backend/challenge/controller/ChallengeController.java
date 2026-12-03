@@ -4,6 +4,7 @@ import com.runrace.backend.auth.AuthPrincipal;
 import com.runrace.backend.challenge.domain.Challenge;
 import com.runrace.backend.challenge.domain.ChallengeMember;
 import com.runrace.backend.challenge.domain.ChallengePhase;
+import com.runrace.backend.challenge.domain.Pacer;
 import com.runrace.backend.challenge.service.ChallengeService;
 import com.runrace.backend.challenge.service.ChallengeQueryService;
 import com.runrace.backend.challenge.service.ChallengeMembershipService;
@@ -22,6 +23,7 @@ import com.runrace.backend.challenge.dto.LiveProgressRequest;
 import com.runrace.backend.challenge.dto.LiveProgressResponse;
 import com.runrace.backend.challenge.dto.LiveSignalRequest;
 import com.runrace.backend.challenge.dto.MemberRow;
+import com.runrace.backend.challenge.dto.PacerRow;
 import com.runrace.backend.challenge.dto.PendingApprovalResponse;
 import com.runrace.backend.challenge.dto.RejectedApprovalResponse;
 import com.runrace.backend.challenge.dto.UpdateChallengeRequest;
@@ -82,7 +84,8 @@ public class ChallengeController {
             OffsetDateTime.parse(body.endAt()),
             body.langCd(),
             body.stake(),
-            Boolean.TRUE.equals(body.crewOnly()));
+            Boolean.TRUE.equals(body.crewOnly()),
+            body.pacerPaceSec());
     return ResponseEntity.ok(new CreateChallengeResponse(challenge.getId()));
   }
 
@@ -112,7 +115,8 @@ public class ChallengeController {
             body.maxMembers(),
             OffsetDateTime.parse(body.startAt()),
             OffsetDateTime.parse(body.endAt()),
-            body.stake());
+            body.stake(),
+            body.pacerPaceSec());
     return ResponseEntity.ok(new CreateChallengeResponse(challenge.getId()));
   }
 
@@ -282,7 +286,8 @@ public class ChallengeController {
         memberIds.contains(challenge.getId()),
         prizeIds.contains(challenge.getId()),
         challenge.getStake() != null && !challenge.getStake().isBlank(),
-        challenge.getCrewId() != null);
+        challenge.getCrewId() != null,
+        challenge.getPacerPaceSec() != null);
   }
 
   private ChallengeDetailResponse toDetailResponse(
@@ -348,7 +353,30 @@ public class ChallengeController {
         canLeave,
         detail.memberCount(),
         liveRunnerCount,
-        rows);
+        rows,
+        toPacerRow(challenge, detail.members(), now));
+  }
+
+  /** 페이서 봇 한 줄. 사람 참가자 목록·인원·순위와 별개로 계산한다({@link Pacer}). */
+  private PacerRow toPacerRow(
+      Challenge challenge, List<ChallengeMember> members, OffsetDateTime now) {
+    Integer pace = challenge.getPacerPaceSec();
+    if (pace == null) return null;
+    OffsetDateTime lastFinishedAt = members.stream()
+        .map(ChallengeMember::getFinishedAt)
+        .filter(java.util.Objects::nonNull)
+        .max(Comparator.naturalOrder())
+        .orElse(null);
+    OffsetDateTime at = Pacer.evaluationTime(challenge, lastFinishedAt, now);
+    Pacer.Snapshot snap = Pacer.snapshot(
+        challenge.getStartAt(), challenge.getEndAt(), challenge.getGoalKm(), pace, at);
+    return new PacerRow(
+        pace,
+        Pacer.DAILY_RUN_SEC / 60,
+        snap.km(),
+        challengeQueryService.progressPercent(snap.km(), challenge),
+        snap.finished(),
+        IsoTime.formatOrNull(snap.finishedAt()));
   }
 
   /**
