@@ -131,6 +131,11 @@ const COPY: Record<Locale, Record<SeoPage, Copy>> = {
   },
 };
 
+/** 로케일별 제목·설명 원문(JSON-LD 등 메타데이터 밖에서도 같은 문구를 쓰기 위해). */
+export function pageCopy(page: SeoPage, locale: Locale): Copy {
+  return COPY[locale][page];
+}
+
 /** 접두사 없는 경로가 한국어. 나머지는 `/{locale}` 접두사. */
 export function localizedPath(page: SeoPage, locale: Locale): string {
   const path = PATHS[page];
@@ -138,11 +143,37 @@ export function localizedPath(page: SeoPage, locale: Locale): string {
   return `/${locale}${path}`;
 }
 
-/** hreflang 맵 — 같은 페이지의 모든 언어 버전을 서로 묶어 준다. */
+/**
+ * hreflang 맵 — 같은 페이지의 모든 언어 버전을 서로 묶어 준다.
+ * `x-default`는 언어가 맞지 않는 방문자에게 보여 줄 기본 버전 — 대표 언어인 한국어 경로를 가리킨다.
+ */
 function languageAlternates(page: SeoPage): Record<string, string> {
-  return Object.fromEntries(
-    LOCALES.map(({ code }) => [code, localizedPath(page, code)]),
-  );
+  return {
+    ...Object.fromEntries(LOCALES.map(({ code }) => [code, localizedPath(page, code)])),
+    "x-default": localizedPath(page, "ko"),
+  };
+}
+
+const OG_IMAGE = { url: "/og-image.png", width: 1200, height: 630 };
+
+/** og:*와 twitter:*를 같은 문구로 맞춘다 — 루트 layout의 기본값(한국어 고정)을 페이지마다 덮어쓴다. */
+function socialMetadata(title: string, description: string, url: string): Pick<Metadata, "openGraph" | "twitter"> {
+  return {
+    openGraph: {
+      title,
+      description,
+      url,
+      siteName: "RunRace",
+      type: "website",
+      images: [OG_IMAGE],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [OG_IMAGE.url],
+    },
+  };
 }
 
 /** 제목 문자열만 필요할 때(루트 layout의 title.template 기본값 등). */
@@ -159,36 +190,56 @@ export function pageMetadata(page: SeoPage, locale: Locale): Metadata {
     title: page === "home" ? { absolute: title } : title,
     description,
     alternates: { canonical: url, languages: languageAlternates(page) },
-    openGraph: {
-      title,
-      description,
-      url,
-      siteName: "RunRace",
-      type: "website",
-      images: [{ url: "/og-image.png", width: 1200, height: 630 }],
-    },
+    ...socialMetadata(title, description, url),
   };
 }
 
-/** Metadata for a concrete child route that should not inherit its parent's canonical URL. */
-export function pageMetadataAtPath(
-  page: SeoPage,
-  locale: Locale,
-  path: string,
-): Metadata {
-  const { title, description } = COPY[locale][page];
+/**
+ * 한국어로만 있는 공개 페이지. 언어별 URL이 없어 hreflang을 달지 않는다.
+ * 페이지마다 제목이 달라야 검색 결과에서 서로 구분된다(/guides/app·/guides/ios가 같은 제목이던 문제).
+ */
+export type KoOnlyPage = "tools" | "treadmillPace" | "training" | "guideApp" | "guideIos";
+
+export const KO_ONLY_PAGES: Record<KoOnlyPage, Copy & { path: string }> = {
+  tools: {
+    path: "/tools",
+    title: "러닝 계산기 — 페이스 계산·트레드밀 속도 변환",
+    description:
+      "로그인 없이 쓰는 무료 러닝 계산기 모음. 페이스 계산기, 트레드밀 속도-페이스(min/km) 환산표를 제공해요.",
+  },
+  treadmillPace: {
+    path: "/tools/treadmill-pace",
+    title: "트레드밀 속도 변환 — km/h를 페이스(min/km)로",
+    description:
+      "트레드밀 속도 km/h를 러닝 페이스 min/km와 mph로 즉시 변환하세요. 5.0~16.0 km/h 환산표와 5km 예상 시간까지 제공하는 무료 계산기.",
+  },
+  training: {
+    path: "/training",
+    title: "NSM 코치 — 노르웨이식 훈련 페이스·주간 스케줄 계산기",
+    description:
+      "최근 5K·10K·하프 기록으로 역치 페이스를 계산하고, 노르웨이식(NSM) Sub-T 인터벌 주간 훈련 스케줄을 자동으로 만들어 드려요. 로그인 없이 무료로 사용하세요.",
+  },
+  guideApp: {
+    path: "/guides/app",
+    title: "RunRace 사용법 — 기록·레이스·라이벌·크루·NSM 코치",
+    description:
+      "GPS 러닝 기록, 친구와의 거리 레이스, 라이벌 전적, 크루 대항전, NSM 코치 훈련까지 RunRace 기능별 사용법을 한 페이지에 정리했어요.",
+  },
+  guideIos: {
+    path: "/guides/ios",
+    title: "iPhone에서 RunRace 쓰기 — 홈 화면 추가 방법",
+    description:
+      "App Store 앱 없이 iPhone Safari에서 RunRace를 홈 화면에 추가해 전체화면으로 쓰는 방법과 달릴 때 주의할 점을 안내해요.",
+  },
+};
+
+export function koOnlyPageMetadata(page: KoOnlyPage): Metadata {
+  const { path, title, description } = KO_ONLY_PAGES[page];
   return {
     title,
     description,
     alternates: { canonical: path },
-    openGraph: {
-      title,
-      description,
-      url: path,
-      siteName: "RunRace",
-      type: "website",
-      images: [{ url: "/og-image.png", width: 1200, height: 630 }],
-    },
+    ...socialMetadata(title, description, path),
   };
 }
 

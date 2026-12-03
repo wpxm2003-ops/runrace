@@ -1,0 +1,33 @@
+# RunRace
+
+> RunRace(런레이스)는 러닝을 기록하고 친구·크루와 거리로 겨루는 무료 러닝 앱이다. Android 앱(Google Play)과 웹(https://runrace.co.kr)에서 쓸 수 있고, iPhone에서는 Safari로 홈 화면에 추가해 웹앱으로 쓴다.
+> RunRace is a free running app for tracking runs and racing friends on distance. Available as an Android app and on the web; on iPhone it runs as a home-screen web app.
+
+## 핵심 기능 (Features)
+
+- 친구와 거리 레이스: 목표 거리·기간·인원을 정해 레이스를 만들거나 공개 레이스에 참가한다. 내기·경품을 설정할 수 있고 진행 중 순위와 거리 차이를 실시간으로 본다.
+- 크루 대항전: 크루를 만들거나 초대 코드로 가입해 주간 보드·활동 히트맵으로 멤버 기록을 함께 본다. 크루 전용 레이스를 열고 다른 크루에 대항전을 신청한다. (현재 한국어 사용자 전용)
+- 라이벌 전적: 닉네임으로 라이벌을 등록하면 함께 참가한 레이스의 승·패와 승률이 쌓인다.
+- NSM 코치: 최근 5K·10K·하프 기록과 주간 운동량으로 역치 페이스와 노르웨이식(NSM) 주간 훈련 스케줄을 계산한다. 계산은 로그인 없이 가능하다.
+- GPS 러닝 기록: 야외 러닝의 거리·시간·페이스·경로를 GPS로 기록한다. 러닝머신 운동은 거리와 시간을 직접 입력해 같은 통계에 합산한다.
+- 무료: 앱과 웹 모두 무료다.
+
+## 공개 페이지 (Public pages)
+
+- [홈](https://runrace.co.kr/): 서비스 소개 (English: https://runrace.co.kr/en, Español: https://runrace.co.kr/es, 日本語: https://runrace.co.kr/ja, 中文: https://runrace.co.kr/zh)
+- [러닝 페이스 계산기](https://runrace.co.kr/tools/pace-calculator): 목표 시간 ↔ 페이스 변환, 구간 통과 시간, 페이스별 완주 시간표 (English: https://runrace.co.kr/en/tools/pace-calculator)
+- [트레드밀 속도 변환](https://runrace.co.kr/tools/treadmill-pace): km/h ↔ 페이스(min/km) ↔ mph 환산표
+- [러닝 계산기 목록](https://runrace.co.kr/tools)
+- [NSM 코치](https://runrace.co.kr/training): 노르웨이식 훈련 페이스·주간 스케줄 계산기
+- [RunRace 사용법](https://runrace.co.kr/guides/app): 기록·레이스·라이벌·크루·NSM 코치 기능별 안내
+- [iPhone에서 쓰기](https://runrace.co.kr/guides/ios): Safari 홈 화면 추가 방법
+- [이용 가이드 목록](https://runrace.co.kr/guides)
+- [개인정보처리방침](https://runrace.co.kr/privacy)
+
+## 앱 (App)
+
+- [Google Play: RunRace](https://play.google.com/store/apps/details?id=com.runrace.app): Android 앱
+
+## Optional
+
+- [Sitemap](https://runrace.co.kr/sitemap.xml)

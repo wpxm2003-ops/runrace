@@ -1,12 +1,16 @@
 import type { Metadata } from "next";
-import { pageMetadataAtPath } from "@/lib/seo";
+import { JsonLd } from "@/app/_components/JsonLd";
+import { koOnlyPageMetadata } from "@/lib/seo";
+import { KO_CRUMBS } from "@/lib/seoPages";
+import { breadcrumbJsonLd } from "@/lib/structuredData";
 
-export const metadata: Metadata = pageMetadataAtPath(
-  "guides",
-  "ko",
-  "/guides/app",
-);
+export const metadata: Metadata = koOnlyPageMetadata("guideApp");
 
 export default function AppGuideLayout({ children }: { children: React.ReactNode }) {
-  return children;
+  return (
+    <>
+      <JsonLd data={breadcrumbJsonLd("ko", KO_CRUMBS.guideApp)} />
+      {children}
+    </>
+  );
 }

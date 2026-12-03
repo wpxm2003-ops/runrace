@@ -1,24 +1,17 @@
 import type { Metadata } from "next";
+import { JsonLd } from "@/app/_components/JsonLd";
 import TreadmillPaceContent from "../_components/TreadmillPaceContent";
+import { koOnlyPageMetadata } from "@/lib/seo";
+import { KO_CRUMBS } from "@/lib/seoPages";
+import { breadcrumbJsonLd } from "@/lib/structuredData";
 
-const TITLE = "트레드밀 속도 변환 — km/h를 페이스(min/km)로";
-const DESCRIPTION =
-  "트레드밀 속도 km/h를 러닝 페이스 min/km와 mph로 즉시 변환하세요. 5.0~16.0 km/h 환산표와 5km 예상 시간까지 제공하는 무료 계산기.";
-
-export const metadata: Metadata = {
-  title: TITLE,
-  description: DESCRIPTION,
-  alternates: { canonical: "/tools/treadmill-pace" },
-  openGraph: {
-    title: TITLE,
-    description: DESCRIPTION,
-    url: "/tools/treadmill-pace",
-    siteName: "RunRace",
-    type: "website",
-    images: [{ url: "/og-image.png", width: 1200, height: 630 }],
-  },
-};
+export const metadata: Metadata = koOnlyPageMetadata("treadmillPace");
 
 export default function TreadmillPacePage() {
-  return <TreadmillPaceContent />;
+  return (
+    <>
+      <JsonLd data={breadcrumbJsonLd("ko", KO_CRUMBS.treadmillPace)} />
+      <TreadmillPaceContent />
+    </>
+  );
 }

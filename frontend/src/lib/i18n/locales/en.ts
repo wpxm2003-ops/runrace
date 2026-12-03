@@ -1142,4 +1142,33 @@ export const en: Translations = {
       "The Norwegian Singles Method builds on easy running, adding 2–3 sub-threshold interval sessions spread across the week. Instead of occasional all-out workouts, you repeat manageable efforts often — steadily raising your threshold without wrecking recovery.",
     nsm_seo_body2:
       "NSM Coach estimates your threshold pace from a recent 5K, 10K, or half-marathon effort, then builds a weekly schedule of sub-T intervals and easy runs. You can calculate without signing in; save the plan to get today's session every day.",
+    // ── 검색·AI 노출용 공개 본문 ──────────────
+    pace_faq_title: "Frequently asked questions",
+    pace_faq: [
+      { q: "How do I calculate my running pace?", a: "Divide your finish time by the distance in kilometres to get your pace per km. For example, 10 km in 55 minutes is 55 ÷ 10 = 5.5 minutes, or 5:30 per km." },
+      { q: "What pace do I need for a sub-4 marathon?", a: "To run 42.195 km in under 4 hours you need about 5:41 per km. Holding that pace all the way finishes in 3 hours 59 minutes." },
+      { q: "What pace is a 2-hour half marathon?", a: "Running 21.0975 km in 2 hours takes about 5:41 per km — the same pace as a sub-4 marathon." },
+      { q: "How do I convert pace to speed (km/h)?", a: "Speed in km/h is 60 divided by your pace in minutes. A 6:00/km pace is 10 km/h, and 5:00/km is 12 km/h." },
+    ],
+    guide_ios_howto_name: "Add RunRace to your iPhone home screen",
+    guide_app_list_desc: "A walk through RunRace's main features: GPS run tracking, distance races with friends, rival records and NSM Coach training. Start here if you have just installed the app.",
+    guide_ios_list_desc: "On iPhone, open RunRace in Safari and add it to your home screen to use it full screen like an app. This guide covers the steps and why the screen must stay on while you run.",
+    tools_pace_card_long: "Enter a target finish time to get the pace you need, or a pace to get your expected finish time. Works for 5K, 10K, half and full marathon or any custom distance, with split times and a pace chart.",
+    tools_tm_card_long: "Converts treadmill speed (km/h) into running pace (min/km) and mph. Includes a 5.0–16.0 km/h conversion table and the expected 5 km time.",
+    home_intro_title: "What is RunRace?",
+    home_intro_lead: "RunRace is a running app for tracking your runs and racing friends on distance. Even solo runs count toward races and head-to-head records, so running feels like a game.",
+    home_intro_features: [
+      { key: "race", title: "Distance races with friends", body: "Create a race with a target distance, period and number of runners, or join a public race. You can add a bet or prizes, and follow rankings and distance gaps in real time while it runs." },
+      { key: "crew", title: "Crew battles", body: "Create a crew or join with an invite code to see members' runs on a weekly board and activity heatmap. Open crew-only races and challenge other crews." },
+      { key: "rival", title: "Rival records", body: "Add someone as a rival by nickname to build up wins, losses and win rate from the races you both joined." },
+      { key: "nsm", title: "NSM Coach", body: "Calculates your threshold pace and a weekly Norwegian singles (NSM) training schedule from a recent 5K, 10K or half-marathon time and your weekly volume. No sign-in needed to calculate." },
+      { key: "gps", title: "GPS run tracking", body: "Outdoor runs are recorded with GPS: distance, time, pace and route. For treadmill runs, enter distance and time and they count toward the same records and stats." },
+    ],
+    home_intro_free_title: "Free · Android app and web",
+    home_intro_free_body: "RunRace is free. Use it as an Android app (Google Play) or in a web browser; on iPhone, add it to your home screen from Safari and use it as a web app.",
+    home_intro_play_cta: "Get it on Google Play",
+    home_intro_ios_cta: "Using RunRace on iPhone",
+    not_found_title: "Page not found",
+    not_found_desc: "This address has changed or doesn't exist. Please start again from the home page.",
+    not_found_home: "Go to home",
 };

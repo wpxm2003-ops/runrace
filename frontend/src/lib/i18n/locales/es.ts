@@ -1142,4 +1142,33 @@ export const es: Translations = {
       "El método noruego de singles se basa en rodajes suaves, añadiendo 2–3 sesiones de intervalos sub-umbral repartidas en la semana. En lugar de entrenos agotadores ocasionales, repites esfuerzos manejables con frecuencia, elevando tu umbral sin arruinar la recuperación.",
     nsm_seo_body2:
       "NSM Coach estima tu ritmo umbral a partir de un esfuerzo reciente de 5K, 10K o media maratón, y crea un plan semanal con intervalos sub-T y rodajes suaves. Puedes calcular sin iniciar sesión; guarda el plan para recibir la sesión de cada día.",
+    // ── 검색·AI 노출용 공개 본문 ──────────────
+    pace_faq_title: "Preguntas frecuentes",
+    pace_faq: [
+      { q: "¿Cómo se calcula el ritmo de carrera?", a: "Divide tu tiempo final entre la distancia en kilómetros y obtendrás el ritmo por km. Por ejemplo, 10 km en 55 minutos son 55 ÷ 10 = 5,5 minutos, es decir, 5:30 por km." },
+      { q: "¿Qué ritmo necesito para un maratón por debajo de 4 horas?", a: "Para correr 42,195 km en menos de 4 horas necesitas unos 5:41 por km. Si mantienes ese ritmo hasta el final, terminas en 3 horas y 59 minutos." },
+      { q: "¿Qué ritmo es una media maratón en 2 horas?", a: "Correr 21,0975 km en 2 horas requiere unos 5:41 por km, el mismo ritmo que un maratón por debajo de 4 horas." },
+      { q: "¿Cómo convierto el ritmo en velocidad (km/h)?", a: "La velocidad en km/h es 60 dividido entre tu ritmo en minutos. Un ritmo de 6:00/km equivale a 10 km/h, y 5:00/km a 12 km/h." },
+    ],
+    guide_ios_howto_name: "Añade RunRace a la pantalla de inicio del iPhone",
+    guide_app_list_desc: "Recorrido por las funciones principales de RunRace: registro de carreras con GPS, carreras de distancia con amigos, historial contra rivales y entrenamiento con NSM Coach. Empieza aquí si acabas de instalar la app.",
+    guide_ios_list_desc: "En iPhone, abre RunRace en Safari y añádelo a la pantalla de inicio para usarlo a pantalla completa como una app. Te explicamos los pasos y por qué la pantalla debe seguir encendida mientras corres.",
+    tools_pace_card_long: "Introduce un tiempo objetivo para obtener el ritmo necesario, o un ritmo para obtener el tiempo final estimado. Sirve para 5K, 10K, media, maratón o cualquier distancia, con tiempos parciales y tabla de ritmos.",
+    tools_tm_card_long: "Convierte la velocidad de la cinta (km/h) en ritmo de carrera (min/km) y mph. Incluye una tabla de 5,0 a 16,0 km/h y el tiempo estimado para 5 km.",
+    home_intro_title: "¿Qué es RunRace?",
+    home_intro_lead: "RunRace es una app de running para registrar tus carreras y competir en distancia con amigos. Incluso lo que corres solo cuenta para carreras e historiales, así que correr se vuelve un juego.",
+    home_intro_features: [
+      { key: "race", title: "Carreras de distancia con amigos", body: "Crea una carrera con distancia objetivo, periodo y número de corredores, o únete a una carrera pública. Puedes añadir apuestas o premios y ver la clasificación y las diferencias de distancia en tiempo real." },
+      { key: "crew", title: "Duelos entre equipos", body: "Crea un equipo o únete con un código de invitación para ver las carreras de los miembros en un tablero semanal y un mapa de actividad. Organiza carreras del equipo y reta a otros equipos." },
+      { key: "rival", title: "Historial contra rivales", body: "Añade a alguien como rival por su apodo para acumular victorias, derrotas y porcentaje de victorias en las carreras que compartís." },
+      { key: "nsm", title: "NSM Coach", body: "Calcula tu ritmo umbral y un plan semanal noruego (NSM) a partir de un 5K, 10K o media maratón reciente y tu volumen semanal. No hace falta iniciar sesión para calcular." },
+      { key: "gps", title: "Registro de carreras con GPS", body: "Las carreras al aire libre se registran con GPS: distancia, tiempo, ritmo y recorrido. En la cinta, introduce distancia y tiempo y se suman a los mismos registros y estadísticas." },
+    ],
+    home_intro_free_title: "Gratis · App de Android y web",
+    home_intro_free_body: "RunRace es gratis. Úsalo como app de Android (Google Play) o en el navegador; en iPhone, añádelo a la pantalla de inicio desde Safari y úsalo como app web.",
+    home_intro_play_cta: "Descárgalo en Google Play",
+    home_intro_ios_cta: "Cómo usarlo en iPhone",
+    not_found_title: "Página no encontrada",
+    not_found_desc: "Esta dirección ha cambiado o no existe. Vuelve a empezar desde la página de inicio.",
+    not_found_home: "Ir al inicio",
 };

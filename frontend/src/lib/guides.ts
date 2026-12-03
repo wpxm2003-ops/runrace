@@ -6,6 +6,8 @@ export type GuideEntry = {
   href: string;
   title: (t: Translations) => string;
   desc: (t: Translations) => string;
+  /** 목록에서 항목 아래에 보여 줄 2~3문장 소개. */
+  summary: (t: Translations) => string;
 };
 
 export const GUIDES: GuideEntry[] = [
@@ -14,11 +16,13 @@ export const GUIDES: GuideEntry[] = [
     href: "/guides/app",
     title: (t) => t.guide_app_title,
     desc: (t) => t.guide_app_card_desc,
+    summary: (t) => t.guide_app_list_desc,
   },
   {
     slug: "ios",
     href: "/guides/ios",
     title: (t) => t.guide_ios_title,
     desc: (t) => t.guide_ios_card_desc,
+    summary: (t) => t.guide_ios_list_desc,
   },
 ];

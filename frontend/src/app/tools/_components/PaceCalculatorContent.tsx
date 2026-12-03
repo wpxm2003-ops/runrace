@@ -279,6 +279,19 @@ export default function PaceCalculatorContent() {
         <p className="mt-2 text-sm leading-relaxed text-zinc-600">{t.pace_guide_body}</p>
       </section>
 
+      {/* 자주 묻는 질문(정적 콘텐츠) — 페이지 JSON-LD의 FAQPage와 같은 문답이다. */}
+      <section className="mt-6">
+        <h2 className="text-base font-semibold">{t.pace_faq_title}</h2>
+        <div className="mt-2 space-y-4">
+          {t.pace_faq.map(({ q, a }) => (
+            <div key={q}>
+              <h3 className="text-sm font-semibold text-zinc-800">{q}</h3>
+              <p className="mt-1 text-sm leading-relaxed text-zinc-600">{a}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
       <ToolsMoreLink />
     </PageLayout>
   );

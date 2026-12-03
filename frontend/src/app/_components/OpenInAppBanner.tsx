@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Capacitor } from "@capacitor/core";
+import { PLAY_STORE_URL } from "@/lib/appLinks";
 import { buildAppIntentUrl } from "@/lib/deepLink";
 import { useLocale } from "@/lib/i18n";
 
@@ -21,8 +22,6 @@ import { useLocale } from "@/lib/i18n";
  */
 const DISMISS_KEY = "rr_app_banner_dismissed_at";
 const DISMISS_DAYS = 7;
-const PLAY_STORE_URL =
-  "https://play.google.com/store/apps/details?id=com.runrace.app";
 
 export function OpenInAppBanner() {
   const { t } = useLocale();

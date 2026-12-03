@@ -8,6 +8,7 @@ import { WeeklyGoalSheet } from "@/app/_components/WeeklyGoalSheet";
 import { WelcomeOnboarding } from "@/app/_components/WelcomeOnboarding";
 import { Card } from "@/app/_components/ui/Card";
 import { EmptyState } from "@/app/_components/ui/EmptyState";
+import { HomeIntroSection } from "@/app/_components/HomeIntroSection";
 import { RaceCard } from "@/app/_components/ui/RaceCard";
 import { SectionHeader } from "@/app/_components/ui/SectionHeader";
 import {
@@ -261,6 +262,9 @@ export default function HomeContent() {
           {t.feedback_home_title}
         </Link>
       </section>
+
+      {/* 비로그인 소개 — 게스트 카드와 같은 조건이라 정적 HTML(프리렌더는 항상 비로그인)에 구워진다. */}
+      {user || authRestoring ? null : <HomeIntroSection />}
 
       {goalSheetOpen && user && weeklyGoal.data ? (
         <WeeklyGoalSheet
