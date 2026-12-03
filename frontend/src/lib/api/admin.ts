@@ -114,3 +114,38 @@ export function getAdminRetention(user: User) {
     redirectOn401: false,
   });
 }
+
+/**
+ * 가입 경로 한 행. kind로 경로 종류를 나눈다.
+ * - source: 링크에 출처가 있었다(UTM·앱 내부 링크). source·medium이 그 값
+ * - referral: 출처 없이 바깥 사이트에서 넘어왔다. source가 그 도메인
+ * - direct: 출처도 referrer도 없었다
+ * - unreported: 클라이언트가 경로를 보고하지 않았다
+ */
+export type AdminAcquisitionRow = {
+  kind: "source" | "referral" | "direct" | "unreported";
+  source: string | null;
+  medium: string | null;
+  signups: number;
+  /** 가입 7일(7×24시간) 안에 첫 운동을 한 가입자 수(아직 7일이 안 지난 사람 포함). */
+  firstWorkout7d: number;
+  /** 가입 후 7일이 지나 판정이 끝난 가입자 수(비율의 분모). */
+  eligible: number;
+  /** 판정이 끝난 가입자 중 7일 안에 첫 운동을 한 수(비율의 분자). */
+  firstWorkout7dEligible: number;
+};
+
+/** GET /api/admin/acquisition — 가입 경로 수집(V77) 이후 가입자, 운영자 제외. */
+export type AdminAcquisition = {
+  /** 집계 시각(ISO-8601). */
+  referenceTime: string;
+  totalSignups: number;
+  rows: AdminAcquisitionRow[];
+};
+
+export function getAdminAcquisition(user: User) {
+  return apiFetch<AdminAcquisition>("/api/admin/acquisition", {
+    user,
+    redirectOn401: false,
+  });
+}

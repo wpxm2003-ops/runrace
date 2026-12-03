@@ -13,14 +13,15 @@ GPS 러닝 기록, 친구와 거리 레이스, 라이벌 기능이 있습니다.
 처음에는 레이스를 하나 만들고 친구 한 명과 참가해서, 다음 러닝 기록을 남겨보세요.
 
 Android 설치:
-https://play.google.com/store/apps/details?id=com.runrace.app
+https://play.google.com/store/apps/details?id=com.runrace.app&referrer=utm_source%3Ddcinside%26utm_medium%3Dcommunity
 
 앱 소개·웹:
-https://runrace.co.kr
+https://runrace.co.kr/?utm_source=dcinside&utm_medium=community
 
 써보셨다면 친구와 겨루는 게 다시 뛰는 데 도움이 되는지, 기존 앱 대신 쓰기 어려운 점은 무엇인지 알려주시면 감사하겠습니다.
 
 게시 준비 메모 (본문에 포함하지 않음):
+- 링크의 utm_source·utm_medium은 /sb 가입 경로 표와 Play Console 획득 보고서에서 이 글로 온 가입·설치를 따로 세기 위한 꼬리표. 지우지 말 것.
 - 게시판 홍보 규칙 확인 전에는 게시하지 않음. 현재 공지 본문 조회 실패.
 - 스토어 링크는 코드에서 확인했으며 현재 공개 배포 상태는 확인하지 못함.
 - 실제 레이스 화면 1장 첨부. 닉네임 등 타인의 정보는 가림.
