@@ -615,6 +615,16 @@ export const zh: Translations = {
     nudge_already_sent: "今天已经戳过啦！明天再来加油吧 👊",
     detail_join: "参加",
     detail_joining: "参加中...",
+    // 比赛邀请链接
+    invite_banner_title: (name: string | null) =>
+      name ? `${name} 向你发起了比赛挑战` : "朋友向你发起了比赛挑战",
+    invite_banner_guest_hint: "点击“参加”并登录后，会直接回到这场比赛。",
+    invite_banner_member_hint: "参加后就能在同一场比赛中一较高下。",
+    duel_invite_title: "正在等待对手",
+    duel_invite_desc: "朋友通过你的链接注册后，会直接回到这场比赛参加。只能在比赛开始前参加。",
+    duel_invite_btn: "向朋友发起比赛挑战",
+    duel_invite_share_text: (title: string, goal: string) => `🏁 ${title} · ${goal}，你收到了比赛挑战！`,
+    my_invited_count: (n: number) => `你邀请来的朋友：${n} 人`,
     detail_leave: "取消参加",
     detail_leaving: "取消中...",
     detail_leave_title: "取消参加",

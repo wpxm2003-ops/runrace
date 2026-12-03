@@ -149,3 +149,23 @@ export function getAdminAcquisition(user: User) {
     redirectOn401: false,
   });
 }
+
+/**
+ * GET /api/admin/invites — 대결 초대 성사 합계. 운영자가 초대받은 행은 빼고, 운영자가 보낸
+ * 초대는 센다.
+ */
+export type AdminInviteTotals = {
+  /** 초대 링크로 가입한 사람 수. */
+  invited: number;
+  /** 한 명이라도 데려온 초대자 수. */
+  inviters: number;
+  /** 초대받은 레이스에 참가한 사람 수. */
+  joinedInvitedRace: number;
+};
+
+export function getAdminInvites(user: User) {
+  return apiFetch<AdminInviteTotals>("/api/admin/invites", {
+    user,
+    redirectOn401: false,
+  });
+}

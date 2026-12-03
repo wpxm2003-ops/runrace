@@ -615,6 +615,16 @@ export const ja: Translations = {
     nudge_already_sent: "今日はもうつつきました！また明日も応援してね 👊",
     detail_join: "参加する",
     detail_joining: "参加中...",
+    // 対決招待リンク
+    invite_banner_title: (name: string | null) =>
+      name ? `${name}さんから対決の申し込みが届きました` : "友だちから対決の申し込みが届きました",
+    invite_banner_guest_hint: "「参加する」を押してログインすると、このレースにすぐ戻ってきます。",
+    invite_banner_member_hint: "参加すると同じレースで競えます。",
+    duel_invite_title: "対戦相手を待っています",
+    duel_invite_desc: "リンクを受け取った友だちが登録すると、このレースに戻ってすぐ参加できます。参加はスタート前までです。",
+    duel_invite_btn: "友だちに対決を申し込む",
+    duel_invite_share_text: (title: string, goal: string) => `🏁 ${title}・${goal} 対決の申し込みが届きました！`,
+    my_invited_count: (n: number) => `招待した友だち ${n}人`,
     detail_leave: "参加取り消し",
     detail_leaving: "取り消し中...",
     detail_leave_title: "参加取り消し",

@@ -25,6 +25,8 @@ import { useLocale } from "@/lib/i18n";
 import { isCrewAvailable } from "@/lib/crewAccess";
 import { useUnit } from "@/lib/UnitContext";
 import { nativeNavigate } from "@/lib/nativeNav";
+import { challengeDetailHref } from "@/lib/challengeRoute";
+import { isDuelAwaitingOpponent } from "@/lib/raceInvite";
 import { useEffect, useState } from "react";
 
 export default function CreateChallengePage() {
@@ -104,8 +106,9 @@ export default function CreateChallengePage() {
     }
     setSubmitting(true);
     try {
+      const payload = form.getPayload();
       const created = await createChallenge(
-        { ...form.getPayload(), langCd: locale, ...(crewMode ? { crewOnly: true } : {}) },
+        { ...payload, langCd: locale, ...(crewMode ? { crewOnly: true } : {}) },
         user,
       );
       // 경품은 레이스 생성 후 별도 저장. 실패해도 레이스 생성은 유지하고 경고만.
@@ -121,7 +124,12 @@ export default function CreateChallengePage() {
       void track("race_created", { crew: crewMode });
       toast.success(t.create_success);
       triggerPushPrompt("race_created");
-      nativeNavigate(crewMode ? "/crew" : "/challenges");
+      // 1:1 대결은 상대가 있어야 시작된다 — 목록 대신 상세로 보내 "대결 신청 보내기"를 바로 띄운다.
+      if (isDuelAwaitingOpponent({ maxMembers: payload.maxMembers, startAt: payload.startAt, crew: crewMode })) {
+        nativeNavigate(challengeDetailHref(created.id), { replace: true });
+      } else {
+        nativeNavigate(crewMode ? "/crew" : "/challenges");
+      }
     } catch (e) {
       // 원문(`ApiError: API 409: {"error":"active_room_limit"}`)이 그대로 노출되던 자리다.
       form.setFormError(mapErrorMessage(

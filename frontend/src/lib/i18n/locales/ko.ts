@@ -615,6 +615,16 @@ export const ko = {
     nudge_already_sent: "오늘은 이미 찔렀어요! 내일 또 응원해줘요 👊",
     detail_join: "참여하기",
     detail_joining: "참여 중...",
+    // 대결 초대 링크
+    invite_banner_title: (name: string | null) =>
+      name ? `${name}님이 대결을 신청했어요` : "친구가 대결을 신청했어요",
+    invite_banner_guest_hint: "참여하기를 누르고 가입·로그인하면 이 레이스로 바로 돌아와요.",
+    invite_banner_member_hint: "참여하면 같은 레이스에서 겨뤄요.",
+    duel_invite_title: "대결 상대를 기다리고 있어요",
+    duel_invite_desc: "링크를 받은 친구가 가입하면 이 레이스로 바로 와서 참여할 수 있어요. 참여는 시작 전까지만 돼요.",
+    duel_invite_btn: "친구에게 대결 신청 보내기",
+    duel_invite_share_text: (title: string, goal: string) => `🏁 ${title} · ${goal} 대결 신청이 왔어요!`,
+    my_invited_count: (n: number) => `내가 데려온 친구 ${n}명`,
     detail_leave: "참여 취소",
     detail_leaving: "취소 중...",
     detail_leave_title: "참여 취소",

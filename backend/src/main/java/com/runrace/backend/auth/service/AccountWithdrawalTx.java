@@ -8,6 +8,7 @@ import com.runrace.backend.fitness.repository.DailyDistanceRepository;
 import com.runrace.backend.history.domain.ActivityAction;
 import com.runrace.backend.history.domain.ActivityTargetType;
 import com.runrace.backend.history.service.ActivityHistoryService;
+import com.runrace.backend.invite.repository.RaceInviteRepository;
 import com.runrace.backend.nudge.repository.NudgeRepository;
 import com.runrace.backend.push.repository.DeviceTokenRepository;
 import com.runrace.backend.rival.repository.RivalRepository;
@@ -41,6 +42,7 @@ class AccountWithdrawalTx {
   private final ChallengeMemberRepository challengeMemberRepository;
   private final DailyDistanceRepository dailyDistanceRepository;
   private final UserDailyActiveRepository userDailyActiveRepository;
+  private final RaceInviteRepository raceInviteRepository;
   private final CrewService crewService;
   private final ActivityHistoryService activityHistoryService;
 
@@ -73,6 +75,9 @@ class AccountWithdrawalTx {
     // 지운다(개인정보처리방침: 탈퇴 시 지체 없이 파기, 예외는 레이스용 익명 운동 기록뿐).
     // 그래서 과거 날짜의 방문 기준 DAU는 탈퇴가 생기면 소급해서 조금 줄 수 있다.
     userDailyActiveRepository.deleteAllByUser(userId);
+    // 대결 초대 기록 — 두 계정의 관계 정보라 초대자·초대받은 사람 어느 쪽이 탈퇴해도 지운다.
+    // 가입 경로 집계(users.signup_*, source=invite)는 개인을 식별할 수 없어 그대로 남는다.
+    raceInviteRepository.deleteAllByUser(userId);
     // 라이브(잠정) 진행률 — 러닝 중 탈퇴하면 익명화된 계정이 신선도 윈도(15분) 동안
     // "지금 뛰는 중"으로 리더보드에 남고 진행바까지 부풀어 있다. challenge_member 행 자체는
     // 레이스 정합성을 위해 보존하되 이 두 컬럼만 비운다.

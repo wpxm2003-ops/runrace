@@ -615,6 +615,16 @@ export const es: Translations = {
     nudge_already_sent: "¡Ya le diste un toque hoy! Vuelve mañana 👊",
     detail_join: "Unirme",
     detail_joining: "Uniéndome...",
+    // Enlace de invitación a carrera
+    invite_banner_title: (name: string | null) =>
+      name ? `${name} te ha retado a una carrera` : "Un amigo te ha retado a una carrera",
+    invite_banner_guest_hint: "Toca Unirme e inicia sesión: volverás directamente a esta carrera.",
+    invite_banner_member_hint: "Únete para competir cara a cara.",
+    duel_invite_title: "Esperando rival",
+    duel_invite_desc: "Si un amigo se registra desde tu enlace, volverá directamente a esta carrera para unirse. Solo puede unirse antes de que empiece.",
+    duel_invite_btn: "Enviar un reto a un amigo",
+    duel_invite_share_text: (title: string, goal: string) => `🏁 ${title} · ${goal}: ¡te han retado!`,
+    my_invited_count: (n: number) => `Amigos que trajiste: ${n}`,
     detail_leave: "Salir",
     detail_leaving: "Saliendo...",
     detail_leave_title: "Salir de la carrera",

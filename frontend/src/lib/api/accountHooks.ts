@@ -1,7 +1,7 @@
 import useSWR from "swr";
 import type { User } from "firebase/auth";
 import { reportClientError } from "./errors";
-import { fetchMe } from "./auth";
+import { fetchInviteSummary, fetchMe } from "./auth";
 import { fetchNotificationSetting } from "./push";
 import { fetchLiveProgressSetting } from "./challenges";
 import { SWR_ERROR_RETRY } from "./swrConfig";
@@ -31,6 +31,15 @@ export function useMe(user: User | null) {
     user ? (["me", user.uid] as const) : null,
     () => fetchMe(user!),
     LIVE_CONFIG,
+  );
+}
+
+/** 내가 데려온 친구 수 — 마이 페이지. */
+export function useInviteSummary(user: User | null) {
+  return useSWR(
+    user ? (["invite-summary", user.uid] as const) : null,
+    () => fetchInviteSummary(user!),
+    COLD_CONFIG,
   );
 }
 

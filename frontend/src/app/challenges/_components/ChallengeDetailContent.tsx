@@ -53,6 +53,15 @@ import { getStoredAuthUid } from "@/lib/accessToken";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ACTION_ICON_CLASS, ShareIcon } from "@/app/_components/ShareIcon";
+import {
+  captureRaceInviteFromLocation,
+  clearRaceInvite,
+  isDuelAwaitingOpponent,
+  raceReturnPath,
+  raceShareUrl,
+  reportRaceInvite,
+  type RaceInvite,
+} from "@/lib/raceInvite";
 
 /** 실내러닝 승인 대기·거부 카드 묶음의 공통 껍데기(제목 + 안내 + 카드 목록). */
 function ApprovalSection({
@@ -88,6 +97,15 @@ export default function ChallengeDetailContent() {
   const [notFoundId, setNotFoundId] = useState<number | null>(null);
 
   const id = useRouteId(parseChallengeIdFromPath);
+
+  // 대결 초대 링크(?inv=)로 들어왔으면 초대를 보관한다(가입 경로·데려온 사람). 앱 안 화면 이동은
+  // 페이지를 다시 읽지 않아 부팅 때 캡처로 잡히지 않으므로 상세 진입 때도 읽는다.
+  const [invite, setInvite] = useState<RaceInvite | null>(null);
+  useEffect(() => {
+    if (id == null) return;
+    const captured = captureRaceInviteFromLocation();
+    setInvite(captured?.challengeId === id ? captured : null);
+  }, [id]);
 
   // fetch는 즉시 시작해 auth와 병렬로 네트워크 응답을 받아 둔다.
   // 단, 직전 로그인 기록(hint)이 있으면 인증 완료 전까지 화면 표시를 보류한다.
@@ -136,6 +154,26 @@ export default function ChallengeDetailContent() {
     }
     return map;
   }, [headToHeadRows]);
+
+  // 로그인 상태로 초대 링크를 열었으면 바로 보고한다(가입 직후 이 화면으로 돌아온 경우 등).
+  // 자기 링크를 연 것이면 보내지 않고 버린다(서버도 거른다).
+  const viewerId = detail?.currentUserId ?? null;
+  const selfInvite = invite != null && viewerId != null && viewerId.toLowerCase() === invite.inviterId;
+  useEffect(() => {
+    if (!user || !invite || !viewerId) return;
+    if (selfInvite) {
+      clearRaceInvite();
+      return;
+    }
+    void reportRaceInvite(user);
+  }, [user, invite, viewerId, selfInvite]);
+
+  const inviter = useMemo(() => {
+    if (!invite || selfInvite || !detail) return null;
+    return detail.members.find((m) => m.userId.toLowerCase() === invite.inviterId) ?? null;
+  }, [invite, selfInvite, detail]);
+  // 로그인 화면을 거쳐도(다른 브라우저로 이어 가도) 초대를 잃지 않게 돌아올 경로에 싣는다.
+  const returnPath = id == null ? undefined : raceReturnPath(id, invite?.inviterId);
 
   const error = notFound
     ? t.detail_not_found
@@ -188,13 +226,18 @@ export default function ChallengeDetailContent() {
   }, [user, detail, id, confirm, t]);
 
   async function onJoin() {
-    if (!user || !id) { redirectToLogin(`/challenges/${id}`); return; }
+    if (!user || !id) { redirectToLogin(returnPath); return; }
     setJoining(true);
     setActionError(null);
     try {
       await joinChallenge(id, user, `/challenges/${id}`);
       invalidateChallengeLists();
-      void track("race_joined", { challengeId: id, crew: !!detail?.crewName, goal_km: detail?.goalKm ?? 0 });
+      void track("race_joined", {
+        challengeId: id,
+        crew: !!detail?.crewName,
+        goal_km: detail?.goalKm ?? 0,
+        invited: inviter != null,
+      });
       toast.success(t.toast_race_joined);
       triggerPushPrompt("race_joined");
       await mutate();
@@ -276,12 +319,25 @@ export default function ChallengeDetailContent() {
     [user, id, t],
   );
 
+  // 로그인했으면 링크에 보낸 사람을 붙여 대결 초대 링크로 만든다(받은 사람이 가입하면 기록).
   const onShare = useCallback(async () => {
     if (!detail || id == null) return;
     const { shareLink } = await import("@/lib/shareCard");
     const text = `🏃 ${formatGoalDistance(detail.goalKm, unit)} · 👥 ${detail.memberCount}명`;
-    return shareLink(`${getAppUrl()}/api/share/challenges/${id}`, detail.title, text);
+    if (detail.currentUserId) void track("race_invite_shared", { challengeId: id, placement: "header" });
+    return shareLink(raceShareUrl(getAppUrl(), id, detail.currentUserId), detail.title, text);
   }, [detail, id, unit]);
+
+  const onDuelInvite = useCallback(async () => {
+    if (!detail || id == null) return;
+    const { shareLink } = await import("@/lib/shareCard");
+    const text = t.duel_invite_share_text(detail.title, formatGoalDistance(detail.goalKm, unit));
+    void track("race_invite_shared", { challengeId: id, placement: "duel_card" });
+    const result = await shareLink(raceShareUrl(getAppUrl(), id, detail.currentUserId), detail.title, text);
+    // 버튼 문구를 그대로 두는 큰 버튼이라, 공유 시트가 없는 PC 웹의 링크 복사는 토스트로 알린다.
+    if (result === "copied") toast.success(t.share_copied);
+    return result;
+  }, [detail, id, unit, t]);
 
   const pageActions = useMemo(
     () => (
@@ -401,6 +457,23 @@ export default function ChallengeDetailContent() {
             />
           </Card>
 
+          {detail.isMember &&
+          !detail.hasStarted &&
+          isDuelAwaitingOpponent({
+            maxMembers: detail.maxMembers,
+            startAt: detail.startAt,
+            crew: !!detail.crewName,
+            memberCount: detail.memberCount,
+          }) ? (
+            <Card className="mt-4">
+              <div className="text-base font-semibold">{t.duel_invite_title}</div>
+              <p className="mt-1 text-sm text-zinc-600">{t.duel_invite_desc}</p>
+              <ShareButton onShare={onDuelInvite} variant="primary" className="mt-3 h-12 w-full">
+                {t.duel_invite_btn}
+              </ShareButton>
+            </Card>
+          ) : null}
+
           <ChallengeLeaderboard
             members={detail.members}
             goalKm={detail.goalKm}
@@ -456,6 +529,17 @@ export default function ChallengeDetailContent() {
                 />
               ))}
             </ApprovalSection>
+          ) : null}
+
+          {invite && !selfInvite && detail.canJoin ? (
+            <div className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-emerald-900">
+              <div className="text-sm font-semibold">
+                🏁 {t.invite_banner_title(inviter?.nickname ?? null)}
+              </div>
+              <p className="mt-0.5 text-xs">
+                {user ? t.invite_banner_member_hint : t.invite_banner_guest_hint}
+              </p>
+            </div>
           ) : null}
 
           {detail.canJoin || detail.canLeave ? (

@@ -1,5 +1,6 @@
 import { Capacitor } from "@capacitor/core";
 import { nativeNavigate } from "./nativeNav";
+import { INVITE_PARAM, raceReturnPath } from "./raceInvite";
 
 /** 앱이 가로채는 호스트 (App Links). */
 const APP_HOSTS = new Set(["runrace.co.kr", "www.runrace.co.kr"]);
@@ -26,10 +27,13 @@ export function processIncomingDeepLink(url: string): boolean {
   return true;
 }
 
-function mapToInternalPath(pathname: string, search: string): string {
-  // 공유 링크의 OG 프록시 경로 → 실제 상세 페이지
+export function mapToInternalPath(pathname: string, search: string): string {
+  // 공유 링크의 OG 프록시 경로 → 실제 상세 페이지. 대결 초대 표시(?inv=)만 이어 붙인다.
   const shareChallenge = pathname.match(/^\/api\/share\/challenges\/(\d+)/);
-  if (shareChallenge) return `/challenges/${shareChallenge[1]}`;
+  if (shareChallenge) {
+    const inviter = new URLSearchParams(search).get(INVITE_PARAM);
+    return raceReturnPath(Number(shareChallenge[1]), inviter);
+  }
   return pathname + search;
 }
 

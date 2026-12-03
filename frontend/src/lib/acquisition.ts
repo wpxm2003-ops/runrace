@@ -106,6 +106,15 @@ function isEmpty(fields: AcquisitionFields): boolean {
   return !fields.source && !fields.medium && !fields.campaign && !fields.referrerDomain;
 }
 
+export type RememberOptions = {
+  /**
+   * 보관한 값에 출처(source)가 없으면(바깥 referrer만 있거나 직접 유입) 이번 값으로 바꾼다.
+   * 대결 초대처럼 링크 자체가 출처를 밝히는 경우에 쓴다 — 카카오톡 등에서 넘어온 referrer가 먼저
+   * 보관돼도 초대 유입으로 센다. 보관한 referrer 도메인은 이번 값에 없으면 이어 받는다.
+   */
+  overrideUnsourced?: boolean;
+};
+
 /**
  * 첫 방문 정보를 보관한다. 이미 보관한 값이 있으면 그대로 둔다(첫 방문 우선). 다만
  * - 보관한 값이 30일이 지났거나,
@@ -115,7 +124,11 @@ function isEmpty(fields: AcquisitionFields): boolean {
  *
  * @return 이번 값을 보관했으면 true
  */
-export function rememberAcquisitionTouch(fields: AcquisitionFields, now: number = Date.now()): boolean {
+export function rememberAcquisitionTouch(
+  fields: AcquisitionFields,
+  now: number = Date.now(),
+  options: RememberOptions = {},
+): boolean {
   const next: AcquisitionTouch = { capturedAt: now };
   if (fields.source) next.source = clean(fields.source, MAX_LENGTH.source)?.toLowerCase();
   if (fields.medium) next.medium = clean(fields.medium, MAX_LENGTH.medium)?.toLowerCase();
@@ -124,9 +137,16 @@ export function rememberAcquisitionTouch(fields: AcquisitionFields, now: number 
 
   const stored = touchStore.get();
   const expired = !stored || typeof stored.capturedAt !== "number" || now - stored.capturedAt > TOUCH_TTL_MS;
-  if (!expired && !(isEmpty(stored) && !isEmpty(next))) return false;
-  touchStore.set(next);
-  return true;
+  if (expired || (isEmpty(stored) && !isEmpty(next))) {
+    touchStore.set(next);
+    return true;
+  }
+  if (options.overrideUnsourced && !stored.source && next.source) {
+    if (!next.referrerDomain && stored.referrerDomain) next.referrerDomain = stored.referrerDomain;
+    touchStore.set(next);
+    return true;
+  }
+  return false;
 }
 
 /** 현재 페이지 주소와 referrer로 첫 방문 정보를 보관한다. 앱 부팅 때 한 번 부른다. */

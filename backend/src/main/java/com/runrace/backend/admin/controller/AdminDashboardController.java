@@ -12,6 +12,8 @@ import com.runrace.backend.common.IsoTime;
 import com.runrace.backend.feedback.domain.Feedback;
 import com.runrace.backend.feedback.repository.FeedbackRepository;
 import com.runrace.backend.history.repository.UserActivityHistoryRepository;
+import com.runrace.backend.invite.repository.RaceInviteRepository.Totals;
+import com.runrace.backend.invite.service.RaceInviteService;
 import com.runrace.backend.user.domain.AppUser;
 import com.runrace.backend.user.repository.AppUserRepository;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
@@ -42,6 +44,7 @@ public class AdminDashboardController {
   private final UserActivityHistoryRepository userActivityHistoryRepository;
   private final RetentionMetricsService retentionMetricsService;
   private final SignupSourceService signupSourceService;
+  private final RaceInviteService raceInviteService;
   private final ObjectMapper objectMapper;
 
   @Value("${runrace.admin.firebase-uids:}")
@@ -91,6 +94,16 @@ public class AdminDashboardController {
   public SignupSourceMetricsResponse acquisition(AuthPrincipal principal) {
     ensureAdmin(principal);
     return signupSourceService.metrics(EXCLUDED_DISPLAY_NAMES);
+  }
+
+  /**
+   * 대결 초대 성사 합계 — 초대로 가입한 사람, 데려온 초대자 수, 초대받은 레이스 참가자 수.
+   * 운영자가 초대받은 행은 빼고, 운영자가 보낸 초대는 센다.
+   */
+  @GetMapping("/invites")
+  public Totals invites(AuthPrincipal principal) {
+    ensureAdmin(principal);
+    return raceInviteService.totals(EXCLUDED_DISPLAY_NAMES);
   }
 
   private void ensureAdmin(AuthPrincipal principal) {
