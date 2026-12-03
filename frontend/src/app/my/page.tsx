@@ -6,7 +6,7 @@ import { pageLoading } from "@/app/_components/pageLoading";
 import { MyRacesSection } from "@/app/my/_components/MyRacesSection";
 import { MySettingsGear } from "@/app/my/_components/MySettingsGear";
 import { WorkoutSummarySection } from "@/app/my/_components/WorkoutSummarySection";
-import { useMe } from "@/lib/api";
+import { useInviteSummary, useMe } from "@/lib/api";
 import { useLocale } from "@/lib/i18n";
 import { nativeNavigate } from "@/lib/nativeNav";
 import { useRequireAuth } from "@/lib/useRequireAuth";
@@ -14,6 +14,7 @@ import { useRequireAuth } from "@/lib/useRequireAuth";
 function ProfileCard({
   email,
   nickname,
+  invitedLabel,
   loading,
   shoeLabel,
   rivalLabel,
@@ -22,6 +23,8 @@ function ProfileCard({
 }: {
   email: string;
   nickname: string;
+  /** 데려온 친구가 있을 때만 보인다(0명은 표시하지 않는다). */
+  invitedLabel: string | null;
   loading: boolean;
   shoeLabel: string;
   rivalLabel: string;
@@ -35,6 +38,9 @@ function ProfileCard({
           {loading ? "..." : nickname}
         </h2>
         <p className="mt-1 truncate text-xs text-muted">{email}</p>
+        {invitedLabel ? (
+          <p className="mt-2 text-xs font-bold text-brand-pressed">🤝 {invitedLabel}</p>
+        ) : null}
       </div>
       <button
         type="button"
@@ -73,12 +79,15 @@ function MyPageContent({ user }: { user: User }) {
   const { t } = useLocale();
   const { data: me, isLoading: meLoading } = useMe(user);
   const nickname = me?.nickname ?? t.no_name;
+  const { data: invites } = useInviteSummary(user);
+  const invitedCount = invites?.invitedCount ?? 0;
 
   return (
     <PageLayout title={t.my_title} actions={<MySettingsGear />} className="pb-10">
       <ProfileCard
         email={user.email ?? ""}
         nickname={nickname}
+        invitedLabel={invitedCount > 0 ? t.my_invited_count(invitedCount) : null}
         loading={meLoading}
         shoeLabel={t.shoe_manage}
         rivalLabel={t.rival_manage}

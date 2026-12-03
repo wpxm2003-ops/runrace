@@ -7,6 +7,7 @@ RunRace가 남기는 사용 측정값을 한곳에 모은 문서다. 측정은 �
 | GA4(Firebase Analytics 웹 SDK) | Google Analytics | 이벤트 흐름, 세션, 플랫폼별 사용 |
 | 서버 일일 활성 기록 | `user_daily_active`(Flyway V75) | DAU·WAU·MAU, 가입 코호트 재방문율(관리자 화면 `/sb`) |
 | 서버 가입 경로 기록 | `users.signup_*`(Flyway V77) | 경로별 가입 수, 가입 7일 안 첫 운동(관리자 화면 `/sb`) |
+| 서버 대결 초대 기록 | `race_invite`(Flyway V79) | 초대로 가입한 사람, 데려온 초대자, 초대받은 레이스 참가(관리자 화면 `/sb`), 내가 데려온 친구 수(마이 페이지) |
 
 GA4 코드는 `frontend/src/lib/analytics.ts` 하나에 있다. 앱(Android)도 WebView에서 같은 웹 SDK를 쓰므로 프론트 배포만으로 앱에 반영된다. `NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID`가 없으면 전부 아무 일도 하지 않는다.
 
@@ -85,6 +86,21 @@ SPA 안에서 화면을 옮길 때의 `page_view`는 GA4 웹 스트림의 향상
 - 7일 안 첫 운동: 가입 시각부터 7×24시간 안에 시작한(`workout_session.started_at`) 운동 기록이 있는 가입자 수. 시각 비교라 시간대와 무관하다. 아직 7일이 안 지난 사람도 이미 달렸으면 센다.
 - 비율: 7일이 지나 판정이 끝난 가입자만으로 낸다. 판정할 사람이 없으면 `—`.
 
+## 2-2. 대결 초대(데려온 사람) (2026-12 추가)
+
+레이스 공유 링크가 곧 초대 링크다. 따로 만든 초대 페이지·보상은 없다.
+
+- 링크: 로그인한 사람이 레이스를 공유하면(상세 머리의 공유 버튼, 1:1 레이스의 "친구에게 대결 신청 보내기") `https://runrace.co.kr/api/share/challenges/<id>?inv=<보낸 사람 users.id>`가 나간다(`lib/raceInvite.ts` `raceShareUrl`). 서버 미리보기 페이지(`SharePageController`)는 `inv`가 표준 UUID 형식일 때만 `/challenges/<id>?inv=...`로 이어 보낸다. 앱 링크로 앱이 열려도(`lib/deepLink.ts`) `inv`를 이어 붙인다.
+- 클라이언트 보관: 앱 부팅(`AnalyticsBootstrap`)·앱 링크(`DeepLinkBootstrap`)·레이스 상세 진입 때 주소에서 초대를 읽어 `localStorage`의 `runrace_race_invite`에 보관한다(30일, 마지막 링크 우선). 로그인 화면 주소(`/login?return=/challenges/<id>?inv=...`)의 돌아갈 경로도 읽어, 인앱 브라우저에서 바깥 브라우저로 로그인을 이어 가도 잃지 않는다.
+- 가입 경로: 초대를 읽으면 `rememberAcquisitionTouch({ source: "invite", campaign: "race:<id>" }, …, { overrideUnsourced: true })`로 2-1절 가입 경로를 남긴다. 보관한 값에 출처(UTM)가 없으면(직접 유입·바깥 referrer만) 초대로 바꾸고 referrer 도메인은 잇는다. 먼저 온 UTM 출처는 첫 방문 우선대로 둔다(초대자는 아래에 따로 남는다).
+- 로그인 뒤 복귀: 참가 버튼 → 로그인 화면 → 그 레이스 상세(`return`에 `inv`까지 실음). 로그인 화면은 로그인되면 `return` 경로로 보낸다(없으면 `/my`).
+- 보고: 로그인하면 `POST /api/me/invite`(인증 필수, 본문 `{ inviterId, challengeId }`)를 보낸다. 응답을 받으면(저장·거절 모두) 보관한 초대를 지우고, 네트워크 실패면 남겨 두고 다시 보낸다. 상세 화면에서 자기 링크를 연 것이 보이면 보내지 않고 지운다.
+- 서버 저장 조건(`race_invite`, 초대받은 사람당 1행): 가입 24시간 안·탈퇴 전 계정, 초대자는 다른 탈퇴 전 계정, 처음 한 번만(두 번째 초대자·재전송·동시 요청은 무시). 자기 초대는 서비스와 DB 검사 제약 둘 다 막는다. 레이스가 없거나 지워졌으면 레이스 칸만 비운다.
+- 저장 값: 초대받은 사람·초대자 id, 레이스 id, 기록 시각. 두 계정의 관계 정보라 둘 중 한 명이 탈퇴하면 행을 지운다(가입 경로 집계 `source=invite`는 남는다).
+- 마이 페이지: `GET /api/me/invites` → `{ invitedCount }`(탈퇴한 사람 제외). 1명 이상일 때만 "내가 데려온 친구 N명"을 보인다.
+- `/sb` 대결 초대 카드: `GET /api/admin/invites`. 초대로 가입, 데려온 초대자, 초대자 1명당 가입자, 초대받은 레이스 참가 비율. 운영자가 초대받은 행은 빼고 운영자가 보낸 초대는 센다. 링크 방문 수는 GA4 `race_invite_opened`로 본다.
+- 하지 않는 것: 보상·포인트·상품, 연락처 초대, 초대 순위표, 카카오 SDK 공유 카드, 앱 미설치 상태를 이어 주는 디퍼드 딥링크(APK 필요). Play 스토어에서 설치해 앱으로 바로 가입하면 초대가 이어지지 않는다.
+
 ## 3. GA4 이벤트 목록
 
 기존 이벤트 이름은 바꾸지 않는다. 새 이벤트를 더할 때는 이 표에도 한 줄 더한다. 파일 경로는 `frontend/src/` 기준.
@@ -111,7 +127,10 @@ SPA 안에서 화면을 옮길 때의 `page_view`는 GA4 웹 스트림의 향상
 | 이벤트 | 파라미터 | 발생 위치 | 시점 |
 | --- | --- | --- | --- |
 | `race_created` | `crew`: boolean, `pacer`: boolean(페이서 봇을 붙였는지) | `app/challenges/create/page.tsx` | 레이스 생성 성공 |
-| `race_joined` | `challengeId`, `crew`: boolean, `goal_km` | `app/challenges/_components/ChallengeDetailContent.tsx` | 레이스 참가 성공 |
+| `race_joined` | `challengeId`, `crew`: boolean, `goal_km`, `invited`: boolean(초대 링크로 들어와 초대자가 참가자일 때) | `app/challenges/_components/ChallengeDetailContent.tsx` | 레이스 참가 성공 |
+| `race_invite_shared` | `challengeId`, `placement`: `header` \| `duel_card` | 같은 파일 | 로그인한 사람이 초대 표시를 붙인 레이스 링크를 공유(공유 시트를 연 시점) |
+| `race_invite_opened` | `challengeId` | `lib/raceInvite.ts` | 초대 링크로 들어와 새 초대를 보관(보관 중인 같은 초대를 다시 열면 세지 않음, 로그인한 기존 회원 포함) |
+| `race_invite_signup` | `challengeId` | `lib/raceInvite.ts` | 서버가 초대를 기록함(초대로 가입 성사) |
 | `rival_added` | — | `app/rivals/_components/RivalAddSection.tsx` | 라이벌 추가 성공 |
 
 ### 크루

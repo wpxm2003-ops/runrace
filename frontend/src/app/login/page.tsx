@@ -50,11 +50,13 @@ function LoginContent() {
   const { user } = useAuthUser();
 
   useEffect(() => {
+    // 이미 로그인했거나 방금 로그인했으면 돌아갈 곳으로 보낸다(대결 초대 링크 → 그 레이스 상세).
+    // 돌아갈 곳이 없으면 내 정보로. 예전에는 항상 /my로 보내 로그인 직후 /my가 잠깐 보였다.
     if (user) {
-      nativeNavigate("/my", { replace: true });
+      nativeNavigate(returnTo === "/" ? "/my" : returnTo, { replace: true });
       return;
     }
-  }, [user]);
+  }, [user, returnTo]);
 
   useEffect(() => {
     if (sessionStorage.getItem(OAUTH_REDIRECT_FAILED_KEY)) {

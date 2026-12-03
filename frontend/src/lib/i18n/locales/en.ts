@@ -625,6 +625,16 @@ export const en: Translations = {
     nudge_already_sent: "Already nudged today! Come back tomorrow 👊",
     detail_join: "Join Race",
     detail_joining: "Joining...",
+    // Race invite link
+    invite_banner_title: (name: string | null) =>
+      name ? `${name} challenged you to a race` : "A friend challenged you to a race",
+    invite_banner_guest_hint: "Tap Join Race and sign in — you'll come right back to this race.",
+    invite_banner_member_hint: "Join to race head to head.",
+    duel_invite_title: "Waiting for an opponent",
+    duel_invite_desc: "When a friend signs up from your link, they come straight back to this race to join. Joining closes when the race starts.",
+    duel_invite_btn: "Send a race challenge to a friend",
+    duel_invite_share_text: (title: string, goal: string) => `🏁 ${title} · ${goal} — you've been challenged!`,
+    my_invited_count: (n: number) => `Friends you brought in: ${n}`,
     detail_leave: "Leave race",
     detail_leaving: "Leaving...",
     detail_leave_title: "Leave race",

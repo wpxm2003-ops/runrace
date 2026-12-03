@@ -13,6 +13,8 @@ import com.runrace.backend.acquisition.service.SignupSourceService;
 import com.runrace.backend.activity.dto.RetentionMetricsResponse;
 import com.runrace.backend.activity.service.RetentionMetricsService;
 import com.runrace.backend.auth.AuthPrincipal;
+import com.runrace.backend.invite.repository.RaceInviteRepository.Totals;
+import com.runrace.backend.invite.service.RaceInviteService;
 import com.runrace.backend.common.ApiException;
 import com.runrace.backend.feedback.repository.FeedbackRepository;
 import com.runrace.backend.history.repository.UserActivityHistoryRepository;
@@ -32,6 +34,7 @@ class AdminDashboardControllerTest {
   private final AppUserRepository appUserRepository = mock(AppUserRepository.class);
   private final RetentionMetricsService retentionMetricsService = mock(RetentionMetricsService.class);
   private final SignupSourceService signupSourceService = mock(SignupSourceService.class);
+  private final RaceInviteService raceInviteService = mock(RaceInviteService.class);
 
   private AdminDashboardController controller(String adminUids) {
     AdminDashboardController controller = new AdminDashboardController(
@@ -41,6 +44,7 @@ class AdminDashboardControllerTest {
         mock(UserActivityHistoryRepository.class),
         retentionMetricsService,
         signupSourceService,
+        raceInviteService,
         mock(ObjectMapper.class));
     ReflectionTestUtils.setField(controller, "adminFirebaseUids", adminUids);
     ReflectionTestUtils.setField(controller, "adminDisplayNames", "운영자");
@@ -99,6 +103,31 @@ class AdminDashboardControllerTest {
     var result = controller("admin-uid").acquisition(new AuthPrincipal(userId, "admin-uid"));
 
     assertSame(metrics, result);
+  }
+
+  @Test
+  void invitesRejectsNonAdmin() {
+    UUID userId = UUID.randomUUID();
+    when(appUserRepository.findById(userId))
+        .thenReturn(Optional.of(AppUser.builder().id(userId).displayName("일반회원").build()));
+
+    ApiException e = assertThrows(ApiException.class,
+        () -> controller("admin-uid").invites(new AuthPrincipal(userId, "someone")));
+
+    assertEquals("admin_access_required", e.code());
+    verifyNoInteractions(raceInviteService);
+  }
+
+  @Test
+  void invitesUseOperatorExclusionList() {
+    UUID userId = UUID.randomUUID();
+    when(appUserRepository.findById(userId)).thenReturn(Optional.empty());
+    Totals totals = new Totals(2, 1, 1);
+    when(raceInviteService.totals(List.of("노광고", "방지훈", "배하영"))).thenReturn(totals);
+
+    var result = controller("admin-uid").invites(new AuthPrincipal(userId, "admin-uid"));
+
+    assertSame(totals, result);
   }
 
   @Test

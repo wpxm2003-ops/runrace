@@ -9,6 +9,7 @@ import com.runrace.backend.challenge.repository.IndoorRunApprovalRepository;
 import com.runrace.backend.crew.service.CrewService;
 import com.runrace.backend.fitness.repository.DailyDistanceRepository;
 import com.runrace.backend.history.service.ActivityHistoryService;
+import com.runrace.backend.invite.repository.RaceInviteRepository;
 import com.runrace.backend.nudge.repository.NudgeRepository;
 import com.runrace.backend.push.repository.DeviceTokenRepository;
 import com.runrace.backend.rival.repository.RivalRepository;
@@ -36,6 +37,7 @@ class AccountWithdrawalTxTest {
   @Mock ChallengeMemberRepository challengeMemberRepository;
   @Mock DailyDistanceRepository dailyDistanceRepository;
   @Mock UserDailyActiveRepository userDailyActiveRepository;
+  @Mock RaceInviteRepository raceInviteRepository;
   @Mock CrewService crewService;
   @Mock ActivityHistoryService activityHistoryService;
 
@@ -59,6 +61,8 @@ class AccountWithdrawalTxTest {
     tx.anonymize(userId);
 
     verify(userDailyActiveRepository).deleteAllByUser(userId);
+    // 대결 초대 기록(두 계정의 관계)도 지운다.
+    verify(raceInviteRepository).deleteAllByUser(userId);
     // 같은 흐름의 기존 정리(일별 거리)도 그대로 돈다.
     verify(dailyDistanceRepository).deleteAllByUser(userId);
   }

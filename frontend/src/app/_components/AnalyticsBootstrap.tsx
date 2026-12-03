@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/AuthProvider";
 import { initAnalytics, setAnalyticsUser } from "@/lib/analytics";
 import { pingDailyActivity } from "@/lib/activityPing";
 import { captureAcquisitionFromLocation, reportAcquisition } from "@/lib/acquisition";
+import { captureRaceInviteFromLocation, reportRaceInvite } from "@/lib/raceInvite";
 import { detectClientPlatform } from "@/lib/clientPlatform";
 
 /**
@@ -19,6 +20,8 @@ import { detectClientPlatform } from "@/lib/clientPlatform";
  *    visibilitychange) 때 부르고, 실제 전송은 기기 현지 날짜로 하루 한 번(activityPing).
  * 4. 가입 경로 — 부팅 때 첫 방문 주소의 UTM·바깥 referrer 도메인을 보관하고, 로그인하면 계정당
  *    한 번 서버에 보고한다(acquisition). 서버는 가입 24시간 안의 계정에만 저장한다.
+ * 5. 대결 초대 — 들어온 주소(로그인 화면이면 돌아갈 경로)에 초대 표시(?inv=)가 있으면 보관하고,
+ *    로그인하면 한 번 보고한다(raceInvite). 가입 경로도 source=invite로 남긴다.
  */
 export function AnalyticsBootstrap() {
   const { user, loading } = useAuth();
@@ -28,12 +31,15 @@ export function AnalyticsBootstrap() {
   useEffect(() => {
     // 화면 이동·로그인 리다이렉트로 주소가 바뀌기 전에, 들어온 주소 그대로 먼저 보관한다.
     captureAcquisitionFromLocation();
+    // 초대 링크면 가입 경로를 초대로 덮는다(위 보관 뒤에 불러야 직접 유입 값을 바꾼다).
+    captureRaceInviteFromLocation();
     void initAnalytics();
   }, []);
 
   useEffect(() => {
     if (!user) return;
     void reportAcquisition(user);
+    void reportRaceInvite(user);
   }, [user]);
 
   useEffect(() => {

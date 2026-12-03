@@ -15,6 +15,13 @@ export function fetchMe(user: User): Promise<MeResponse> {
   return apiFetch<MeResponse>("/api/me", { user });
 }
 
+/** 내가 대결 초대로 데려온 친구 수(탈퇴한 사람 제외). */
+export type InviteSummary = { invitedCount: number };
+
+export function fetchInviteSummary(user: User): Promise<InviteSummary> {
+  return apiFetch<InviteSummary>("/api/me/invites", { user, redirectOn401: false });
+}
+
 export function updateNickname(user: User, nickname: string): Promise<MeResponse> {
   return apiFetch<MeResponse>("/api/me/nickname", {
     method: "PATCH",
