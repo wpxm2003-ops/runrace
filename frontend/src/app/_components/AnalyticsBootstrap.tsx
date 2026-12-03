@@ -6,6 +6,7 @@ import { Capacitor } from "@capacitor/core";
 import { useAuth } from "@/lib/AuthProvider";
 import { initAnalytics, setAnalyticsUser } from "@/lib/analytics";
 import { pingDailyActivity } from "@/lib/activityPing";
+import { captureAcquisitionFromLocation, reportAcquisition } from "@/lib/acquisition";
 import { detectClientPlatform } from "@/lib/clientPlatform";
 
 /**
@@ -16,6 +17,8 @@ import { detectClientPlatform } from "@/lib/clientPlatform";
  * 2. 로그인 상태가 정해지면(자동 로그인 복원 포함) GA4 사용자 ID를 맞춘다. 로그아웃이면 해제.
  * 3. 로그인 사용자의 일일 활성 핑 — 부팅 + 포그라운드 복귀(앱 appStateChange, 웹
  *    visibilitychange) 때 부르고, 실제 전송은 기기 현지 날짜로 하루 한 번(activityPing).
+ * 4. 가입 경로 — 부팅 때 첫 방문 주소의 UTM·바깥 referrer 도메인을 보관하고, 로그인하면 계정당
+ *    한 번 서버에 보고한다(acquisition). 서버는 가입 24시간 안의 계정에만 저장한다.
  */
 export function AnalyticsBootstrap() {
   const { user, loading } = useAuth();
@@ -23,8 +26,15 @@ export function AnalyticsBootstrap() {
   const appliedUidRef = useRef<string | null>(null);
 
   useEffect(() => {
+    // 화면 이동·로그인 리다이렉트로 주소가 바뀌기 전에, 들어온 주소 그대로 먼저 보관한다.
+    captureAcquisitionFromLocation();
     void initAnalytics();
   }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    void reportAcquisition(user);
+  }, [user]);
 
   useEffect(() => {
     if (loading) return;

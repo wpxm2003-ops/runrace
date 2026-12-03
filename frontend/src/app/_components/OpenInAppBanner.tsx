@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Capacitor } from "@capacitor/core";
-import { PLAY_STORE_URL } from "@/lib/appLinks";
+import { playStoreUrl } from "@/lib/appLinks";
 import { buildAppIntentUrl } from "@/lib/deepLink";
 import { useLocale } from "@/lib/i18n";
 
@@ -50,8 +50,8 @@ export function OpenInAppBanner() {
   if (!visible) return null;
 
   const openInApp = () => {
-    const { href } = window.location;
-    window.location.href = buildAppIntentUrl(encodeURIComponent(PLAY_STORE_URL || href));
+    // 미설치면 Play 스토어로 — 앱 열기 배너에서 온 설치로 구분되게 꼬리표를 붙인다.
+    window.location.href = buildAppIntentUrl(encodeURIComponent(playStoreUrl("app_banner")));
   };
 
   const dismiss = () => {

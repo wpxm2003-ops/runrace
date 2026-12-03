@@ -8,6 +8,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.runrace.backend.acquisition.dto.SignupSourceMetricsResponse;
+import com.runrace.backend.acquisition.service.SignupSourceService;
 import com.runrace.backend.activity.dto.RetentionMetricsResponse;
 import com.runrace.backend.activity.service.RetentionMetricsService;
 import com.runrace.backend.auth.AuthPrincipal;
@@ -29,6 +31,7 @@ class AdminDashboardControllerTest {
 
   private final AppUserRepository appUserRepository = mock(AppUserRepository.class);
   private final RetentionMetricsService retentionMetricsService = mock(RetentionMetricsService.class);
+  private final SignupSourceService signupSourceService = mock(SignupSourceService.class);
 
   private AdminDashboardController controller(String adminUids) {
     AdminDashboardController controller = new AdminDashboardController(
@@ -37,6 +40,7 @@ class AdminDashboardControllerTest {
         mock(FeedbackRepository.class),
         mock(UserActivityHistoryRepository.class),
         retentionMetricsService,
+        signupSourceService,
         mock(ObjectMapper.class));
     ReflectionTestUtils.setField(controller, "adminFirebaseUids", adminUids);
     ReflectionTestUtils.setField(controller, "adminDisplayNames", "운영자");
@@ -66,6 +70,33 @@ class AdminDashboardControllerTest {
     when(retentionMetricsService.compute(List.of("노광고", "방지훈", "배하영"))).thenReturn(metrics);
 
     var result = controller("admin-uid").retention(new AuthPrincipal(userId, "admin-uid"));
+
+    assertSame(metrics, result);
+  }
+
+  @Test
+  void acquisitionRejectsNonAdmin() {
+    UUID userId = UUID.randomUUID();
+    when(appUserRepository.findById(userId))
+        .thenReturn(Optional.of(AppUser.builder().id(userId).displayName("일반회원").build()));
+
+    ApiException e = assertThrows(ApiException.class,
+        () -> controller("admin-uid").acquisition(new AuthPrincipal(userId, "someone")));
+
+    assertEquals("admin_access_required", e.code());
+    verifyNoInteractions(signupSourceService);
+  }
+
+  /** 가입 경로 표도 운영자 계정을 같은 이름 목록으로 뺀다. */
+  @Test
+  void acquisitionExcludesOperatorAccounts() {
+    UUID userId = UUID.randomUUID();
+    when(appUserRepository.findById(userId)).thenReturn(Optional.empty());
+    SignupSourceMetricsResponse metrics =
+        new SignupSourceMetricsResponse("2026-12-04T03:00Z", 0, List.of());
+    when(signupSourceService.metrics(List.of("노광고", "방지훈", "배하영"))).thenReturn(metrics);
+
+    var result = controller("admin-uid").acquisition(new AuthPrincipal(userId, "admin-uid"));
 
     assertSame(metrics, result);
   }

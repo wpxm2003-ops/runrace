@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Capacitor } from "@capacitor/core";
 import { Card } from "@/app/_components/ui/Card";
-import { PLAY_STORE_URL } from "@/lib/appLinks";
+import { playStoreUrl } from "@/lib/appLinks";
 import { isCrewAvailable } from "@/lib/crewAccess";
 import { useLocale } from "@/lib/i18n";
 
@@ -50,7 +50,7 @@ export function HomeIntroSection() {
         <div className="mt-3 flex flex-wrap gap-2">
           {nativeApp ? null : (
             <a
-              href={PLAY_STORE_URL}
+              href={playStoreUrl("home_intro")}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex min-h-10 items-center justify-center rounded-control bg-night px-4 text-xs font-bold text-white hover:bg-night/90"

@@ -14,12 +14,13 @@ GPS로 러닝 기록을 남기고, 친구를 라이벌로 등록하는 기능도
 단순히 설치해보는 것보다 실제로 뛰어본 뒤에, 또 켜고 싶은지 아니면 어떤 점이 불편한지 궁금해.
 
 Android 설치:
-https://play.google.com/store/apps/details?id=com.runrace.app
+https://play.google.com/store/apps/details?id=com.runrace.app&referrer=utm_source%3Dblind%26utm_medium%3Dcommunity
 
 앱 소개·웹:
-https://runrace.co.kr
+https://runrace.co.kr/?utm_source=blind&utm_medium=community
 
 게시 준비 메모 (본문에 포함하지 않음):
+- 링크의 utm_source·utm_medium은 /sb 가입 경로 표와 Play Console 획득 보고서에서 이 글로 온 가입·설치를 따로 세기 위한 꼬리표. 지우지 말 것.
 - 해당 채널의 홍보 허용 규칙 확인 필요.
 - 로그인된 게시 세션에 아직 접근하지 못했음.
 - 스토어 링크는 코드에서 확인했으며 현재 공개 배포 상태는 확인하지 못함.

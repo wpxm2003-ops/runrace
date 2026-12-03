@@ -2,6 +2,8 @@ package com.runrace.backend.admin.controller;
 
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
+import com.runrace.backend.acquisition.dto.SignupSourceMetricsResponse;
+import com.runrace.backend.acquisition.service.SignupSourceService;
 import com.runrace.backend.activity.dto.RetentionMetricsResponse;
 import com.runrace.backend.activity.service.RetentionMetricsService;
 import com.runrace.backend.auth.AuthPrincipal;
@@ -39,6 +41,7 @@ public class AdminDashboardController {
   private final FeedbackRepository feedbackRepository;
   private final UserActivityHistoryRepository userActivityHistoryRepository;
   private final RetentionMetricsService retentionMetricsService;
+  private final SignupSourceService signupSourceService;
   private final ObjectMapper objectMapper;
 
   @Value("${runrace.admin.firebase-uids:}")
@@ -78,6 +81,16 @@ public class AdminDashboardController {
   public RetentionMetricsResponse retention(AuthPrincipal principal) {
     ensureAdmin(principal);
     return retentionMetricsService.compute(EXCLUDED_DISPLAY_NAMES);
+  }
+
+  /**
+   * 가입 경로별 가입자 수와 가입 7일 안 첫 운동 수. 재방문 지표처럼 목록과 따로 부르고,
+   * 운영자 계정은 같은 기준으로 뺀다.
+   */
+  @GetMapping("/acquisition")
+  public SignupSourceMetricsResponse acquisition(AuthPrincipal principal) {
+    ensureAdmin(principal);
+    return signupSourceService.metrics(EXCLUDED_DISPLAY_NAMES);
   }
 
   private void ensureAdmin(AuthPrincipal principal) {

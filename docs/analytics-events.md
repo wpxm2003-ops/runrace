@@ -6,6 +6,7 @@ RunRace가 남기는 사용 측정값을 한곳에 모은 문서다. 측정은 �
 | --- | --- | --- |
 | GA4(Firebase Analytics 웹 SDK) | Google Analytics | 이벤트 흐름, 세션, 플랫폼별 사용 |
 | 서버 일일 활성 기록 | `user_daily_active`(Flyway V75) | DAU·WAU·MAU, 가입 코호트 재방문율(관리자 화면 `/sb`) |
+| 서버 가입 경로 기록 | `users.signup_*`(Flyway V77) | 경로별 가입 수, 가입 7일 안 첫 운동(관리자 화면 `/sb`) |
 
 GA4 코드는 `frontend/src/lib/analytics.ts` 하나에 있다. 앱(Android)도 WebView에서 같은 웹 SDK를 쓰므로 프론트 배포만으로 앱에 반영된다. `NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID`가 없으면 전부 아무 일도 하지 않는다.
 
@@ -54,6 +55,35 @@ SPA 안에서 화면을 옮길 때의 `page_view`는 GA4 웹 스트림의 향상
   - 그 날이 사용자 현지 기준으로 아직 끝나지 않았으면 분모에서 뺀다.
   - 방문 기준은 수집 시작(첫 핑) 전 시간이 섞인 날짜도 판정하지 않는다. 구체적으로 첫 핑 시각을 UTC+14로 본 날짜의 다음 날부터 판정한다 — 보통 배포 당일까지 빠지고, KST 19시 이후에 배포하면 다음 날까지 빠진다.
   - 판정할 사람이 없으면 `—`(0%가 아님). 칸에는 `비율 (활동/판정 가능)`을 함께 쓴다.
+
+## 2-1. 가입 경로(유입 출처) (2026-12 추가)
+
+- 클라이언트(`frontend/src/lib/acquisition.ts`, `AnalyticsBootstrap`이 부름)
+  - 앱 부팅 때 들어온 주소의 `utm_source`·`utm_medium`·`utm_campaign`과 바깥 referrer **도메인**을 `localStorage`의 `runrace_acq_touch`에 보관한다. 앱 링크로 앱이 열리면(`DeepLinkBootstrap`) 그 주소의 UTM도 보관한다.
+  - 첫 방문 우선이다. 다만 30일이 지났거나, 보관한 값이 직접 유입(빈 값)인데 출처 있는 방문이 오면 바꾼다.
+  - 우리 사이트 안 이동과 로그인 중계 사이트(Google·Kakao 로그인, `*.firebaseapp.com` 등)는 referrer로 치지 않는다.
+  - 로그인하면 `POST /api/me/acquisition`(인증 필수, 본문 `{ source, medium, campaign, referrerDomain }`)을 계정당 한 번 보낸다(`runrace_acq_reported`에 uid 기억). 실패하면 다음 부팅 때 다시 보낸다.
+- 서버: 가입 24시간 안이고 아직 기록 전인, 기능 배포 뒤 가입한 탈퇴 전 계정에만 저장한다. 기존 회원은 소급하지 않고, 한 번 저장한 값은 덮지 않는다. 값은 다시 다듬는다(공백·제어 문자 제거, 길이 제한, source·medium 소문자, referrer는 호스트 이름 형식만).
+- 저장 값: 위 네 값과 보고 시각. **전체 referrer 주소·검색어·IP·기기 정보·광고 ID는 저장하지 않는다.** 탈퇴 익명화 뒤에도 집계용으로 남는다(개인 식별 불가).
+- 앱 안에서 만든 링크도 같은 칸을 쓴다. 링크에 `?utm_source=invite&utm_campaign=race:<id>`를 붙이거나 코드에서 `rememberAcquisitionTouch({ source: "invite", campaign: "race:<id>" })`를 부른다.
+- 하지 않는 것: Play Install Referrer(APK 필요). 그래서 Play 스토어에서 설치해 앱으로 바로 가입하면 직접 유입으로 잡힌다. Play 설치 출처는 아래 링크 꼬리표로 Play Console 획득 보고서에서 본다.
+
+### 링크 꼬리표 규칙
+
+| 위치 | 주소 |
+| --- | --- |
+| 커뮤니티 글의 웹 링크 | `https://runrace.co.kr/?utm_source=<사이트>&utm_medium=community` (예: `blind`, `dcinside`) |
+| 커뮤니티 글의 Play 링크 | `…details?id=com.runrace.app&referrer=utm_source%3D<사이트>%26utm_medium%3Dcommunity` |
+| 홈 소개의 Play 링크 | `playStoreUrl("home_intro")` → `utm_source=runrace_web&utm_medium=home_intro` |
+| 앱 열기 배너(미설치 시 Play) | `playStoreUrl("app_banner")` → `utm_source=runrace_web&utm_medium=app_banner` |
+
+### 관리자 화면 `/sb` 가입 경로 표
+
+`GET /api/admin/acquisition`(관리자 전용). 기능 배포(V77) 뒤 가입자만 센다. 탈퇴 회원 포함, 운영자 제외.
+
+- 경로: 출처(source) → 없으면 바깥 referrer 도메인("링크 유입") → 둘 다 없으면 "직접 유입". 클라이언트 보고가 없으면 "기록 없음". 같은 출처라도 매체(medium)가 다르면 다른 행.
+- 7일 안 첫 운동: 가입 시각부터 7×24시간 안에 시작한(`workout_session.started_at`) 운동 기록이 있는 가입자 수. 시각 비교라 시간대와 무관하다. 아직 7일이 안 지난 사람도 이미 달렸으면 센다.
+- 비율: 7일이 지나 판정이 끝난 가입자만으로 낸다. 판정할 사람이 없으면 `—`.
 
 ## 3. GA4 이벤트 목록
 
