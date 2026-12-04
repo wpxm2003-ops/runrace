@@ -51,6 +51,40 @@ public interface WorkoutSessionRepository extends JpaRepository<WorkoutSession, 
 
   Optional<WorkoutSession> findByUserIdAndClientWorkoutId(UUID userId, UUID clientWorkoutId);
 
+  /** 외부 허브에서 이미 가져온 기록 — (사용자, 외부 앱, 외부 ID)는 부분 유니크 인덱스로 하나뿐이다. */
+  @Query("select w.id from WorkoutSession w where w.user.id = :userId "
+      + "and w.externalApp = :externalApp and w.externalId = :externalId")
+  Optional<Long> findIdByUserIdAndExternalKey(
+      @Param("userId") UUID userId,
+      @Param("externalApp") String externalApp,
+      @Param("externalId") String externalId);
+
+  /**
+   * 가져오기 충돌 판정 후보 — [from, to)와 시간이 닿는 사용자의 운동(경로 JSON 제외).
+   * 호출자가 허용 오차만큼 넓힌 구간을 넘기고, 실제 판정은 {@code ImportDuplicateRules}가 한다.
+   * {@code startedFrom}은 인덱스 범위를 좁히는 하한이다 — 운동 길이에 상한이 있으므로
+   * {@code from - 최대 운동 시간}보다 먼저 시작한 운동은 [from, to)에 닿을 수 없다.
+   */
+  @Query("select w.id as id, w.startedAt as startedAt, w.endedAt as endedAt, "
+      + "w.distanceM as distanceM, w.workoutType as workoutType "
+      + "from WorkoutSession w where w.user.id = :userId "
+      + "and w.startedAt >= :startedFrom and w.startedAt < :to and w.endedAt > :from "
+      + "order by w.startedAt asc")
+  List<OverlapCandidateView> findOverlapCandidates(
+      @Param("userId") UUID userId,
+      @Param("startedFrom") OffsetDateTime startedFrom,
+      @Param("from") OffsetDateTime from,
+      @Param("to") OffsetDateTime to);
+
+  /** {@link #findOverlapCandidates} 결과 투영. */
+  interface OverlapCandidateView {
+    Long getId();
+    OffsetDateTime getStartedAt();
+    OffsetDateTime getEndedAt();
+    int getDistanceM();
+    WorkoutType getWorkoutType();
+  }
+
   /** 확정 저장된 클라이언트 런인지 — 지각 라이브 핑 차단용. */
   boolean existsByUserIdAndClientWorkoutId(UUID userId, UUID clientWorkoutId);
 

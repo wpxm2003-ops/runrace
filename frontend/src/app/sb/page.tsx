@@ -36,6 +36,7 @@ const feedbackTypeLabel = {
 const activityActionLabel: Record<string, string> = {
   WORKOUT_STARTED: "운동 시작",
   INDOOR_RUN_REGISTERED: "실내런 등록",
+  WORKOUT_IMPORTED: "워치 기록 가져오기",
   ACCOUNT_WITHDRAWN: "회원 탈퇴",
   RIVAL_ADDED: "라이벌 추가",
   RIVAL_REMOVED: "라이벌 해제",

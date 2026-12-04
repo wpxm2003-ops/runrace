@@ -16,6 +16,7 @@ import {
 import { WorkoutTimeRange } from "@/app/_components/WorkoutTimeRange";
 import { WorkoutComparisonCard } from "@/app/_components/WorkoutComparisonCard";
 import { WorkoutMedia } from "@/app/_components/WorkoutMedia";
+import { appDisplayName } from "@/lib/healthConnectImport";
 import { WorkoutStatGrid, workoutStatLabels } from "@/app/_components/WorkoutStatGrid";
 import { parseWorkoutIdFromPath } from "@/lib/workoutRoute";
 import { ShareButton } from "@/app/_components/ShareButton";
@@ -142,6 +143,10 @@ export default function WorkoutDetailContent() {
   const { data: detail, error: fetchError, isLoading } = useWorkoutDetail(id, user ?? null);
 
   const isIndoor = detail?.workoutType === "INDOOR";
+  const importedLabel =
+    detail?.workoutType === "IMPORTED"
+      ? t.hc_imported_from(appDisplayName(detail.externalApp) || t.hc_badge)
+      : null;
 
   async function onShare() {
     if (!id) return;
@@ -196,6 +201,7 @@ export default function WorkoutDetailContent() {
         <>
           <WorkoutMedia
             isIndoor={isIndoor}
+            importedLabel={importedLabel}
             imageUrl={detail.imageUrl ?? null}
             path={detail.path}
             heightClass="h-64 sm:h-80"

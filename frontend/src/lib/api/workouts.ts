@@ -7,6 +7,8 @@ import type {
   WorkoutComparison,
   WorkoutCreateBody,
   WorkoutDetail,
+  WorkoutImportItem,
+  WorkoutImportResponse,
   WorkoutListItem,
   WorkoutShare,
   WorkoutSummary,
@@ -48,6 +50,24 @@ export function deleteWorkout(id: number, user: User) {
 /** 실내러닝 등록. GPS와 마찬가지로 성과를 함께 돌려준다(PB는 GPS 전용이라 항상 null). */
 export function createIndoorRun(body: IndoorRunCreateBody, user: User) {
   return apiFetch<CreateWorkoutResponse>("/api/workouts/indoor", { method: "POST", user, body });
+}
+
+/** Health Connect 가져오기 미리보기 — 저장하지 않고 항목별 분류만 받는다. */
+export function previewWorkoutImport(items: WorkoutImportItem[], user: User) {
+  return apiFetch<WorkoutImportResponse>("/api/workouts/import/preview", {
+    method: "POST",
+    user,
+    body: { items },
+  });
+}
+
+/** Health Connect 가져오기(배치·멱등). 한 번에 최대 100건. */
+export function importWorkouts(items: WorkoutImportItem[], user: User) {
+  return apiFetch<WorkoutImportResponse>("/api/workouts/import", {
+    method: "POST",
+    user,
+    body: { items },
+  });
 }
 
 /** 실내러닝 승인/거부 투표. */

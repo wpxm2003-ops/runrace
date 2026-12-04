@@ -7,13 +7,17 @@ import java.util.UUID;
 public final class WorkoutEvents {
   private WorkoutEvents() {}
 
-  /** 실내러닝 승인 요청 — 투표자들에게 푸시 발송용. */
+  /**
+   * 실내러닝(또는 가져온 워치 기록) 승인 요청 — 투표자들에게 푸시 발송용.
+   * {@code imported}면 러닝머신 기록이 아니라 Health Connect에서 가져온 기록이라 문구가 다르다.
+   */
   public record IndoorRunPendingApprovalEvent(
       long challengeWorkoutId,
       long challengeId,
       UUID submitterUserId,
       List<UUID> voterUserIds,
-      String submitterNickname
+      String submitterNickname,
+      boolean imported
   ) {}
 
   /** 실내러닝 전원 승인 완료 — 제출자에게 푸시 발송용. */

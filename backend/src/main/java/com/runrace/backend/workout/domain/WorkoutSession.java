@@ -97,6 +97,23 @@ public class WorkoutSession {
   @JoinColumn(name = "shoe_id")
   private Shoe shoe;
 
+  /** 외부 건강 허브에서 가져온 기록의 출처. 앱에서 직접 기록했으면 null. */
+  @Enumerated(EnumType.STRING)
+  @Column(name = "external_source", length = 20)
+  private ExternalSource externalSource;
+
+  /** 외부 기록을 만든 앱 패키지(예: 삼성 헬스). 탈퇴 익명화 시 null. */
+  @Column(name = "external_app", length = 255)
+  private String externalApp;
+
+  /** 외부 허브의 기록 ID — 같은 기록을 두 번 가져오지 못하게 하는 키. 탈퇴 익명화 시 null. */
+  @Column(name = "external_id", length = 255)
+  private String externalId;
+
+  /** 가져온 서버 시각. 앱에서 직접 기록했으면 null. */
+  @Column(name = "imported_at")
+  private OffsetDateTime importedAt;
+
   public void updateMemo(String memo) {
     this.memo = memo;
   }
@@ -112,11 +129,15 @@ public class WorkoutSession {
   }
 
   /**
-   * 탈퇴 익명화 — GPS 경로·이미지(개인 위치정보) 제거. 거리·시간 등 집계는 자산으로 보존한다.
+   * 탈퇴 익명화 — GPS 경로·이미지(개인 위치정보)와 외부 기록 식별자 제거. 거리·시간 등 집계는 자산으로 보존한다.
    * path_json은 NOT NULL이라 null 대신 빈 배열로 비운다.
    */
   public void scrubPersonalData() {
     this.pathJson = "[]";
     this.imageUrl = null;
+    // 외부 기록 식별자는 다른 서비스의 계정·기기와 이어질 수 있는 값이라 함께 지운다.
+    // 출처 구분(external_source)과 가져온 시각은 집계 자산으로 남긴다.
+    this.externalApp = null;
+    this.externalId = null;
   }
 }

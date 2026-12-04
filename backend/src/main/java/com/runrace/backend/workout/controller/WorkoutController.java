@@ -11,6 +11,8 @@ import com.runrace.backend.shoe.service.ShoeService;
 import com.runrace.backend.workout.dto.CreateIndoorRunRequest;
 import com.runrace.backend.workout.dto.CreateWorkoutRequest;
 import com.runrace.backend.workout.dto.CreateWorkoutResponse;
+import com.runrace.backend.workout.dto.ImportWorkoutsRequest;
+import com.runrace.backend.workout.dto.ImportWorkoutsResponse;
 import com.runrace.backend.workout.dto.IndoorRunVoteRequest;
 import com.runrace.backend.workout.dto.Achievement;
 import com.runrace.backend.workout.dto.PersonalBestResult;
@@ -29,6 +31,7 @@ import com.runrace.backend.workout.domain.WorkoutSession;
 import com.runrace.backend.workout.service.WorkoutService;
 import com.runrace.backend.workout.service.WorkoutQueryService;
 import com.runrace.backend.workout.service.IndoorRunVoteService;
+import com.runrace.backend.workout.service.WorkoutImportService;
 import com.runrace.backend.workout.service.WorkoutMutationService;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -58,6 +61,7 @@ public class WorkoutController {
   private final WorkoutQueryService workoutQueryService;
   private final IndoorRunVoteService indoorRunVoteService;
   private final WorkoutMutationService workoutMutationService;
+  private final WorkoutImportService workoutImportService;
   private final PersonalBestService personalBestService;
   private final AchievementService achievementService;
   private final ShoeService shoeService;
@@ -175,6 +179,42 @@ public class WorkoutController {
       log.error("실내런 성과 판정 실패 — 운동 저장은 완료됨 (workoutId={})", session.getId(), e);
     }
     return ResponseEntity.ok(new CreateWorkoutResponse(session.getId(), null, achievements));
+  }
+
+  /**
+   * Health Connect 운동 가져오기 미리보기 — 저장하지 않고 항목마다 가져올 수 있는지, 이미 가져왔는지,
+   * 기존 기록과 겹치는지만 알려 준다("가져올 운동 N건" 배너와 목록용).
+   */
+  @PostMapping("/import/preview")
+  public ResponseEntity<ImportWorkoutsResponse> previewImport(
+      AuthPrincipal principal, @RequestBody ImportWorkoutsRequest body) {
+    return ResponseEntity.ok(workoutImportService.preview(principal.userId(), body));
+  }
+
+  /**
+   * Health Connect 운동 가져오기(배치·멱등). 같은 요청을 다시 보내면 이미 가져온 항목은
+   * DUPLICATE_EXTERNAL로 건너뛴다. 기존 기록과 겹치는 항목은 저장하지 않고 conflicts로 돌려준다.
+   */
+  @PostMapping("/import")
+  public ResponseEntity<ImportWorkoutsResponse> importWorkouts(
+      AuthPrincipal principal, @RequestBody ImportWorkoutsRequest body) {
+    WorkoutImportService.ImportOutcome outcome = workoutImportService.importWorkouts(principal, body);
+    ImportWorkoutsResponse response = outcome.response();
+    WorkoutSession latest = outcome.latestImported();
+    if (latest == null) return ResponseEntity.ok(response);
+
+    // 저장 트랜잭션은 이미 커밋됐다. 성과 판정 실패로 500을 내면 클라이언트가 재시도해도
+    // 모두 "이미 가져옴"으로 건너뛰어 결과를 잃으므로, 실패는 삼키고 저장 결과를 돌려준다.
+    // 여러 건을 한꺼번에 가져와도 성과는 가장 최근 운동 기준으로 한 번만 판정한다
+    // (누적 거리·횟수 마일스톤은 이미 모두 저장된 상태를 본다). PB는 구간 기록이 없어 판정하지 않는다.
+    List<Achievement> achievements = List.of();
+    try {
+      achievements = achievementService.evaluate(principal.userId(), latest);
+    } catch (RuntimeException e) {
+      log.error("가져오기 성과 판정 실패 — 저장은 완료됨 (workoutId={})", latest.getId(), e);
+    }
+    return ResponseEntity.ok(new ImportWorkoutsResponse(
+        response.imported(), response.skipped(), response.conflicts(), achievements));
   }
 
   /** 실내러닝 승인/거부 투표. */

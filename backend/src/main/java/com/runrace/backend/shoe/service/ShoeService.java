@@ -135,6 +135,17 @@ public class ShoeService {
     }
   }
 
+  /**
+   * 가져온(지난) 운동의 활성 신발 귀속 — 그 신발을 등록한 뒤에 시작한 운동만 귀속한다.
+   * 최근 30일을 한꺼번에 가져올 때 등록 전 운동까지 지금 신발에 쌓여 교체 알림이 잘못 뜨는 것을 막는다.
+   */
+  public void attributeActiveShoeIfWornSince(UUID userId, WorkoutSession session) {
+    Shoe active = shoeRepository.findByUser_IdAndActiveTrue(userId).orElse(null);
+    if (active == null) return;
+    if (active.getCreatedAt() != null && session.getStartedAt().isBefore(active.getCreatedAt())) return;
+    attributeActiveShoe(userId, session);
+  }
+
   /** 러닝 상세에서 신발 귀속을 변경/해제한다. shoeId가 null이면 해제. */
   @Transactional
   public void reassignWorkoutShoe(UUID userId, Long workoutId, Long shoeId) {

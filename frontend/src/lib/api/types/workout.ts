@@ -1,7 +1,8 @@
 import type { LatLng } from "@/lib/workoutTrack";
 
 // ── 운동(workout) ────────────────────────────────────────────────
-export type WorkoutType = "GPS" | "INDOOR";
+/** GPS: 앱이 추적한 야외 러닝, INDOOR: 직접 입력한 실내런, IMPORTED: Health Connect에서 가져온 기록(경로 없음). */
+export type WorkoutType = "GPS" | "INDOOR" | "IMPORTED";
 
 export type WorkoutListItem = {
   id: number;
@@ -34,6 +35,10 @@ export type WorkoutDetail = WorkoutListItem & {
   /** 이 러닝에 귀속된 신발. 없으면 null. */
   shoeId?: number | null;
   shoeName?: string | null;
+  /** 가져온 기록이면 "HEALTH_CONNECT". 구응답 캐시에는 없다. */
+  externalSource?: string | null;
+  /** 가져온 기록을 만든 앱 패키지(예: com.sec.android.app.shealth). */
+  externalApp?: string | null;
 };
 
 export type PreviousWorkout = {
@@ -96,6 +101,9 @@ export type PendingApproval = {
   canVote: boolean;
   totalVoters: number;
   approvedCount: number;
+  /** INDOOR(러닝머신) 또는 IMPORTED(워치·헬스 앱 기록). 구서버 응답에는 없다. */
+  workoutType?: WorkoutType;
+  externalApp?: string | null;
 };
 
 /** 실내러닝 거부된 항목 */
@@ -108,6 +116,8 @@ export type RejectedApproval = {
   imageUrl: string | null;
   startedAt: string;
   rejectorNicknames: string[];
+  workoutType?: WorkoutType;
+  externalApp?: string | null;
 };
 
 /** 단일 식별자만 돌려주는 생성 응답(레이스 공용). */
@@ -160,3 +170,40 @@ export type WorkoutShare = {
   imageUrl: string | null;
 };
 
+
+// ── Health Connect 가져오기 (POST /api/workouts/import, /import/preview) ─────────
+
+export type WorkoutImportItem = {
+  externalId: string;
+  externalApp: string;
+  startedAt: string;
+  /** 시작 시각의 기기 벽시계(타임존 없음). */
+  startedAtLocal: string | null;
+  endedAt: string;
+  durationSec: number;
+  distanceM: number;
+  calories: number | null;
+  /** 충돌 해결로 "가져온 기록으로 바꾸기"를 고른 경우 대체할 기존 기록 ID들. */
+  replaceWorkoutIds?: number[] | null;
+};
+
+export type WorkoutImportConflictWith = {
+  /** 같은 요청 안의 다른 항목과 겹치면 null. */
+  recordId: number | null;
+  workoutType: WorkoutType;
+  startedAt: string;
+  endedAt: string;
+  distanceM: number;
+};
+
+export type WorkoutImportResponse = {
+  imported: { externalApp: string; externalId: string; recordId: number | null }[];
+  skipped: { externalApp: string | null; externalId: string | null; reason: string }[];
+  conflicts: {
+    externalApp: string;
+    externalId: string;
+    reason: "SAME_WORKOUT" | "TIME_OVERLAP";
+    conflictWith: WorkoutImportConflictWith[];
+  }[];
+  achievements: Achievement[];
+};

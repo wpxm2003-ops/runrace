@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!--
+      Health Connect 클라이언트 라이브러리는 minSdk 26이다. 앱(minSdk 24)을 올리지 않고 받아들이되,
+      HealthConnectPlugin이 Android 9(API 28) 미만에서는 라이브러리를 호출하지 않는다
+      (Health Connect 자체가 Android 9부터다).
+    -->
+    <uses-sdk tools:overrideLibrary="androidx.health.connect.client" />
     <!--
       allowBackup=false — 운동 스냅샷(정밀 GPS 경로)이 WebView localStorage에 남는데,
       자동 백업이 켜져 있으면 그 경로가 구글 백업으로 올라가고 다른 기기 복원 시 되살아난다.
@@ -44,6 +51,31 @@
             </intent-filter>
         </activity>
 
+        <!--
+          Health Connect 권한 근거 화면. Health Connect가 권한 요청 화면의 개인정보 안내 링크로 연다.
+          이 선언이 없으면 Health Connect가 권한 요청을 띄우지 않는다.
+          - Android 13 이하: ACTION_SHOW_PERMISSIONS_RATIONALE
+          - Android 14 이상: 아래 activity-alias(VIEW_PERMISSION_USAGE + HEALTH_PERMISSIONS)
+        -->
+        <activity
+            android:name=".HealthPermissionsRationaleActivity"
+            android:exported="true"
+            android:theme="@style/AppTheme">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+        </activity>
+        <activity-alias
+            android:name="ViewPermissionUsageActivity"
+            android:exported="true"
+            android:targetActivity=".HealthPermissionsRationaleActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -67,4 +99,17 @@
          the tracking contract. Declare it here instead of relying only on the
          transitive plugin manifest. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!--
+      Health Connect 읽기 권한 — 러닝 기록 가져오기 전용. 심박·경로·쓰기 권한은 요청하지 않는다.
+      HealthConnectPlugin.READ_PERMISSIONS와 같아야 한다. 추가·변경 시 Play Console 건강 데이터 선언도 갱신.
+    -->
+    <uses-permission android:name="android.permission.health.READ_EXERCISE" />
+    <uses-permission android:name="android.permission.health.READ_DISTANCE" />
+    <uses-permission android:name="android.permission.health.READ_TOTAL_CALORIES_BURNED" />
+
+    <!-- Android 11+ 패키지 가시성: Health Connect 앱 설치 여부 확인·설치 화면 이동용. -->
+    <queries>
+        <package android:name="com.google.android.apps.healthdata" />
+    </queries>
 </manifest>

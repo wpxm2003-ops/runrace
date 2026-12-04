@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Health Connect 권한 근거 화면(HealthPermissionsRationaleActivity) 문구. -->
+<resources>
+    <string name="hc_rationale_title">Health Connectデータの利用について</string>
+    <string name="hc_rationale_heading">RunRaceはHealth Connectからラン記録だけを読み取ります</string>
+    <string name="hc_rationale_body">• 読み取るデータ: エクササイズセッション(ランニング・ランニングマシン)、距離、総消費カロリー\n• 用途: ウォッチやヘルスアプリで記録したランをRunRaceの記録に取り込み、参加中のレースに反映(レースメンバーの承認後)\n• タイミング: 一覧から選んで「取り込む」を押したときだけ。バックグラウンドでは読み取りません\n• 読み取らないもの: 心拍、睡眠、体重、位置の経路などその他の健康データ\n• Health Connectへの書き込みや削除はしません\n• 広告・販売・第三者提供には使いません\n• 解除: RunRaceの設定またはHealth Connectアプリでいつでも権限をオフにできます。取り込んだ記録は記録詳細から個別に、または退会で削除できます</string>
+    <string name="hc_rationale_privacy">プライバシーポリシーを見る</string>
+    <string name="hc_rationale_close">閉じる</string>
+    <string name="hc_privacy_url">https://runrace.co.kr/ja/privacy</string>
+</resources>

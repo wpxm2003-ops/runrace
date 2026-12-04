@@ -46,10 +46,39 @@ public class IndoorApprovalService {
   /** 실내러닝 — 레이스별 PENDING ChallengeWorkout + 개별 승인 행 생성. */
   @Transactional
   public void createPendingIndoorApprovals(UUID userId, WorkoutSession session, int distanceM) {
+    createPendingApprovals(userId, session, distanceM, false);
+  }
+
+  /**
+   * 외부 건강 허브에서 가져온 러닝 — 실내런과 같은 구성원 승인 절차를 거친다
+   * (product-positioning.md 7장: 유입 경로를 이유로 안티치팅 예외를 두지 않는다).
+   *
+   * <p>실내런과 달리 가져온 기록은 며칠 전 운동일 수 있다. 진행 중인 레이스라도 이 운동이 그 레이스
+   * 기간 안에, 그리고 내가 참가한 뒤에 시작한 경우에만 승인 대기를 만든다 — 그렇지 않으면 참가 전
+   * 운동을 끌어와 순위를 바꿀 수 있다.
+   */
+  @Transactional
+  public void createPendingImportApprovals(UUID userId, WorkoutSession session, int distanceM) {
+    createPendingApprovals(userId, session, distanceM, true);
+  }
+
+  /** 가져온 운동이 이 레이스(이 참가자)의 반영 구간 안에서 시작했는지. */
+  static boolean startedWithinRaceWindow(WorkoutSession session, ChallengeMember member) {
+    OffsetDateTime started = session.getStartedAt();
+    Challenge challenge = member.getChallenge();
+    if (started.isBefore(challenge.getStartAt())) return false;
+    if (challenge.getEndAt() != null && !started.isBefore(challenge.getEndAt())) return false;
+    OffsetDateTime joinedAt = member.getJoinedAt();
+    return joinedAt == null || !started.isBefore(joinedAt);
+  }
+
+  private void createPendingApprovals(
+      UUID userId, WorkoutSession session, int distanceM, boolean imported) {
     if (distanceM <= 0) return;
     OffsetDateTime now = OffsetDateTime.now();
 
     challengeProgressService.forEachActiveChallengeMember(userId, now, (member, allMembers) -> {
+      if (imported && !startedWithinRaceWindow(session, member)) return;
       Challenge challenge = member.getChallenge();
       // 같은 레이스에 이미 등록된 운동이면 중복 승인 요청을 만들지 않는다
       if (challengeWorkoutRepository.existsByChallengeIdAndWorkoutSessionId(
@@ -67,7 +96,7 @@ public class IndoorApprovalService {
       } else {
         String nickname = member.getUser().getNickname();
         eventPublisher.publishEvent(new WorkoutEvents.IndoorRunPendingApprovalEvent(
-            saved.getId(), challenge.getId(), userId, voterIds, nickname));
+            saved.getId(), challenge.getId(), userId, voterIds, nickname, imported));
       }
     });
   }
@@ -194,7 +223,9 @@ public class IndoorApprovalService {
         tally.myVote(),
         tally.canVote(),
         tally.total(),
-        tally.approvedCount());
+        tally.approvedCount(),
+        ws.getWorkoutType().name(),
+        ws.getExternalApp());
   }
 
   /** 한 실내러닝에 대한 투표 집계 — 뷰어 관점(내 투표·투표권 여부) 포함. */
@@ -244,7 +275,9 @@ public class IndoorApprovalService {
         ws.getDurationSec(),
         ws.getImageUrl(),
         IsoTime.format(ws.getStartedAt()),
-        rejectorNicknames);
+        rejectorNicknames,
+        ws.getWorkoutType().name(),
+        ws.getExternalApp());
   }
 
   /** 여러 ChallengeWorkout의 투표를 한 번의 쿼리로 조회해 workoutId별로 묶는다(N+1 방지). */
