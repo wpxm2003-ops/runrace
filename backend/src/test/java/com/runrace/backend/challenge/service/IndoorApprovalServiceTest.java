@@ -131,4 +131,117 @@ class IndoorApprovalServiceTest {
     verifyNoInteractions(challengeProgressService);
     verify(eventPublisher, never()).publishEvent(any());
   }
+
+  // ── 가져온(Health Connect) 기록의 레이스 반영 구간 ────────────────────────────
+
+  private static final OffsetDateTime RACE_START = OffsetDateTime.parse("2026-12-01T00:00:00Z");
+  private static final OffsetDateTime JOINED = OffsetDateTime.parse("2026-12-02T09:00:00Z");
+  private static final OffsetDateTime RACE_END = OffsetDateTime.parse("2026-12-10T00:00:00Z");
+
+  private static ChallengeMember member(Challenge c, AppUser u, OffsetDateTime joinedAt) {
+    return ChallengeMember.builder().challenge(c).user(u).joinedAt(joinedAt)
+        .totalKm(BigDecimal.ZERO).build();
+  }
+
+  private static com.runrace.backend.workout.domain.WorkoutSession importedAt(OffsetDateTime start) {
+    return com.runrace.backend.workout.domain.WorkoutSession.builder()
+        .id(77L)
+        .workoutType(com.runrace.backend.workout.domain.WorkoutType.IMPORTED)
+        .startedAt(start)
+        .endedAt(start.plusMinutes(30))
+        .distanceM(5000)
+        .build();
+  }
+
+  private static Challenge race() {
+    return Challenge.builder().id(10L).goalKm(BigDecimal.TEN)
+        .startAt(RACE_START).endAt(RACE_END).build();
+  }
+
+  @Test
+  void 가져온_기록은_레이스_시작과_참가_이후에_시작해야_반영구간이다() {
+    Challenge c = race();
+    AppUser u = user("runner");
+    ChallengeMember m = member(c, u, JOINED);
+
+    assertFalse(IndoorApprovalService.startedWithinRaceWindow(importedAt(JOINED.minusSeconds(1)), m));
+    assertTrue(IndoorApprovalService.startedWithinRaceWindow(importedAt(JOINED), m));
+    assertTrue(IndoorApprovalService.startedWithinRaceWindow(importedAt(RACE_END.minusSeconds(1)), m));
+    assertFalse(IndoorApprovalService.startedWithinRaceWindow(importedAt(RACE_END), m));
+
+    // 참가 시각이 없는 옛 멤버 행은 레이스 시작이 하한이다.
+    ChallengeMember legacy = member(c, u, null);
+    assertFalse(IndoorApprovalService.startedWithinRaceWindow(importedAt(RACE_START.minusSeconds(1)), legacy));
+    assertTrue(IndoorApprovalService.startedWithinRaceWindow(importedAt(RACE_START), legacy));
+
+    // 종료 시각 없는 레이스는 상한이 없다.
+    Challenge open = Challenge.builder().id(11L).goalKm(BigDecimal.TEN).startAt(RACE_START).build();
+    assertTrue(IndoorApprovalService.startedWithinRaceWindow(
+        importedAt(RACE_END.plusDays(30)), member(open, u, null)));
+  }
+
+  @SuppressWarnings("unchecked")
+  private void givenActiveMembers(UUID userId, ChallengeMember me, List<ChallengeMember> all) {
+    org.mockito.Mockito.doAnswer(inv -> {
+      java.util.function.BiConsumer<ChallengeMember, List<ChallengeMember>> body = inv.getArgument(2);
+      body.accept(me, all);
+      return null;
+    }).when(challengeProgressService).forEachActiveChallengeMember(eq(userId), any(), any());
+  }
+
+  @Test
+  void 참가_전에_뛴_운동을_가져오면_승인_대기를_만들지_않는다() {
+    AppUser me = user("me");
+    Challenge c = race();
+    givenActiveMembers(me.getId(), member(c, me, JOINED), List.of(member(c, me, JOINED)));
+
+    service.createPendingImportApprovals(me.getId(), importedAt(JOINED.minusHours(1)), 5000);
+
+    verify(challengeWorkoutRepository, never()).save(any());
+    verifyNoInteractions(eventPublisher);
+  }
+
+  @Test
+  void 참가_후에_뛴_운동을_가져오면_가져온_기록용_승인_요청을_보낸다() {
+    AppUser me = user("me");
+    AppUser friend = user("friend");
+    Challenge c = race();
+    ChallengeMember mine = member(c, me, JOINED);
+    givenActiveMembers(me.getId(), mine, List.of(mine, member(c, friend, JOINED)));
+    when(challengeWorkoutRepository.save(any())).thenAnswer(inv -> {
+      ChallengeWorkout saved = inv.getArgument(0);
+      return ChallengeWorkout.builder().id(5L).challenge(saved.getChallenge())
+          .user(saved.getUser()).appliedDistanceM(saved.getAppliedDistanceM())
+          .approvalStatus(saved.getApprovalStatus()).build();
+    });
+
+    service.createPendingImportApprovals(me.getId(), importedAt(JOINED.plusHours(1)), 5000);
+
+    var captor = org.mockito.ArgumentCaptor.forClass(WorkoutEvents.IndoorRunPendingApprovalEvent.class);
+    verify(eventPublisher).publishEvent(captor.capture());
+    assertTrue(captor.getValue().imported());
+    assertEquals(List.of(friend.getId()), captor.getValue().voterUserIds());
+  }
+
+  @Test
+  void 실내런_승인_요청은_가져온_기록_표시가_없다() {
+    AppUser me = user("me");
+    AppUser friend = user("friend");
+    Challenge c = race();
+    // 실내런은 기존 동작 그대로 — 시작 시각으로 반영 구간을 거르지 않는다.
+    ChallengeMember mine = member(c, me, JOINED);
+    givenActiveMembers(me.getId(), mine, List.of(mine, member(c, friend, JOINED)));
+    when(challengeWorkoutRepository.save(any())).thenAnswer(inv -> {
+      ChallengeWorkout saved = inv.getArgument(0);
+      return ChallengeWorkout.builder().id(6L).challenge(saved.getChallenge())
+          .user(saved.getUser()).appliedDistanceM(saved.getAppliedDistanceM())
+          .approvalStatus(saved.getApprovalStatus()).build();
+    });
+
+    service.createPendingIndoorApprovals(me.getId(), importedAt(JOINED.minusHours(1)), 5000);
+
+    var captor = org.mockito.ArgumentCaptor.forClass(WorkoutEvents.IndoorRunPendingApprovalEvent.class);
+    verify(eventPublisher).publishEvent(captor.capture());
+    assertFalse(captor.getValue().imported());
+  }
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import type { PendingApproval, RejectedApproval } from "@/lib/api/types";
+import type { PendingApproval, RejectedApproval, WorkoutType } from "@/lib/api/types";
+import { appDisplayName } from "@/lib/healthConnectImport";
 import { formatDistance } from "@/lib/units";
 import { useLocale } from "@/lib/i18n";
 import { useUnit } from "@/lib/UnitContext";
@@ -25,6 +26,23 @@ function ImageThumbnail({ imageUrl, onExpand, ariaLabel }: ImageThumbnailProps) 
   );
 }
 
+/** 가져온 워치 기록이면 출처를 보여 준다 — 투표자가 러닝머신 사진 대신 무엇을 보고 판단하는지 알 수 있게. */
+function ImportedSource({
+  workoutType,
+  externalApp,
+}: {
+  workoutType?: WorkoutType;
+  externalApp?: string | null;
+}) {
+  const { t } = useLocale();
+  if (workoutType !== "IMPORTED") return null;
+  return (
+    <div className="mt-0.5 truncate text-xs text-sky-700">
+      {t.hc_approval_label(appDisplayName(externalApp) || "Health Connect")}
+    </div>
+  );
+}
+
 type PendingRunCardProps = {
   item: PendingApproval;
   votingId: number | null;
@@ -46,6 +64,7 @@ export function PendingRunCard({ item, votingId, onVote, onExpandImage }: Pendin
           <div className="mt-0.5 text-xs text-zinc-500">
             {formatDistance(item.distanceM, unit)} · {formatClock(item.durationSec)} · {t.pending_approval_votes(item.approvedCount, item.totalVoters)}
           </div>
+          <ImportedSource workoutType={item.workoutType} externalApp={item.externalApp} />
         </div>
         {item.imageUrl ? (
           <ImageThumbnail
@@ -108,6 +127,7 @@ export function RejectedRunCard({ item, onExpandImage }: RejectedRunCardProps) {
           <div className="mt-0.5 text-xs text-zinc-500">
             {formatDistance(item.distanceM, unit)}
           </div>
+          <ImportedSource workoutType={item.workoutType} externalApp={item.externalApp} />
           {item.rejectorNicknames.length > 0 ? (
             <div className="mt-1 text-xs font-medium text-red-600">
               {t.rejected_approval_by(item.rejectorNicknames.join(", "))}

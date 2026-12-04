@@ -1,0 +1,459 @@
+package com.runrace.backend.workout.service;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.runrace.backend.auth.AuthPrincipal;
+import com.runrace.backend.challenge.service.IndoorApprovalService;
+import com.runrace.backend.common.ApiException;
+import com.runrace.backend.event.WorkoutEvents;
+import com.runrace.backend.history.domain.ActivityAction;
+import com.runrace.backend.history.domain.ActivityTargetType;
+import com.runrace.backend.history.service.ActivityHistoryService;
+import com.runrace.backend.shoe.service.ShoeService;
+import com.runrace.backend.user.domain.AppUser;
+import com.runrace.backend.user.repository.AppUserRepository;
+import com.runrace.backend.workout.domain.ExternalSource;
+import com.runrace.backend.workout.domain.WorkoutSession;
+import com.runrace.backend.workout.domain.WorkoutType;
+import com.runrace.backend.workout.dto.ImportWorkoutsRequest;
+import com.runrace.backend.workout.dto.ImportWorkoutsResponse;
+import com.runrace.backend.workout.repository.WorkoutSessionRepository;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.util.ReflectionTestUtils;
+
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+class WorkoutImportServiceTest {
+  private static final String SHEALTH = "com.sec.android.app.shealth";
+  private static final String STRAVA = "com.strava";
+
+  @Mock WorkoutSessionRepository workoutRepository;
+  @Mock AppUserRepository userRepository;
+  @Mock IndoorApprovalService indoorApprovalService;
+  @Mock ShoeService shoeService;
+  @Mock WorkoutMutationService workoutMutationService;
+  @Mock ActivityHistoryService activityHistoryService;
+  @Mock ApplicationEventPublisher eventPublisher;
+
+  private WorkoutImportService service;
+  private UUID userId;
+  private AuthPrincipal principal;
+  private AppUser user;
+  private final AtomicLong nextId = new AtomicLong(100);
+  private final List<WorkoutSession> saved = new ArrayList<>();
+
+  @BeforeEach
+  void setUp() {
+    service = new WorkoutImportService(
+        workoutRepository, userRepository, indoorApprovalService, shoeService,
+        workoutMutationService, activityHistoryService, eventPublisher);
+    userId = UUID.randomUUID();
+    principal = new AuthPrincipal(userId, "uid");
+    user = AppUser.builder().id(userId).nickname("러너").build();
+    when(userRepository.getRequiredForUpdate(userId)).thenReturn(user);
+    when(workoutRepository.findIdByUserIdAndExternalKey(eq(userId), any(), any()))
+        .thenReturn(Optional.empty());
+    when(workoutRepository.findOverlapCandidates(eq(userId), any(), any(), any()))
+        .thenReturn(List.of());
+    when(workoutRepository.save(any(WorkoutSession.class))).thenAnswer(inv -> {
+      WorkoutSession s = inv.getArgument(0);
+      ReflectionTestUtils.setField(s, "id", nextId.getAndIncrement());
+      saved.add(s);
+      return s;
+    });
+  }
+
+  private static ImportWorkoutsRequest.Item item(
+      String app, String id, OffsetDateTime start, int minutes, int distanceM) {
+    return new ImportWorkoutsRequest.Item(
+        id, app, start.toString(), null, start.plusMinutes(minutes).toString(),
+        minutes * 60, distanceM, null, null);
+  }
+
+  private static ImportWorkoutsRequest.Item replacing(
+      ImportWorkoutsRequest.Item base, List<Long> ids) {
+    return new ImportWorkoutsRequest.Item(
+        base.externalId(), base.externalApp(), base.startedAt(), base.startedAtLocal(),
+        base.endedAt(), base.durationSec(), base.distanceM(), base.calories(), ids);
+  }
+
+  private static ImportWorkoutsRequest req(ImportWorkoutsRequest.Item... items) {
+    return new ImportWorkoutsRequest(List.of(items));
+  }
+
+  private record Candidate(
+      Long id, OffsetDateTime startedAt, OffsetDateTime endedAt, int distanceM,
+      WorkoutType workoutType) implements WorkoutSessionRepository.OverlapCandidateView {
+    public Long getId() { return id; }
+    public OffsetDateTime getStartedAt() { return startedAt; }
+    public OffsetDateTime getEndedAt() { return endedAt; }
+    public int getDistanceM() { return distanceM; }
+    public WorkoutType getWorkoutType() { return workoutType; }
+  }
+
+  private static OffsetDateTime hoursAgo(int hours) {
+    return OffsetDateTime.now(ZoneOffset.UTC).withNano(0).minusHours(hours);
+  }
+
+  // ── 저장 ──────────────────────────────────────────────────────────────
+
+  @Test
+  void 새_러닝을_가져오면_경로_없는_IMPORTED_기록으로_저장하고_레이스는_승인_절차로_넘긴다() {
+    OffsetDateTime start = hoursAgo(2);
+
+    var outcome = service.importWorkouts(principal, req(item(SHEALTH, "hc-1", start, 50, 10_000)));
+
+    assertEquals(1, outcome.response().imported().size());
+    assertEquals(100L, outcome.response().imported().get(0).recordId());
+    WorkoutSession s = saved.get(0);
+    assertSame(s, outcome.latestImported());
+    assertEquals(WorkoutType.IMPORTED, s.getWorkoutType());
+    assertEquals(ExternalSource.HEALTH_CONNECT, s.getExternalSource());
+    assertEquals(SHEALTH, s.getExternalApp());
+    assertEquals("hc-1", s.getExternalId());
+    assertEquals("[]", s.getPathJson());
+    assertEquals(3000, s.getDurationSec());
+    assertEquals(300, s.getAvgPaceSecPerKm());
+    assertEquals(650, s.getCalories()); // 칼로리가 없으면 거리로 추정
+    assertTrue(s.getImportedAt() != null);
+
+    // 레이스 거리에는 바로 더하지 않고 실내런과 같은 구성원 승인을 거친다.
+    verify(indoorApprovalService).createPendingImportApprovals(userId, s, 10_000);
+    verify(shoeService).attributeActiveShoeIfWornSince(userId, s);
+    verify(activityHistoryService).recordSelf(
+        eq(userId), eq(ActivityAction.WORKOUT_IMPORTED), eq(ActivityTargetType.WORKOUT),
+        eq(100L), any());
+    // 방금 끝난 운동은 실외·실내와 같은 "뛰었다" 알림을 보낸다.
+    verify(eventPublisher).publishEvent(new WorkoutEvents.WorkoutSavedEvent(userId, "러너", 10_000));
+  }
+
+  @Test
+  void 지난_운동을_몰아서_가져오면_알림은_보내지_않는다() {
+    service.importWorkouts(principal, req(
+        item(SHEALTH, "old-1", hoursAgo(72), 30, 5_000),
+        item(SHEALTH, "old-2", hoursAgo(48), 30, 5_000),
+        item(SHEALTH, "old-3", hoursAgo(8), 30, 5_000)));
+
+    assertEquals(3, saved.size());
+    verifyNoInteractions(eventPublisher);
+  }
+
+  @Test
+  void 여러_건을_가져와도_알림은_가장_최근_운동으로_한_번만_보낸다() {
+    var outcome = service.importWorkouts(principal, req(
+        item(SHEALTH, "a", hoursAgo(3), 30, 7_000),
+        item(SHEALTH, "b", hoursAgo(1), 30, 4_000),
+        item(SHEALTH, "c", hoursAgo(26), 30, 5_000)));
+
+    assertEquals("b", outcome.latestImported().getExternalId());
+    verify(eventPublisher, times(1)).publishEvent(any(Object.class));
+    verify(eventPublisher).publishEvent(new WorkoutEvents.WorkoutSavedEvent(userId, "러너", 4_000));
+  }
+
+  // ── 완전 중복(멱등) ──────────────────────────────────────────────────────
+
+  @Test
+  void 이미_가져온_기록은_건너뛴다() {
+    when(workoutRepository.findIdByUserIdAndExternalKey(userId, SHEALTH, "hc-1"))
+        .thenReturn(Optional.of(55L));
+
+    var outcome = service.importWorkouts(principal, req(item(SHEALTH, "hc-1", hoursAgo(2), 30, 5_000)));
+
+    assertEquals(List.of(new ImportWorkoutsResponse.Skipped(SHEALTH, "hc-1", "DUPLICATE_EXTERNAL")),
+        outcome.response().skipped());
+    assertTrue(saved.isEmpty());
+    assertNull(outcome.latestImported());
+    verifyNoInteractions(indoorApprovalService, eventPublisher);
+  }
+
+  @Test
+  void 같은_요청에_같은_기록이_두_번_있으면_한_번만_가져온다() {
+    var it = item(SHEALTH, "hc-1", hoursAgo(2), 30, 5_000);
+
+    var outcome = service.importWorkouts(principal, req(it, it));
+
+    assertEquals(1, saved.size());
+    assertEquals("DUPLICATE_EXTERNAL", outcome.response().skipped().get(0).reason());
+  }
+
+  @Test
+  void 같은_외부_ID라도_앱이_다르면_다른_기록이다() {
+    service.importWorkouts(principal, req(
+        item(SHEALTH, "same-id", hoursAgo(30), 30, 5_000),
+        item(STRAVA, "same-id", hoursAgo(5), 30, 5_000)));
+
+    assertEquals(2, saved.size());
+  }
+
+  // ── 충돌 ──────────────────────────────────────────────────────────────
+
+  @Test
+  void 기존_GPS_기록과_같은_운동이면_저장하지_않고_충돌로_돌려준다() {
+    OffsetDateTime start = hoursAgo(2);
+    when(workoutRepository.findOverlapCandidates(eq(userId), any(), any(), any())).thenReturn(List.of(
+        new Candidate(7L, start.plusMinutes(1), start.plusMinutes(51), 10_200, WorkoutType.GPS)));
+
+    var outcome = service.importWorkouts(principal, req(item(SHEALTH, "hc-1", start, 50, 10_000)));
+
+    assertTrue(saved.isEmpty());
+    var conflict = outcome.response().conflicts().get(0);
+    assertEquals("SAME_WORKOUT", conflict.reason());
+    assertEquals(7L, conflict.conflictWith().get(0).recordId());
+    assertEquals("GPS", conflict.conflictWith().get(0).workoutType());
+    verifyNoInteractions(indoorApprovalService, workoutMutationService, eventPublisher);
+  }
+
+  @Test
+  void 시간만_겹치는_기존_기록도_충돌이다() {
+    OffsetDateTime start = hoursAgo(2);
+    when(workoutRepository.findOverlapCandidates(eq(userId), any(), any(), any())).thenReturn(List.of(
+        new Candidate(7L, start.plusMinutes(10), start.plusMinutes(20), 2_000, WorkoutType.GPS)));
+
+    var outcome = service.importWorkouts(principal, req(item(SHEALTH, "hc-1", start, 50, 10_000)));
+
+    assertEquals("TIME_OVERLAP", outcome.response().conflicts().get(0).reason());
+    assertTrue(saved.isEmpty());
+  }
+
+  @Test
+  void 후보로_조회됐어도_실제로_겹치지_않으면_가져온다() {
+    OffsetDateTime start = hoursAgo(2);
+    // 허용 오차만큼 넓힌 조회 구간에는 들지만 끝점만 맞닿은 앞 운동
+    when(workoutRepository.findOverlapCandidates(eq(userId), any(), any(), any())).thenReturn(List.of(
+        new Candidate(7L, start.minusMinutes(30), start, 3_000, WorkoutType.GPS)));
+
+    var outcome = service.importWorkouts(principal, req(item(SHEALTH, "hc-1", start, 50, 10_000)));
+
+    assertTrue(outcome.response().conflicts().isEmpty());
+    assertEquals(1, saved.size());
+  }
+
+  @Test
+  void 바꾸기를_고르면_기존_기록을_지우고_가져온다() {
+    OffsetDateTime start = hoursAgo(2);
+    when(workoutRepository.findOverlapCandidates(eq(userId), any(), any(), any())).thenReturn(List.of(
+        new Candidate(7L, start, start.plusMinutes(50), 10_000, WorkoutType.GPS)));
+
+    var outcome = service.importWorkouts(principal, req(
+        replacing(item(SHEALTH, "hc-1", start, 50, 10_000), List.of(7L))));
+
+    verify(workoutMutationService).deleteForUser(principal, 7L);
+    assertEquals(1, saved.size());
+    assertTrue(outcome.response().conflicts().isEmpty());
+  }
+
+  @Test
+  void 바꿀_대상이_지금의_충돌_상대와_다르면_지우지_않고_다시_충돌로_돌려준다() {
+    OffsetDateTime start = hoursAgo(2);
+    when(workoutRepository.findOverlapCandidates(eq(userId), any(), any(), any())).thenReturn(List.of(
+        new Candidate(7L, start, start.plusMinutes(50), 10_000, WorkoutType.GPS),
+        new Candidate(8L, start.plusMinutes(5), start.plusMinutes(15), 1_500, WorkoutType.GPS)));
+
+    var outcome = service.importWorkouts(principal, req(
+        replacing(item(SHEALTH, "hc-1", start, 50, 10_000), List.of(7L))));
+
+    verifyNoInteractions(workoutMutationService);
+    assertTrue(saved.isEmpty());
+    assertEquals(List.of(7L, 8L), outcome.response().conflicts().get(0).conflictWith().stream()
+        .map(ImportWorkoutsResponse.ConflictWith::recordId).toList());
+  }
+
+  @Test
+  void 남의_기록이나_겹치지_않는_기록은_바꾸기로_지울_수_없다() {
+    // 충돌이 없는데 replaceWorkoutIds를 보냈다 — 지우지 않고(충돌 상대가 아니므로) 그냥 가져온다.
+    var outcome = service.importWorkouts(principal, req(
+        replacing(item(SHEALTH, "hc-1", hoursAgo(2), 50, 10_000), List.of(999L))));
+
+    verifyNoInteractions(workoutMutationService);
+    assertEquals(1, outcome.response().imported().size());
+  }
+
+  // ── 미리보기 ──────────────────────────────────────────────────────────
+
+  @Test
+  void 미리보기는_저장하지_않고_같은_요청_안의_겹침도_충돌로_알려준다() {
+    OffsetDateTime start = hoursAgo(2);
+    // 삼성헬스와 Strava가 같은 러닝을 각각 Health Connect에 쓴 경우
+    var response = service.preview(userId, req(
+        item(SHEALTH, "s-1", start, 50, 10_000),
+        item(STRAVA, "st-1", start.plusMinutes(1), 49, 10_050)));
+
+    assertTrue(saved.isEmpty());
+    verifyNoInteractions(userRepository, indoorApprovalService, eventPublisher, workoutMutationService);
+    assertEquals(1, response.imported().size());
+    assertNull(response.imported().get(0).recordId());
+    var conflict = response.conflicts().get(0);
+    assertEquals("st-1", conflict.externalId());
+    assertNull(conflict.conflictWith().get(0).recordId());
+  }
+
+  @Test
+  void 저장할_때도_같은_요청_안의_두_번째_기록은_앞에서_저장한_기록과_충돌한다() {
+    OffsetDateTime start = hoursAgo(2);
+    // 저장 모드에서는 앞 항목이 DB에 들어가 다음 조회에 잡힌다.
+    when(workoutRepository.findOverlapCandidates(eq(userId), any(), any(), any()))
+        .thenAnswer(inv -> saved.stream()
+            .map(s -> (WorkoutSessionRepository.OverlapCandidateView) new Candidate(
+                s.getId(), s.getStartedAt(), s.getEndedAt(), s.getDistanceM(), s.getWorkoutType()))
+            .toList());
+
+    var outcome = service.importWorkouts(principal, req(
+        item(SHEALTH, "s-1", start, 50, 10_000),
+        item(STRAVA, "st-1", start.plusMinutes(1), 49, 10_050)));
+
+    assertEquals(1, saved.size());
+    assertEquals(100L, outcome.response().conflicts().get(0).conflictWith().get(0).recordId());
+  }
+
+  // ── 입력 검증 ─────────────────────────────────────────────────────────
+
+  @Test
+  void 항목이_없거나_한도를_넘으면_요청_자체를_거절한다() {
+    assertThrows(ApiException.class, () -> service.importWorkouts(principal, new ImportWorkoutsRequest(null)));
+    assertThrows(ApiException.class, () -> service.importWorkouts(principal, new ImportWorkoutsRequest(List.of())));
+    var it = item(SHEALTH, "x", hoursAgo(2), 30, 5_000);
+    assertThrows(ApiException.class, () -> service.preview(userId,
+        new ImportWorkoutsRequest(Collections.nCopies(WorkoutImportService.MAX_ITEMS + 1, it))));
+  }
+
+  @Test
+  void 잘못된_항목은_그_항목만_건너뛰고_나머지는_가져온다() {
+    var bad = new ImportWorkoutsRequest.Item(
+        "bad", SHEALTH, "not-a-time", null, hoursAgo(1).toString(), 60, 5_000, null, null);
+
+    var outcome = service.importWorkouts(principal, req(bad, item(SHEALTH, "ok", hoursAgo(2), 30, 5_000)));
+
+    assertEquals("INVALID_TIME_RANGE", outcome.response().skipped().get(0).reason());
+    assertEquals(1, saved.size());
+  }
+
+  private static String reasonOf(ImportWorkoutsRequest.Item raw, OffsetDateTime now) {
+    try {
+      WorkoutImportService.parse(raw, now);
+      return "OK";
+    } catch (WorkoutImportService.InvalidItem e) {
+      return e.reason;
+    }
+  }
+
+  @Test
+  void 가져올_수_있는_기간은_90일이다() {
+    OffsetDateTime now = OffsetDateTime.parse("2026-12-04T03:00:00Z");
+    OffsetDateTime limit = now.minus(WorkoutImportService.MAX_AGE);
+    assertEquals("OK", reasonOf(item(SHEALTH, "a", limit, 30, 5_000), now));
+    assertEquals("TOO_OLD", reasonOf(item(SHEALTH, "a", limit.minusSeconds(1), 30, 5_000), now));
+  }
+
+  @Test
+  void 러닝으로_볼_수_없는_페이스는_거절한다() {
+    OffsetDateTime now = OffsetDateTime.parse("2026-12-04T03:00:00Z");
+    OffsetDateTime start = now.minusHours(3);
+    // 10km를 1,500초(150초/km)는 허용, 1,499초는 거절
+    var ok = new ImportWorkoutsRequest.Item("a", SHEALTH, start.toString(), null,
+        start.plusSeconds(1_500).toString(), 1_500, 10_000, null, null);
+    var tooFast = new ImportWorkoutsRequest.Item("a", SHEALTH, start.toString(), null,
+        start.plusSeconds(1_499).toString(), 1_499, 10_000, null, null);
+    assertEquals("OK", reasonOf(ok, now));
+    assertEquals("INVALID_PACE", reasonOf(tooFast, now));
+    // 1km 미만은 페이스를 보지 않는다(GPS 오차가 큰 짧은 기록)
+    var shortFast = new ImportWorkoutsRequest.Item("a", SHEALTH, start.toString(), null,
+        start.plusSeconds(60).toString(), 60, 999, null, null);
+    assertEquals("OK", reasonOf(shortFast, now));
+  }
+
+  @Test
+  void 운동_시간은_시작_종료_구간을_5초까지만_넘을_수_있다() {
+    OffsetDateTime now = OffsetDateTime.parse("2026-12-04T03:00:00Z");
+    OffsetDateTime start = now.minusHours(3);
+    String end = start.plusSeconds(1_800).toString();
+    assertEquals("OK", reasonOf(new ImportWorkoutsRequest.Item(
+        "a", SHEALTH, start.toString(), null, end, 1_805, 5_000, null, null), now));
+    assertEquals("INVALID_DURATION", reasonOf(new ImportWorkoutsRequest.Item(
+        "a", SHEALTH, start.toString(), null, end, 1_806, 5_000, null, null), now));
+    // 운동 시간이 없으면 구간 길이를 쓴다
+    assertEquals("OK", reasonOf(new ImportWorkoutsRequest.Item(
+        "a", SHEALTH, start.toString(), null, end, null, 5_000, null, null), now));
+  }
+
+  @Test
+  void 출처와_시각과_거리를_검증한다() {
+    OffsetDateTime now = OffsetDateTime.parse("2026-12-04T03:00:00Z");
+    OffsetDateTime start = now.minusHours(3);
+    assertEquals("INVALID_EXTERNAL_APP", reasonOf(item("not a package", "a", start, 30, 5_000), now));
+    assertEquals("INVALID_EXTERNAL_APP", reasonOf(item("shealth", "a", start, 30, 5_000), now));
+    assertEquals("INVALID_EXTERNAL_ID", reasonOf(item(SHEALTH, " ", start, 30, 5_000), now));
+    assertEquals("INVALID_EXTERNAL_ID", reasonOf(item(SHEALTH, "a\nb", start, 30, 5_000), now));
+    assertEquals("INVALID_EXTERNAL_ID", reasonOf(item(SHEALTH, "x".repeat(256), start, 30, 5_000), now));
+    assertEquals("INVALID_DISTANCE", reasonOf(item(SHEALTH, "a", start, 30, 0), now));
+    assertEquals("INVALID_FUTURE", reasonOf(item(SHEALTH, "a", now.minusMinutes(5), 16, 2_000), now));
+    assertEquals("OK", reasonOf(item(SHEALTH, "a", now.minusMinutes(5), 15, 2_000), now));
+    assertEquals("INVALID_TIME_RANGE", reasonOf(new ImportWorkoutsRequest.Item(
+        "a", SHEALTH, start.toString(), null, start.toString(), 1, 100, null, null), now));
+    assertEquals("INVALID_CALORIES", reasonOf(new ImportWorkoutsRequest.Item(
+        "a", SHEALTH, start.toString(), null, start.plusMinutes(30).toString(), 1_800, 5_000, -1, null), now));
+    assertEquals("INVALID_REPLACE", reasonOf(new ImportWorkoutsRequest.Item(
+        "a", SHEALTH, start.toString(), null, start.plusMinutes(30).toString(), 1_800, 5_000, null,
+        java.util.Arrays.asList(1L, null)), now));
+  }
+
+  @Test
+  void 기기_벽시계가_있으면_그_날짜로_기록한다() {
+    OffsetDateTime start = OffsetDateTime.now(ZoneOffset.UTC).withNano(0).minusDays(2).withHour(15);
+    var withLocal = new ImportWorkoutsRequest.Item("hc-1", SHEALTH, start.toString(),
+        start.plusHours(9).toLocalDateTime().toString(), start.plusMinutes(30).toString(),
+        1_800, 5_000, 300, null);
+
+    service.importWorkouts(principal, req(withLocal));
+
+    assertEquals(start.plusHours(9).toLocalDateTime(), saved.get(0).getStartedAtLocal());
+    assertEquals(300, saved.get(0).getCalories());
+  }
+
+  @Test
+  void 운동_저장_검증을_통과하지_못한_항목에는_부수효과가_없다() {
+    var outcome = service.importWorkouts(principal, req(item(SHEALTH, "a", hoursAgo(2), 30, 0)));
+
+    assertTrue(saved.isEmpty());
+    verify(indoorApprovalService, never()).createPendingImportApprovals(any(), any(), anyInt());
+    assertEquals("INVALID_DISTANCE", outcome.response().skipped().get(0).reason());
+  }
+
+  @Test
+  void 응답의_항목_순서와_키를_유지한다() {
+    ArgumentCaptor<WorkoutSession> captor = ArgumentCaptor.forClass(WorkoutSession.class);
+    service.importWorkouts(principal, req(
+        item(SHEALTH, "first", hoursAgo(30), 30, 5_000),
+        item(SHEALTH, "second", hoursAgo(20), 30, 5_000)));
+    verify(workoutRepository, times(2)).save(captor.capture());
+    assertEquals(List.of("first", "second"),
+        captor.getAllValues().stream().map(WorkoutSession::getExternalId).toList());
+  }
+}

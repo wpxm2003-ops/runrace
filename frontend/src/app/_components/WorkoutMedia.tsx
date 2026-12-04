@@ -20,6 +20,7 @@ const WorkoutMap = dynamic(() => import("@/app/workout/_components/WorkoutMap"),
 
 /**
  * 운동 미디어 카드 — GPS 운동은 경로 지도, 실내러닝은 사진(없으면 플레이스홀더).
+ * 가져온 워치 기록(importedLabel)은 경로가 없어 사진 또는 출처 앱 플레이스홀더를 보인다.
  * 운동 상세·기록 패널에서 공통 사용한다.
  */
 export function WorkoutMedia({
@@ -27,8 +28,11 @@ export function WorkoutMedia({
   imageUrl,
   path,
   heightClass,
+  importedLabel = null,
 }: {
   isIndoor: boolean;
+  /** 가져온 기록이면 플레이스홀더 문구(예: "Samsung Health에서 가져온 기록"). */
+  importedLabel?: string | null;
   imageUrl: string | null;
   path: LatLng[];
   /** 카드 높이 (예: "h-48 sm:h-64", "h-64 sm:h-80") */
@@ -39,12 +43,12 @@ export function WorkoutMedia({
   return (
     <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
       <div className={`relative ${heightClass}`}>
-        {isIndoor ? (
+        {isIndoor || importedLabel ? (
           imageUrl ? (
             <img src={imageUrl} alt={t.indoor_field_image} className="h-full w-full object-cover" />
           ) : (
             <div className="flex h-full items-center justify-center bg-zinc-50 text-sm text-zinc-400">
-              🏃 {t.indoor_badge}
+              {importedLabel ? `⌚ ${importedLabel}` : `🏃 ${t.indoor_badge}`}
             </div>
           )
         ) : (

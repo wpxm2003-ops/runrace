@@ -42,6 +42,7 @@ class WorkoutControllerTest {
   void setUp() {
     var controller = new WorkoutController(workoutService, mock(WorkoutQueryService.class),
         mock(IndoorRunVoteService.class), mock(WorkoutMutationService.class),
+        mock(com.runrace.backend.workout.service.WorkoutImportService.class),
         mock(PersonalBestService.class), mock(AchievementService.class),
         mock(ShoeService.class), mock(ActivityHistoryService.class));
     new ApplicationContextRunner()

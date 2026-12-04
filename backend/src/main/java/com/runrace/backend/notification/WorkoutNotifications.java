@@ -33,9 +33,9 @@ public class WorkoutNotifications {
   public void onIndoorRunPendingApproval(WorkoutEvents.IndoorRunPendingApprovalEvent event) {
     String name = event.submitterNickname() != null ? event.submitterNickname() : "";
     String link = NotificationLinks.challengeLink(event.challengeId());
+    String prefix = event.imported() ? "workout.import_approval_request" : "workout.approval_request";
     for (java.util.UUID voterId : event.voterUserIds()) {
-      pushService.sendLocalized(
-          voterId, "workout.approval_request.title", "workout.approval_request.body", name, link);
+      pushService.sendLocalized(voterId, prefix + ".title", prefix + ".body", name, link);
     }
   }
 

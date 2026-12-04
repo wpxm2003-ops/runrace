@@ -66,9 +66,9 @@ function WorkoutDayCard({
           <div className="truncate text-sm font-semibold text-zinc-900">
             {formatDateTime(workoutStartedAtForDisplay(workout), locale)}
           </div>
-          {workout.workoutType === "INDOOR" ? (
+          {workout.workoutType === "INDOOR" || workout.workoutType === "IMPORTED" ? (
             <div className="mt-1 inline-flex rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-600">
-              {t.indoor_badge}
+              {workout.workoutType === "IMPORTED" ? `⌚ ${t.hc_badge}` : t.indoor_badge}
             </div>
           ) : null}
         </div>

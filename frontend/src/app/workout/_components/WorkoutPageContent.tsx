@@ -15,6 +15,7 @@ import type { LiveRivalGapEntry } from "@/lib/useWorkoutSession";
 import { WorkoutCountdown } from "@/app/workout/_components/WorkoutCountdown";
 import { RunLockOverlay } from "@/app/workout/_components/RunLockOverlay";
 import { GhostPicker } from "@/app/workout/_components/GhostPicker";
+import { HealthConnectImportBanner } from "@/app/_components/healthConnect/HealthConnectImportBanner";
 import { GhostGapBanner } from "@/app/workout/_components/GhostGapBanner";
 import { RivalGapBanner } from "@/app/workout/_components/RivalGapBanner";
 import { useWakeLock } from "@/lib/useWakeLock";
@@ -291,6 +292,8 @@ export default function WorkoutPageContent() {
               {t.nsm_workout_banner}
             </div>
           ) : null}
+          {/* Health Connect 가져오기 배너 — 연결한 Android 앱 사용자에게, 가져올 기록이 있을 때만. */}
+          {!active ? <HealthConnectImportBanner user={user} /> : null}
           {!active ? (
             ghost ? (
               <div className="mb-3 flex items-center justify-between rounded-xl border border-violet-200 bg-violet-50 px-3 py-2.5 text-sm">

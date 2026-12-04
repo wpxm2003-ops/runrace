@@ -10,6 +10,7 @@ import { UnitToggle } from "@/app/_components/ui/UnitToggle";
 import { NicknameEditor } from "@/app/my/_components/NicknameEditor";
 import { NotificationToggle } from "@/app/my/_components/NotificationToggle";
 import { LiveProgressToggle } from "@/app/my/_components/LiveProgressToggle";
+import { HealthConnectSettingsCard } from "@/app/_components/healthConnect/HealthConnectSettingsCard";
 import { useMe } from "@/lib/api";
 import { deleteAccount } from "@/lib/api/auth";
 import { logout } from "@/lib/auth";
@@ -45,6 +46,8 @@ function MySettingsContent({ user }: { user: User }) {
 
       <NotificationToggle user={user} />
       <LiveProgressToggle user={user} />
+      {/* Android 앱에서만 보인다(웹·iOS에서는 렌더하지 않음). */}
+      <HealthConnectSettingsCard user={user} />
 
       <div className="mt-6 overflow-hidden rounded-card border border-line bg-panel shadow-card">
         <a

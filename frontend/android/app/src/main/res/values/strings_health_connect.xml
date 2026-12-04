@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Health Connect 권한 근거 화면(HealthPermissionsRationaleActivity) 문구. -->
+<resources>
+    <string name="hc_rationale_title">Health Connect 데이터 이용 안내</string>
+    <string name="hc_rationale_heading">RunRace는 Health Connect에서 러닝 기록만 읽어요</string>
+    <string name="hc_rationale_body">• 읽는 데이터: 운동 세션(러닝·러닝머신), 거리, 총 소모 칼로리\n• 쓰는 곳: 워치나 헬스 앱으로 뛴 러닝을 내 RunRace 기록으로 가져오고, 참가 중인 레이스에 반영(레이스 구성원 승인 후)\n• 가져오는 때: 내가 목록에서 골라 “가져오기”를 누를 때만. 백그라운드에서 몰래 읽지 않아요\n• 읽지 않는 것: 심박, 수면, 체중, 위치 경로 등 다른 건강 데이터\n• Health Connect에 쓰거나 지우지 않아요\n• 광고·판매·제3자 제공에 쓰지 않아요\n• 해제: RunRace 설정 또는 Health Connect 앱에서 언제든 권한을 끌 수 있어요. 가져온 기록은 기록 상세에서 하나씩 지우거나 회원 탈퇴로 지울 수 있어요</string>
+    <string name="hc_rationale_privacy">개인정보처리방침 보기</string>
+    <string name="hc_rationale_close">닫기</string>
+    <string name="hc_privacy_url">https://runrace.co.kr/privacy</string>
+</resources>

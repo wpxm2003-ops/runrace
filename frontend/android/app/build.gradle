@@ -1,4 +1,5 @@
 apply plugin: 'com.android.application'
+apply plugin: 'kotlin-android'
 
 // The community background-geolocation plugin requires Capacitor's legacy
 // bridge to keep delivering callbacks after Android has backgrounded the
@@ -99,6 +100,13 @@ dependencies {
     implementation project(':capacitor-cordova-android-plugins')
     implementation platform('com.google.firebase:firebase-bom:33.7.0')
     implementation 'com.google.firebase:firebase-messaging'
+    // Health Connect 읽기 전용(운동 세션·거리·총 소모 칼로리). minSdk 26 라이브러리라 매니페스트에서
+    // overrideLibrary로 받아들이고, 플러그인이 Android 9(API 28) 미만에서는 호출하지 않는다.
+    implementation "androidx.health.connect:connect-client:$healthConnectClientVersion"
+}
+
+kotlin {
+    jvmToolchain(21)
 }
 
 apply from: 'capacitor.build.gradle'

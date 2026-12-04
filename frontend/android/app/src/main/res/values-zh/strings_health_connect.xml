@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Health Connect 권한 근거 화면(HealthPermissionsRationaleActivity) 문구. -->
+<resources>
+    <string name="hc_rationale_title">RunRace 如何使用 Health Connect</string>
+    <string name="hc_rationale_heading">RunRace 只从 Health Connect 读取你的跑步记录</string>
+    <string name="hc_rationale_body">• 读取的数据：锻炼记录（跑步、跑步机）、距离、总消耗卡路里\n• 用途：把手表或健康应用记录的跑步导入你的 RunRace 记录，并计入你参加的比赛（经比赛成员审核后）\n• 时机：仅在你从列表中选择并点击“导入”时读取，不会在后台读取\n• 不读取：心率、睡眠、体重、GPS 路线等其他健康数据\n• 不会向 Health Connect 写入或删除数据\n• 不用于广告、不出售、不提供给第三方\n• 随时可在 RunRace 设置或 Health Connect 应用中关闭权限。导入的记录可在记录详情中逐条删除，或注销账号时删除</string>
+    <string name="hc_rationale_privacy">查看隐私政策</string>
+    <string name="hc_rationale_close">关闭</string>
+    <string name="hc_privacy_url">https://runrace.co.kr/zh/privacy</string>
+</resources>

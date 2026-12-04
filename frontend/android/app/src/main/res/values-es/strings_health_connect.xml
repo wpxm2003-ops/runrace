@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Health Connect 권한 근거 화면(HealthPermissionsRationaleActivity) 문구. -->
+<resources>
+    <string name="hc_rationale_title">Cómo usa RunRace Health Connect</string>
+    <string name="hc_rationale_heading">RunRace solo lee tus carreras de Health Connect</string>
+    <string name="hc_rationale_body">• Datos que lee: sesiones de ejercicio (correr, cinta), distancia, calorías totales quemadas\n• Para qué: importar a tu historial de RunRace las carreras registradas con tu reloj o app de salud y sumarlas a las carreras en las que participas (tras la aprobación de los miembros)\n• Cuándo: solo cuando eliges carreras de la lista y pulsas Importar. No lee nada en segundo plano\n• No lee: frecuencia cardiaca, sueño, peso, rutas GPS ni otros datos de salud\n• Nunca escribe ni borra datos en Health Connect\n• No se usa para publicidad, no se vende ni se comparte con terceros\n• Desconéctalo cuando quieras en los ajustes de RunRace o en la app Health Connect. Las carreras importadas se pueden borrar una a una o al eliminar tu cuenta</string>
+    <string name="hc_rationale_privacy">Ver política de privacidad</string>
+    <string name="hc_rationale_close">Cerrar</string>
+    <string name="hc_privacy_url">https://runrace.co.kr/es/privacy</string>
+</resources>

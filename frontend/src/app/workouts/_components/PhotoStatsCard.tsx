@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { WorkoutType } from "@/lib/api/types";
 import type { User } from "firebase/auth";
 import { toast } from "sonner";
 import { track } from "@/lib/analytics";
@@ -69,7 +70,7 @@ export function readAsDataURL(file: File): Promise<string> {
 export type WorkoutStatsData = {
   distanceM: number;
   durationSec: number;
-  workoutType: "GPS" | "INDOOR";
+  workoutType: WorkoutType;
   path: PathPoint[];
 };
 

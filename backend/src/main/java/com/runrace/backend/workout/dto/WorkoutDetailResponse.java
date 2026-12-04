@@ -19,7 +19,11 @@ public record WorkoutDetailResponse(
     String imageUrl,
     String memo,
     Long shoeId,
-    String shoeName) {
+    String shoeName,
+    /** 가져온 기록이면 출처 허브(HEALTH_CONNECT), 앱에서 직접 기록했으면 null. */
+    String externalSource,
+    /** 가져온 기록을 만든 앱 패키지(예: com.sec.android.app.shealth). 없으면 null. */
+    String externalApp) {
 
   public static WorkoutDetailResponse from(WorkoutSession session, List<PathPointDto> path) {
     var shoe = session.getShoe();
@@ -37,6 +41,8 @@ public record WorkoutDetailResponse(
         session.getImageUrl(),
         session.getMemo(),
         shoe != null ? shoe.getId() : null,
-        shoe != null ? shoe.displayName() : null);
+        shoe != null ? shoe.displayName() : null,
+        session.getExternalSource() != null ? session.getExternalSource().name() : null,
+        session.getExternalApp());
   }
 }

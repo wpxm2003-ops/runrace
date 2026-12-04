@@ -86,7 +86,7 @@ export default function WorkoutShareContent() {
             className="my-4 h-40 overflow-hidden rounded-2xl"
             style={{ background: "#121319", border: "1px solid #24262D" }}
           >
-            {data.workoutType === "INDOOR" ? (
+            {data.workoutType === "INDOOR" || data.workoutType === "IMPORTED" ? (
               data.imageUrl ? (
                 <img
                   src={data.imageUrl}
@@ -98,7 +98,7 @@ export default function WorkoutShareContent() {
                   className="flex h-full items-center justify-center text-sm"
                   style={{ color: "#7E828B" }}
                 >
-                  🏃 {t.indoor_badge}
+                  {data.workoutType === "IMPORTED" ? `⌚ ${t.hc_badge}` : `🏃 ${t.indoor_badge}`}
                 </div>
               )
             ) : (
