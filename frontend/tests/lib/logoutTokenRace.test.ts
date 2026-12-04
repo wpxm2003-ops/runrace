@@ -13,9 +13,9 @@ vi.mock("@/lib/nativeNav", () => ({ nativeNavigate: vi.fn() }));
 vi.mock("@/lib/AuthProvider", () => ({ AUTH_HINT_KEY: "runrace_auth_hint" }));
 vi.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: () => false } }));
 
-import { getAccessToken, storeAccessToken } from "@/lib/accessToken";
-import { exchangeFirebaseTokenForJwt } from "@/lib/api/client";
-import { fetchChallengeWorkoutsPublic } from "@/lib/api/challenges";
+import { getAccessToken, isLoggingOut, onLogoutStart, storeAccessToken } from "@/lib/accessToken";
+import { exchangeFirebaseTokenForJwt, publicFetch } from "@/lib/api/client";
+import { fetchChallengeWorkouts } from "@/lib/api/challenges";
 import { fetchWorkoutShare } from "@/lib/api/workouts";
 import { logout } from "@/lib/auth";
 
@@ -66,6 +66,68 @@ describe("로그아웃과 토큰 교환 경합", () => {
     expect(getAccessToken()).toBeNull();
   });
 
+  it("signOut이 지연되는 중에 새로 시작한 교환은 토큰을 저장하지 않는다", async () => {
+    state.firebaseAuth.currentUser = { uid: "user-a" };
+    const signOutDone = deferred<void>();
+    state.signOut.mockImplementation(() => signOutDone.promise);
+    const fetchMock = vi.fn(async () => okJson({ accessToken: "new-jwt", firebaseUid: "user-a" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const loggingOut = logout();
+    expect(isLoggingOut()).toBe(true);
+    // 로그아웃 중 다른 화면이 교환을 시도해도 시작하지 않고, 저장도 되지 않는다.
+    await exchangeFirebaseTokenForJwt(userA);
+    storeAccessToken("direct-write", "user-a");
+    expect(getAccessToken()).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    state.firebaseAuth.currentUser = null;
+    signOutDone.resolve();
+    await loggingOut;
+    expect(isLoggingOut()).toBe(false);
+    expect(getAccessToken()).toBeNull();
+  });
+
+  it("로그아웃 중에는 저장 JWT를 요청에 붙이지 않는다", async () => {
+    storeAccessToken("jwt-a", "user-a");
+    const signOutDone = deferred<void>();
+    state.signOut.mockImplementation(() => signOutDone.promise);
+    const fetchMock = vi.fn(async () => okJson({}));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const loggingOut = logout();
+    await publicFetch("/api/challenges/5");
+    const headers = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers as Record<string, string>;
+    expect(headers.Authorization).toBeUndefined();
+
+    signOutDone.resolve();
+    await loggingOut;
+  });
+
+  it("로그아웃을 시작하면 사용자 상태를 즉시 내리라고 동기로 알린다", async () => {
+    const listener = vi.fn();
+    const off = onLogoutStart(listener);
+    const signOutDone = deferred<void>();
+    state.signOut.mockImplementation(() => signOutDone.promise);
+
+    const loggingOut = logout();
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    signOutDone.resolve();
+    await loggingOut;
+    off();
+  });
+
+  it("signOut이 실패해도 로그아웃 상태를 풀고 토큰을 지운다", async () => {
+    storeAccessToken("jwt-a", "user-a");
+    state.signOut.mockRejectedValue(new Error("network"));
+
+    await logout();
+
+    expect(isLoggingOut()).toBe(false);
+    expect(getAccessToken()).toBeNull();
+  });
+
   it("signOut이 끝난 뒤에도 토큰을 다시 지운다", async () => {
     storeAccessToken("jwt-a", "user-a");
     state.signOut.mockImplementation(async () => {
@@ -89,7 +151,7 @@ describe("공개 조회는 항상 익명", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(fetchWorkoutShare(7)).resolves.toEqual({ workoutType: "GPS" });
-    await expect(fetchChallengeWorkoutsPublic(5)).resolves.toEqual([{ workoutType: "GPS" }]);
+    await expect(fetchChallengeWorkouts(5)).resolves.toEqual([{ workoutType: "GPS" }]);
 
     for (const call of fetchMock.mock.calls as unknown as [string, RequestInit][]) {
       expect((call[1].headers as Record<string, string>).Authorization).toBeUndefined();

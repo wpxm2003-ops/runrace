@@ -46,22 +46,55 @@ function getAnalyticsInstance(): Promise<Analytics | null> {
   return analyticsPromise;
 }
 
-/** 운동 기록 ID — /workouts/123, /workouts/123.html, /workouts/123/share(.html) 모두. */
-const WORKOUT_ID_IN_PATH = /\/workouts\/\d+/g;
+/** 몇 겹까지 URL 인코딩을 풀어 볼지. 그보다 깊으면 경로 전체를 버린다. */
+const MAX_PATH_DECODES = 2;
+
+/**
+ * pathname의 URL 인코딩을 최대 2겹까지 푼다. 다 풀리지 않거나(3겹 이상) 잘못된 인코딩이면 null.
+ * `/workouts%2F123`, `%2577orkouts` 같은 우회 표기도 같은 경로로 맞춘 뒤 판정하기 위해서다.
+ */
+function decodePath(raw: string): string | null {
+  let current = raw;
+  for (let round = 0; round <= MAX_PATH_DECODES; round++) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return null;
+    }
+    if (next === current) return current;
+    if (round === MAX_PATH_DECODES) return null;
+    current = next;
+  }
+  return null;
+}
+
+/** 운동 상세·공유 경로(/workouts/{무엇이든}, 하위 경로·.html 포함) — 고정 템플릿으로 바꾼다. */
+const WORKOUT_PATH = /\/workouts\/[^/]/i;
+const WORKOUT_SHARE_PATH = /\/share(?:\.html)?\/?$/i;
+
+/** 경로 정규화: 인코딩을 풀고 운동 경로는 템플릿으로. 풀 수 없으면 "/"(경로를 버림). */
+function normalizeAnalyticsPath(rawPath: string): string {
+  const decoded = decodePath(rawPath);
+  if (decoded == null) return "/";
+  if (WORKOUT_PATH.test(decoded)) {
+    return WORKOUT_SHARE_PATH.test(decoded) ? "/workouts/_/share" : "/workouts/_";
+  }
+  return decoded;
+}
 
 /** GA4로 넘겨도 되는 쿼리 — 유입 측정용 세 개만. 나머지(return·id·inv·utm_content 등)는 버린다. */
 const ALLOWED_QUERY_KEYS = new Set(["utm_source", "utm_medium", "utm_campaign"]);
 
-/** UTM 값에 경로나 숫자 ID가 들어 있으면 버린다(캠페인 값으로 기록 주소가 새지 않게). */
-function isSafeUtmValue(value: string): boolean {
-  return !/[/\\]/.test(value) && !/^\d+$/.test(value) && !/\d{5,}/.test(value);
-}
+/** UTM 값은 짧은 소문자 코드만(disquiet·geeknews·launch·show_gn·invite·community 등). 나머지는 버린다. */
+const SAFE_UTM_VALUE = /^[a-z0-9_-]{1,40}$/;
 
 /**
  * GA4 page_location·page_referrer용 주소.
- * - 운동 기록 ID를 지운다(`/workouts/_`). 가져온(Health Connect) 기록을 포함해 기록별 URL이 쌓이지 않게.
- * - 쿼리는 utm_source·utm_medium·utm_campaign만, 값에 경로나 숫자 ID가 없을 때만 남긴다.
- *   로그인 복귀 경로(?return=/workouts/123) 같은 내부 경로가 새지 않게.
+ * - 경로 인코딩을 최대 2겹 풀어 정규화하고, 운동 상세·공유 경로는 `/workouts/_`·`/workouts/_/share`
+ *   템플릿으로 바꾼다. 더 깊거나 잘못된 인코딩이면 경로 전체를 버린다("/").
+ * - 쿼리는 utm_source·utm_medium·utm_campaign만, 값이 `^[a-z0-9_-]{1,40}$`일 때만 남긴다.
+ *   로그인 복귀 경로(?return=/workouts/123)나 인코딩된 기록 주소가 새지 않게.
  * - 프래그먼트를 지운다.
  * 해석할 수 없는 값은 빈 문자열로 돌려준다(원문을 보내지 않는다).
  */
@@ -69,10 +102,10 @@ export function sanitizeAnalyticsUrl(href: string): string {
   if (!href) return "";
   try {
     const url = new URL(href);
-    url.pathname = url.pathname.replace(WORKOUT_ID_IN_PATH, "/workouts/_");
+    url.pathname = normalizeAnalyticsPath(url.pathname);
     const kept = new URLSearchParams();
     url.searchParams.forEach((value, key) => {
-      if (ALLOWED_QUERY_KEYS.has(key) && isSafeUtmValue(value)) kept.append(key, value);
+      if (ALLOWED_QUERY_KEYS.has(key) && SAFE_UTM_VALUE.test(value)) kept.append(key, value);
     });
     const search = kept.toString();
     url.search = search ? `?${search}` : "";

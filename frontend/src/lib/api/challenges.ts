@@ -102,21 +102,12 @@ export function leaveChallenge(id: number, user: User, returnTo?: string) {
 }
 
 /**
- * 레이스에 반영된 운동 목록(공개분) — 항상 익명으로 받는다. 가져온(IMPORTED) 기록은 들어 있지 않다.
+ * 레이스에 반영된 운동 목록(GPS·실내) — 누구에게나 같은 공개 응답이라 항상 익명으로 받는다.
+ * 가져온(IMPORTED) 기록은 서버가 이 목록에 넣지 않는다(구성원 포함). 가져온 기록은 레이스 누적
+ * 거리·순위와 구성원 승인 카드로만 반영된다.
  */
-export function fetchChallengeWorkoutsPublic(challengeId: number) {
+export function fetchChallengeWorkouts(challengeId: number) {
   return anonymousFetch<ChallengeWorkoutListItem[]>(`/api/challenges/${challengeId}/workouts`);
-}
-
-/**
- * 같은 목록의 구성원용 — 로그인 필수 경로라 만료 토큰은 401 → 재발급을 탄다. 레이스 구성원이면
- * 가져온 기록까지 들어 있다(구성원이 아니면 공개분과 같다).
- */
-export function fetchChallengeWorkoutsAsMember(challengeId: number, user: User) {
-  return apiFetch<ChallengeWorkoutListItem[]>(`/api/challenges/${challengeId}/workouts/member`, {
-    user,
-    redirectOn401: false,
-  });
 }
 
 /** 레이스 — 승인 대기 중인 실내러닝 목록 */

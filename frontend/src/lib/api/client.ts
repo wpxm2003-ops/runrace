@@ -8,6 +8,7 @@ import {
   storeAccessToken,
   clearAccessToken,
   currentAuthGeneration,
+  isLoggingOut,
 } from "@/lib/accessToken";
 import { compressImageForUpload } from "@/lib/compressImage";
 import { ApiError } from "./apiError";
@@ -112,6 +113,8 @@ export async function publicPost<T>(path: string, body: unknown): Promise<T> {
  */
 async function authHeaders(user: User, forceRefresh = false, signal?: AbortSignal) {
   throwIfAborted(signal);
+  // 로그아웃 중에는 이전 계정 인증(저장 JWT·Firebase 토큰)으로 요청하지 않는다.
+  if (isLoggingOut()) throw new ApiError(401, apiErrorTexts().loginRequired);
   if (!forceRefresh) {
     const stored = getAccessToken();
     // localStorage JWT는 함께 저장한 Firebase UID가 호출자의 UID와 정확히 같을 때만 쓴다.
@@ -133,6 +136,8 @@ export async function exchangeFirebaseTokenForJwt(
   forceRefresh = false,
   signal?: AbortSignal,
 ): Promise<void> {
+  // 로그아웃 중에는 새 교환을 시작하지 않는다(signOut 전까지 currentUser가 이전 계정이라서).
+  if (isLoggingOut()) return;
   // 이 교환이 시작된 인증 세대. 끝나기 전에 로그아웃이 시작되면 결과를 버린다.
   const generation = currentAuthGeneration();
   const firebaseToken = await waitForWithSignal(user.getIdToken(forceRefresh), signal);
@@ -150,6 +155,7 @@ export async function exchangeFirebaseTokenForJwt(
     // 않았을 때만 전역 JWT를 갱신한다(signOut이 끝나기 전엔 currentUser가 아직 이전 계정이다).
     if (
       generation === currentAuthGeneration()
+      && !isLoggingOut()
       && data.accessToken
       && data.firebaseUid === user.uid
       && auth.currentUser?.uid === user.uid
@@ -260,7 +266,7 @@ export async function publicFetch<T>(
   const storedToken = getAccessToken();
   if (storedToken && (!user || getStoredAuthUid() === user.uid)) {
     headers.Authorization = `Bearer ${storedToken}`;
-  } else if (user) {
+  } else if (user && !isLoggingOut()) {
     Object.assign(headers, await authHeaders(user));
   }
 

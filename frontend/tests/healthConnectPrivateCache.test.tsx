@@ -1,19 +1,16 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, waitFor } from "@testing-library/react";
-import type { User } from "firebase/auth";
 import { SWRConfig, unstable_serialize } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChallengeWorkoutListItem, WorkoutShare } from "@/lib/api/types";
 
 const mocks = vi.hoisted(() => ({
-  fetchPublic: vi.fn(),
-  fetchMember: vi.fn(),
+  fetchWorkouts: vi.fn(),
   signOut: vi.fn(async () => {}),
 }));
 
 vi.mock("@/lib/api/challenges", () => ({
-  fetchChallengeWorkoutsPublic: mocks.fetchPublic,
-  fetchChallengeWorkoutsAsMember: mocks.fetchMember,
+  fetchChallengeWorkouts: mocks.fetchWorkouts,
   DEFAULT_PAGE_SIZE: 20,
 }));
 vi.mock("@/lib/api/errors", () => ({ reportClientError: vi.fn() }));
@@ -35,12 +32,10 @@ function share(workoutType: WorkoutShare["workoutType"]): WorkoutShare {
   return { workoutType } as WorkoutShare;
 }
 
-const member = { uid: "member" } as User;
-
 type Snapshot = { types: string[] | undefined; isLoading: boolean; error: boolean };
 
-function ListProbe({ user, log }: { user: User | null; log: Snapshot[] }) {
-  const { data, isLoading, error } = useChallengeWorkouts(5, user);
+function ListProbe({ log }: { log: Snapshot[] }) {
+  const { data, isLoading, error } = useChallengeWorkouts(5);
   log.push({ types: data?.map((w) => w.workoutType), isLoading, error: error != null });
   return null;
 }
@@ -60,80 +55,48 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
-  mocks.fetchPublic.mockReset();
-  mocks.fetchMember.mockReset();
+  mocks.fetchWorkouts.mockReset();
   localStorage.clear();
 });
 
 afterEach(() => cleanup());
 
-describe("레이스 운동 목록 — 공개분(익명) + 구성원분(로그인)", () => {
-  it("비로그인이면 익명 공개분만 받고 구성원 호출은 하지 않는다", async () => {
-    mocks.fetchPublic.mockResolvedValue([row("GPS")]);
+describe("레이스 운동 목록 — 누구에게나 같은 공개 목록", () => {
+  it("익명으로 받은 공개 목록을 그대로 보여 준다(구성원 전용 호출 없음)", async () => {
+    mocks.fetchWorkouts.mockResolvedValue([row("GPS"), row("INDOOR")]);
     const log: Snapshot[] = [];
 
-    render(withCache(new Map(), <ListProbe user={null} log={log} />));
-    await waitFor(() => expect(log.at(-1)?.types).toEqual(["GPS"]));
+    render(withCache(new Map(), <ListProbe log={log} />));
+    await waitFor(() => expect(log.at(-1)?.types).toEqual(["GPS", "INDOOR"]));
 
-    expect(mocks.fetchMember).not.toHaveBeenCalled();
-  });
-
-  it("구성원 로그인 뒤에는 가져온 기록이 든 구성원분으로 합쳐 보여 준다(그전엔 공개분)", async () => {
-    mocks.fetchPublic.mockResolvedValue([row("GPS")]);
-    const pending = deferred<ChallengeWorkoutListItem[]>();
-    mocks.fetchMember.mockReturnValue(pending.promise);
-    const log: Snapshot[] = [];
-
-    render(withCache(new Map(), <ListProbe user={member} log={log} />));
-    await waitFor(() => expect(log.at(-1)?.types).toEqual(["GPS"]));
-    expect(mocks.fetchMember).toHaveBeenCalledWith(5, member);
-
-    await act(async () => pending.resolve([row("GPS"), row("IMPORTED")]));
-    await waitFor(() => expect(log.at(-1)?.types).toEqual(["GPS", "IMPORTED"]));
-  });
-
-  it("인증 호출이 실패해도(토큰·Firebase 오류) 공개 목록은 익명으로 뜬다", async () => {
-    mocks.fetchPublic.mockResolvedValue([row("GPS"), row("INDOOR")]);
-    mocks.fetchMember.mockRejectedValue(new Error("API 401"));
-    const log: Snapshot[] = [];
-
-    render(withCache(new Map(), <ListProbe user={member} log={log} />));
-    await waitFor(() => expect(mocks.fetchMember).toHaveBeenCalled());
-    await waitFor(() => expect(log.at(-1)).toEqual({ types: ["GPS", "INDOOR"], isLoading: false, error: false }));
+    expect(mocks.fetchWorkouts).toHaveBeenCalledWith(5);
   });
 
   it("'불러오는 중'과 '기록 없음'을 구분한다", async () => {
     const pending = deferred<ChallengeWorkoutListItem[]>();
-    mocks.fetchPublic.mockReturnValue(pending.promise);
+    mocks.fetchWorkouts.mockReturnValue(pending.promise);
     const log: Snapshot[] = [];
 
-    render(withCache(new Map(), <ListProbe user={null} log={log} />));
+    render(withCache(new Map(), <ListProbe log={log} />));
     expect(log.at(-1)).toEqual({ types: undefined, isLoading: true, error: false });
 
     await act(async () => pending.resolve([]));
     await waitFor(() => expect(log.at(-1)).toEqual({ types: [], isLoading: false, error: false }));
   });
 
-  it("계정이 바뀌면 이전 계정의 구성원분을 들고 있지 않는다", async () => {
-    const map = new Map<string, unknown>();
-    map.set(unstable_serialize(["challenge", 5, "workouts", "member", "member"]), {
-      data: [row("GPS"), row("IMPORTED")],
-    });
-    mocks.fetchPublic.mockResolvedValue([row("GPS")]);
-    mocks.fetchMember.mockReturnValue(new Promise(() => {}));
+  it("실패하면 불러오는 중이 아니라 오류로 표시한다", async () => {
+    mocks.fetchWorkouts.mockRejectedValue(new Error("API 500"));
     const log: Snapshot[] = [];
 
-    render(withCache(map, <ListProbe user={{ uid: "other" } as User} log={log} />));
-    await waitFor(() => expect(log.at(-1)?.types).toEqual(["GPS"]));
-
-    expect(log.flatMap((s) => s.types ?? [])).not.toContain("IMPORTED");
+    render(withCache(new Map(), <ListProbe log={log} />));
+    await waitFor(() => expect(log.at(-1)).toEqual({ types: undefined, isLoading: false, error: true }));
   });
 });
 
 describe("지속 캐시(localStorage)", () => {
-  it("공유 기록·레이스 운동 목록(공개분·구성원분)은 저장하지 않는다", () => {
+  it("공유 기록·레이스 운동 목록은 저장하지 않는다(예전 구성원분 키 포함)", () => {
     expect(isPersistentSwrCacheKey(unstable_serialize(["workout-share", 7]))).toBe(false);
-    expect(isPersistentSwrCacheKey(unstable_serialize(["challenge", 5, "workouts", "public"]))).toBe(false);
+    expect(isPersistentSwrCacheKey(unstable_serialize(["challenge", 5, "workouts"]))).toBe(false);
     expect(isPersistentSwrCacheKey(unstable_serialize(["challenge", 5, "workouts", "member", "uid"]))).toBe(false);
     expect(isPersistentSwrCacheKey(unstable_serialize(["challenge", 5, "uid"]))).toBe(true);
   });
@@ -158,7 +121,7 @@ describe("지속 캐시(localStorage)", () => {
   it("로그아웃하면 메모리 캐시와 localStorage를 모두 비운다", async () => {
     localStorage.setItem("runrace_swr_cache", JSON.stringify([[unstable_serialize(["me", "uid"]), { data: 1 }]]));
     const map = createSwrCacheProvider();
-    map.set(unstable_serialize(["challenge", 5, "workouts", "member", "uid"]), { data: [row("IMPORTED")] });
+    map.set(unstable_serialize(["challenge", 5, "workouts"]), { data: [row("GPS")] });
     const mutateAll = vi.fn(async () => []);
     bindAppMutate(mutateAll as never);
 

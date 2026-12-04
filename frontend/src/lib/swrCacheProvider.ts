@@ -17,7 +17,7 @@ const VOLATILE_LIST_PREFIXES = [
  */
 const PRIVATE_RESPONSE_PATTERNS = [
   /@"workout-share",/, // ["workout-share", id]
-  /@"challenge",[^,]*,"workouts",/, // ["challenge", id, "workouts", "public" | "member", uid?]
+  /@"challenge",[^,]*,"workouts",/, // ["challenge", id, "workouts"] (예전 버전의 uid·public·member 키 포함)
 ] as const;
 
 /** Server-side batches can remove races, so race lists must not survive an app restart. */

@@ -135,21 +135,17 @@ public class ChallengeQueryService {
   }
 
   /**
-   * 레이스 반영 운동 목록. 인증 없이도 열리는 공개 목록이지만, Health Connect에서 가져온 기록
-   * (IMPORTED)은 그 레이스 구성원에게만 보인다 — 방침·Play 선언의 "레이스 구성원에게만"과 맞춘다.
-   * 누적 거리·순위는 이 목록이 아니라 구성원 진행 값에서 계산하므로 영향이 없다.
+   * 레이스 반영 운동 목록(공개). Health Connect에서 가져온 기록(IMPORTED)은 보는 사람과 관계없이
+   * (구성원 포함) 빼서, 개별 기록이 목록·캐시 어디에도 나가지 않게 한다. 가져온 기록은 레이스
+   * 누적 거리·순위(구성원 진행 값에서 계산 — 이 목록과 무관)와 구성원 전용 승인 카드로만 반영된다.
    */
   @Transactional(readOnly = true)
-  public List<ChallengeWorkoutListItem> listWorkouts(Optional<UUID> viewerId, Long challengeId) {
+  public List<ChallengeWorkoutListItem> listWorkouts(Long challengeId) {
     requireChallenge(challengeId);
-    List<ChallengeWorkoutListItem> items =
-        challengeWorkoutRepository.findApprovedWorkoutListItems(challengeId);
-    boolean isMember = viewerId
-        .flatMap(uid -> challengeMemberRepository.findByChallengeIdAndUserId(challengeId, uid))
-        .isPresent();
-    if (isMember) return items;
     String imported = WorkoutType.IMPORTED.name();
-    return items.stream().filter(it -> !imported.equals(it.workoutType())).toList();
+    return challengeWorkoutRepository.findApprovedWorkoutListItems(challengeId).stream()
+        .filter(it -> !imported.equals(it.workoutType()))
+        .toList();
   }
 
   public BigDecimal progressPercent(BigDecimal km, Challenge challenge) {

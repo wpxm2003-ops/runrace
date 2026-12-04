@@ -266,16 +266,6 @@ class FirebaseAuthFilterTest {
       });
     }
 
-    /** 레이스 운동 목록의 구성원 경로는 선택 인증이 아니다 — 만료·누락 토큰이면 401로 재발급을 태운다. */
-    @Test
-    void memberRaceWorkoutsRequireAuth() throws Exception {
-      MockHttpServletResponse res = new MockHttpServletResponse();
-      filter().doFilterInternal(request("GET", "/api/challenges/5/workouts/member"), res, chain);
-
-      assertEquals(401, res.getStatus());
-      verify(chain, never()).doFilter(any(), any());
-    }
-
     /** 공유 경로의 하위 경로까지 선택 인증으로 열리면 안 된다. */
     @Test
     void workoutShareSubPathsStayProtected() throws Exception {

@@ -17,8 +17,7 @@ import {
   fetchChallengeDetail,
   fetchActiveCount,
   fetchMyChallengesPage,
-  fetchChallengeWorkoutsAsMember,
-  fetchChallengeWorkoutsPublic,
+  fetchChallengeWorkouts,
   fetchHeadToHead,
   fetchPendingApprovals,
   fetchRejectedApprovals,
@@ -204,31 +203,20 @@ export function invalidateAfterNicknameChange(userId: string) {
 }
 
 /**
- * 레이스 참여자 운동 목록.
- *
- * - 공개분: 항상 익명으로 받는다(키 "public"). 가져온(IMPORTED) 기록이 없다. 인증을 기다리지 않는다.
- * - 구성원분: 로그인이 확인된 user가 있을 때만 로그인 필수 경로로 받는다(키에 user.uid).
- *   레이스 구성원이면 가져온 기록까지 들어 있다. 받으면 공개분 대신 이걸 보여 준다.
- * 둘 다 localStorage에 남기지 않고(swrCacheProvider), 키가 바뀔 때 이전 값을 들고 있지 않는다.
- * 구성원분을 못 받으면(비구성원·오류) 공개분을 그대로 쓴다.
+ * 레이스 참여자 운동 목록(GPS·실내) — 누구에게나 같은 공개 응답이라 익명으로 받고 키에 uid가 없다.
+ * 가져온(IMPORTED) 기록은 서버가 넣지 않는다. localStorage에는 남기지 않는다(swrCacheProvider —
+ * 예전 버전이 저장한 값 정리). isLoading(받는 중)과 빈 목록(기록 없음)을 구분해 돌려준다.
  */
-export function useChallengeWorkouts(challengeId: number | null, user: User | null) {
-  const publicList = useSWR(
-    challengeId != null ? (["challenge", challengeId, "workouts", "public"] as const) : null,
-    () => fetchChallengeWorkoutsPublic(challengeId!),
+export function useChallengeWorkouts(challengeId: number | null) {
+  const swr = useSWR(
+    challengeId != null ? (["challenge", challengeId, "workouts"] as const) : null,
+    () => fetchChallengeWorkouts(challengeId!),
     PRIVATE_RESPONSE_CONFIG,
   );
-  const memberList = useSWR(
-    challengeId != null && user ? (["challenge", challengeId, "workouts", "member", user.uid] as const) : null,
-    () => fetchChallengeWorkoutsAsMember(challengeId!, user!),
-    PRIVATE_RESPONSE_CONFIG,
-  );
-  const data = memberList.data ?? publicList.data;
   return {
-    data,
-    // 공개분이 실패해도 구성원분이 있으면 목록을 보여 준다.
-    error: data === undefined ? publicList.error : undefined,
-    isLoading: data === undefined && publicList.error == null,
+    data: swr.data,
+    error: swr.error,
+    isLoading: swr.data === undefined && swr.error == null,
   };
 }
 

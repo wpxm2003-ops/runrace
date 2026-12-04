@@ -16,7 +16,7 @@ public record ChallengeWorkoutListItem(
     int distanceM,
     int appliedDistanceM,
     /**
-     * "GPS" | "INDOOR" | "IMPORTED" — 목록에서 종류를 구분해 표시한다(경로·좌표는 포함하지 않는다).
-     * IMPORTED는 레이스 구성원이 볼 때만 들어 있다(ChallengeQueryService.listWorkouts).
+     * "GPS" | "INDOOR" — 목록에서 실내런을 구분해 표시한다(경로·좌표는 포함하지 않는다).
+     * 가져온(IMPORTED) 기록은 이 목록에 넣지 않는다(ChallengeQueryService.listWorkouts).
      */
     String workoutType) {}

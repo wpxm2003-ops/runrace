@@ -10,11 +10,9 @@ import { useUnit } from "@/lib/UnitContext";
 import { formatDistance } from "@/lib/units";
 import { useLocale } from "@/lib/i18n";
 import { formatClock } from "@/lib/workoutTrack";
-import type { User } from "firebase/auth";
 
 type Props = {
   challengeId: number;
-  user: User | null;
 };
 
 /**
@@ -23,12 +21,12 @@ type Props = {
  */
 const COLLAPSED_ROWS = 5;
 
-export function ChallengeMemberWorkouts({ challengeId, user }: Props) {
+export function ChallengeMemberWorkouts({ challengeId }: Props) {
   const { t, locale } = useLocale();
   const { unit } = useUnit();
-  // 공개분은 익명으로 바로 받고, 로그인한 구성원이면 가져온 기록이 든 구성원분으로 바꿔 보여 준다.
+  // 누구에게나 같은 공개 목록(GPS·실내). 가져온 기록은 여기 나오지 않고 누적 거리·승인 카드로만 반영된다.
   // isLoading(아직 받는 중)과 빈 목록(기록 없음)을 구분해 표시한다.
-  const { data: workouts = [], isLoading, error } = useChallengeWorkouts(challengeId, user);
+  const { data: workouts = [], isLoading, error } = useChallengeWorkouts(challengeId);
 
   // 서버가 최근 순으로 내려주므로 앞에서 자르면 곧 최근 기록이다.
   const { visible: visibleWorkouts, hiddenCount, expanded, toggle } =
@@ -58,10 +56,8 @@ export function ChallengeMemberWorkouts({ challengeId, user }: Props) {
                 {w.nickname ?? t.no_name}
               </p>
               {/* 닉네임 아래 빈 칸(1열 2행)에 실내런 표시 — GPS 기록은 표시가 없다. */}
-              {w.workoutType === "INDOOR" || w.workoutType === "IMPORTED" ? (
-                <p className="col-start-1 row-start-2 truncate text-xs text-zinc-400">
-                  - {w.workoutType === "IMPORTED" ? t.hc_badge : t.indoor_badge}
-                </p>
+              {w.workoutType === "INDOOR" ? (
+                <p className="col-start-1 row-start-2 truncate text-xs text-zinc-400">- {t.indoor_badge}</p>
               ) : null}
               <p className="col-start-2 row-start-1 text-right text-xs tabular-nums text-zinc-500">
                 {formatDateTimeMinute(w.startedAt, locale)}

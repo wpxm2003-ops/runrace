@@ -2,6 +2,8 @@ const TOKEN_KEY = "runrace_access_token";
 const UID_KEY = "runrace_auth_uid";
 
 export function storeAccessToken(token: string, uid: string): void {
+  // 로그아웃 중에는 어떤 경로로도 토큰을 저장하지 않는다.
+  if (loggingOut) return;
   if (typeof window !== "undefined") {
     localStorage.setItem(TOKEN_KEY, token);
     localStorage.setItem(UID_KEY, uid);
@@ -9,7 +11,8 @@ export function storeAccessToken(token: string, uid: string): void {
 }
 
 export function getAccessToken(): string | null {
-  if (typeof window === "undefined") return null;
+  // 로그아웃 중에는 저장 JWT를 어떤 요청에도 쓰지 않는다.
+  if (loggingOut || typeof window === "undefined") return null;
   return localStorage.getItem(TOKEN_KEY);
 }
 
@@ -25,12 +28,41 @@ export function getStoredAuthUid(): string | null {
  */
 let authGeneration = 0;
 
+/**
+ * 로그아웃 진행 중. Firebase signOut이 끝날 때까지 currentUser가 이전 계정으로 남아 있으므로,
+ * 이 동안에는 새 토큰 교환·저장 JWT 사용·토큰 저장을 모두 막는다(beginLogout ~ endLogout).
+ */
+let loggingOut = false;
+const logoutListeners = new Set<() => void>();
+
 export function currentAuthGeneration(): number {
   return authGeneration;
 }
 
-export function bumpAuthGeneration(): void {
+export function isLoggingOut(): boolean {
+  return loggingOut;
+}
+
+/** 로그아웃 시작 — 동기로 상태를 켜고 세대를 올린 뒤 토큰을 지우고, 구독자(AuthProvider)에 알린다. */
+export function beginLogout(): void {
+  loggingOut = true;
   authGeneration += 1;
+  clearAccessToken();
+  for (const listener of logoutListeners) listener();
+}
+
+/** 로그아웃 끝(signOut 성공·실패 모두) — 상태를 풀고 토큰을 한 번 더 지운다. */
+export function endLogout(): void {
+  loggingOut = false;
+  clearAccessToken();
+}
+
+/** 로그아웃이 시작되는 순간 알림을 받는다(사용자 상태를 즉시 null로 내리는 용도). */
+export function onLogoutStart(listener: () => void): () => void {
+  logoutListeners.add(listener);
+  return () => {
+    logoutListeners.delete(listener);
+  };
 }
 
 export function clearAccessToken(): void {

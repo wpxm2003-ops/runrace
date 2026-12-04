@@ -1,13 +1,9 @@
 package com.runrace.backend.challenge.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.runrace.backend.challenge.domain.Challenge;
-import com.runrace.backend.challenge.domain.ChallengeMember;
 import com.runrace.backend.challenge.dto.ChallengeWorkoutListItem;
 import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
 import com.runrace.backend.challenge.repository.ChallengeRepository;
@@ -22,7 +18,10 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-/** 공개 레이스 운동 목록 — 가져온(IMPORTED) 기록은 레이스 구성원에게만 보인다. */
+/**
+ * 레이스 운동 목록 — 가져온(IMPORTED) 기록은 구성원·비구성원·익명 누구에게도 개별 행으로 나가지 않는다.
+ * 목록은 보는 사람을 받지 않으므로(공개 경로, 인증 불필요) 세 경우 모두 같은 응답이다.
+ */
 @ExtendWith(MockitoExtension.class)
 class ChallengeQueryServiceWorkoutListTest {
   private static final long CHALLENGE_ID = 7L;
@@ -37,15 +36,12 @@ class ChallengeQueryServiceWorkoutListTest {
 
   @InjectMocks ChallengeQueryService service;
 
-  private final UUID memberId = UUID.randomUUID();
-  private final UUID outsiderId = UUID.randomUUID();
-
   @BeforeEach
   void setUp() {
     when(challengeRepository.findByIdWithDetails(CHALLENGE_ID))
         .thenReturn(Optional.of(Challenge.builder().build()));
     when(challengeWorkoutRepository.findApprovedWorkoutListItems(CHALLENGE_ID)).thenReturn(List.of(
-        row("GPS", 5_000), row("INDOOR", 3_000), row("IMPORTED", 10_000)));
+        row("GPS", 5_000), row("IMPORTED", 10_000), row("INDOOR", 3_000), row("IMPORTED", 4_000)));
   }
 
   private static ChallengeWorkoutListItem row(String type, int distanceM) {
@@ -54,35 +50,18 @@ class ChallengeQueryServiceWorkoutListTest {
         3600, distanceM, distanceM, type);
   }
 
-  private static List<String> types(List<ChallengeWorkoutListItem> items) {
-    return items.stream().map(ChallengeWorkoutListItem::workoutType).toList();
+  @Test
+  void 가져온_기록은_목록에_없다_GPS와_실내만_보인다() {
+    var items = service.listWorkouts(CHALLENGE_ID);
+
+    assertEquals(
+        List.of("GPS", "INDOOR"), items.stream().map(ChallengeWorkoutListItem::workoutType).toList());
   }
 
   @Test
-  void 비회원에게는_가져온_기록을_빼고_보여준다() {
-    var items = service.listWorkouts(Optional.empty(), CHALLENGE_ID);
+  void 구성원_조회를_하지_않는다_보는_사람에_따라_달라지지_않는다() {
+    service.listWorkouts(CHALLENGE_ID);
 
-    assertEquals(List.of("GPS", "INDOOR"), types(items));
-    verify(challengeMemberRepository, never()).findByChallengeIdAndUserId(any(), any());
-  }
-
-  @Test
-  void 로그인했어도_레이스_구성원이_아니면_가져온_기록을_빼고_보여준다() {
-    when(challengeMemberRepository.findByChallengeIdAndUserId(CHALLENGE_ID, outsiderId))
-        .thenReturn(Optional.empty());
-
-    var items = service.listWorkouts(Optional.of(outsiderId), CHALLENGE_ID);
-
-    assertEquals(List.of("GPS", "INDOOR"), types(items));
-  }
-
-  @Test
-  void 레이스_구성원에게는_가져온_기록까지_보여준다() {
-    when(challengeMemberRepository.findByChallengeIdAndUserId(CHALLENGE_ID, memberId))
-        .thenReturn(Optional.of(ChallengeMember.builder().build()));
-
-    var items = service.listWorkouts(Optional.of(memberId), CHALLENGE_ID);
-
-    assertEquals(List.of("GPS", "INDOOR", "IMPORTED"), types(items));
+    org.mockito.Mockito.verifyNoInteractions(challengeMemberRepository);
   }
 }

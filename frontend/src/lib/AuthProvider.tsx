@@ -7,7 +7,7 @@ import {
   useEffect,
   useState,
 } from "react";
-import { clearAccessToken } from "./accessToken";
+import { clearAccessToken, isLoggingOut, onLogoutStart } from "./accessToken";
 import { auth } from "./firebase";
 import { useIsomorphicLayoutEffect } from "./useIsomorphicLayoutEffect";
 
@@ -76,19 +76,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let unsub: (() => void) | undefined;
+    // 로그아웃을 시작하는 즉시 사용자 상태를 내린다 — signOut이 끝날 때까지 기다리지 않는다.
+    const unsubLogout = onLogoutStart(() => setState({ user: null, loading: false, hint: false }));
 
     void auth.authStateReady().then(() => {
-      const current = auth.currentUser;
+      const current = isLoggingOut() ? null : auth.currentUser;
       syncAuthHint(current);
       setState({ user: current, loading: false, hint: false });
 
       unsub = onAuthStateChanged(auth, (u) => {
-        syncAuthHint(u);
-        setState({ user: u, loading: false, hint: false });
+        // 로그아웃 중에 이전 계정으로 다시 알려 와도 무시한다.
+        const next = isLoggingOut() ? null : u;
+        syncAuthHint(next);
+        setState({ user: next, loading: false, hint: false });
       });
     });
 
-    return () => unsub?.();
+    return () => {
+      unsub?.();
+      unsubLogout();
+    };
   }, []);
 
   return <AuthContext.Provider value={state}>{children}</AuthContext.Provider>;
