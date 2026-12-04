@@ -7,6 +7,7 @@ import {
   getStoredAuthUid,
   storeAccessToken,
   clearAccessToken,
+  isAccessTokenExpired,
 } from "@/lib/accessToken";
 import { compressImageForUpload } from "@/lib/compressImage";
 import { ApiError } from "./apiError";
@@ -237,11 +238,19 @@ export async function publicFetch<T>(
 
   // 저장된 JWT가 있으면 user 객체 없이도 인증 헤더를 즉시 구성한다.
   // → 콜드 스타트에서 Firebase 초기화 전에도 인증된 fetch 가능.
+  // 선택 인증 공개 조회는 만료 토큰을 401 없이 익명으로 처리한다(가져온 기록이 404·목록에서 빠짐).
+  // 그래서 만료된 저장 JWT는 보내지 않고, user가 있으면 먼저 새로 발급받는다.
   const storedToken = getAccessToken();
-  if (storedToken && (!user || getStoredAuthUid() === user.uid)) {
+  const sameUser = !user || getStoredAuthUid() === user.uid;
+  if (storedToken && sameUser && !isAccessTokenExpired(storedToken)) {
     headers.Authorization = `Bearer ${storedToken}`;
   } else if (user) {
-    Object.assign(headers, await authHeaders(user));
+    Object.assign(
+      headers,
+      storedToken && getStoredAuthUid() === user.uid
+        ? await refreshAccessToken(user)
+        : await authHeaders(user),
+    );
   }
 
   const res = await fetch(url, { method: "GET", headers, cache: "no-store" });

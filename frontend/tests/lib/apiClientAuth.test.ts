@@ -167,3 +167,54 @@ describe("API JWT 소유자 검증", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+/** exp만 든 가짜 JWT — 서명은 클라이언트가 보지 않는다. */
+function jwtWithExp(expSec: number): string {
+  const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+  return `${b64({ alg: "HS256" })}.${b64({ exp: expSec })}.sig`;
+}
+
+describe("선택 인증 공개 조회의 만료 JWT", () => {
+  // 선택 인증 경로는 만료 토큰을 401 없이 익명으로 처리한다 — 가져온 기록이 404·목록에서 빠지므로
+  // 만료 JWT를 그대로 보내지 않고 다시 발급받아야 한다.
+  it("만료된 저장 JWT는 새로 발급받아 보낸다", async () => {
+    storeAccessToken(jwtWithExp(Math.floor(Date.now() / 1000) - 60), "user-a");
+    firebaseAuth.currentUser = { uid: "user-a" };
+    const userA = fakeUser("user-a");
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url) =>
+      String(url).endsWith("/api/auth/login")
+        ? okJson({ accessToken: "fresh-jwt", firebaseUid: "user-a" })
+        : okJson(),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await publicFetch("/api/workouts/7/share", userA);
+
+    const shareCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/share"));
+    const headers = (shareCall?.[1] as RequestInit | undefined)?.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer fresh-jwt");
+  });
+
+  it("user가 없으면 만료 JWT를 보내지 않는다(익명으로 조회)", async () => {
+    storeAccessToken(jwtWithExp(Math.floor(Date.now() / 1000) - 60), "user-a");
+    const fetchMock = vi.fn().mockResolvedValue(okJson());
+    vi.stubGlobal("fetch", fetchMock);
+
+    await publicFetch("/api/workouts/7/share");
+
+    const headers = fetchMock.mock.calls[0][1]?.headers as Record<string, string>;
+    expect(headers.Authorization).toBeUndefined();
+  });
+
+  it("아직 유효한 저장 JWT는 그대로 쓴다", async () => {
+    const valid = jwtWithExp(Math.floor(Date.now() / 1000) + 3600);
+    storeAccessToken(valid, "user-a");
+    const fetchMock = vi.fn().mockResolvedValue(okJson());
+    vi.stubGlobal("fetch", fetchMock);
+
+    await publicFetch("/api/workouts/7/share");
+
+    const headers = fetchMock.mock.calls[0][1]?.headers as Record<string, string>;
+    expect(headers.Authorization).toBe(`Bearer ${valid}`);
+  });
+});

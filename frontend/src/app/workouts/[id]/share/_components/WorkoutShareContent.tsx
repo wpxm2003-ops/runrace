@@ -1,6 +1,7 @@
 "use client";
 
 import { useWorkoutShare } from "@/lib/api";
+import { useAuth } from "@/lib/AuthProvider";
 import { parseWorkoutIdFromPath } from "@/lib/workoutRoute";
 import { useRouteId } from "@/lib/useRouteId";
 import { formatDate } from "@/lib/format";
@@ -20,7 +21,8 @@ export default function WorkoutShareContent() {
   // AppShell(Provider) 안이라 앱 전역 언어·단위를 그대로 따른다 — 헤더에서 바꾸면 즉시 반영.
   const { t, locale } = useLocale();
   const { unit, setUnit } = useUnit();
-  const { data, error } = useWorkoutShare(Number.isFinite(id) ? id : null);
+  const { user, loading: authLoading } = useAuth();
+  const { data, error } = useWorkoutShare(Number.isFinite(id) ? id : null, user, authLoading);
 
   // 공유 페이지 조회 — 유입 퍼널 측정(워크아웃당 1회).
   // 가져온(Health Connect) 기록은 소유자만 열 수 있고, 분석에는 보내지 않는다.

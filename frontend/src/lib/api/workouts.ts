@@ -90,9 +90,12 @@ export function fetchWorkoutComparison(id: number, user: User) {
   return apiFetch<WorkoutComparison>(`/api/workouts/${id}/comparison`, { user });
 }
 
-/** 공개 공유 페이지용 운동 데이터 (인증 불필요). */
-export function fetchWorkoutShare(id: number) {
-  return publicFetch<WorkoutShare>(`/api/workouts/${id}/share`);
+/**
+ * 공개 공유 페이지용 운동 데이터 (인증 불필요). user가 있으면 만료된 저장 JWT를 새로 받아 보낸다
+ * — 가져온 기록은 소유자 인증이 있어야 보인다.
+ */
+export function fetchWorkoutShare(id: number, user?: User | null) {
+  return publicFetch<WorkoutShare>(`/api/workouts/${id}/share`, user);
 }
 
 /** 이미지 업로드 — multipart/form-data. URL 반환. */

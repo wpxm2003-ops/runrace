@@ -3,8 +3,9 @@
  * stale-while-revalidate — 캐시된 데이터를 즉시 보여주고 백그라운드에서 갱신한다.
  * 쓰기(참여/투표/기록 등) 후에는 각 invalidate* 헬퍼로 즉시 재검증한다.
  */
-import useSWR from "swr";
+import useSWR, { unstable_serialize } from "swr";
 import useSWRInfinite from "swr/infinite";
+import { isStoredAccessTokenExpired } from "@/lib/accessToken";
 import { appMutate, getAppCacheKeys } from "@/lib/swrMutate";
 import type { User } from "firebase/auth";
 import type { ChallengeDetail } from "./types";
@@ -29,8 +30,10 @@ import {
   cacheUid,
   invalidateByPrefix,
   LIVE_CONFIG,
+  PRIVATE_RESPONSE_CONFIG,
   SWR_INFINITE_CONFIG,
 } from "./hookConfig";
+import { useServerConfirmed } from "./serverConfirmed";
 
 // ── 레이스 목록 ────────────────────────────────────────────────────────────────
 /**
@@ -199,20 +202,29 @@ export function invalidateAfterNicknameChange(userId: string) {
   );
 }
 
+/**
+ * 레이스 참여자 운동 목록 — 비참여자·비로그인도 조회한다(publicFetch).
+ *
+ * 가져온(IMPORTED) 행은 서버가 레이스 구성원에게만 준다. 그래서 키를 uid(비로그인 "public")로
+ * 나누고, localStorage에 남기지 않으며(swrCacheProvider), 계정이 바뀔 때 이전 목록을 들고 있지
+ * 않는다. 캐시에서 먼저 그리는 동안에는 IMPORTED 행을 빼고, 이번 마운트의 서버 응답으로 확인된
+ * 뒤에만 보여 준다. 저장 JWT가 만료됐고 로그인 확인 중이면 기다린다.
+ */
 export function useChallengeWorkouts(
   challengeId: number | null,
   user: User | null,
+  authLoading = false,
 ) {
-  // 참여자 운동 목록은 전체 공개 — 비참여자·비로그인도 조회한다(publicFetch).
-  // 로그인 상태면 uid로 캐시 분리, 비로그인이면 "public" 키로 조회.
   const uid = cacheUid(user, "public");
-  return useSWR(
-    challengeId != null
+  const waitForAuth = authLoading && isStoredAccessTokenExpired();
+  const key =
+    challengeId != null && !waitForAuth
       ? (["challenge", challengeId, "workouts", uid] as const)
-      : null,
-    () => fetchChallengeWorkouts(challengeId!, user),
-    BASE_CONFIG,
-  );
+      : null;
+  const swr = useSWR(key, () => fetchChallengeWorkouts(challengeId!, user), PRIVATE_RESPONSE_CONFIG);
+  const confirmed = useServerConfirmed(key ? unstable_serialize(key) : null, swr.isValidating, swr.error != null);
+  const data = confirmed || !swr.data ? swr.data : swr.data.filter((w) => w.workoutType !== "IMPORTED");
+  return { data, error: swr.error, isLoading: swr.isLoading };
 }
 
 /**

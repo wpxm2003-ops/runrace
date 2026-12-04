@@ -22,13 +22,19 @@ function getAnalyticsInstance(): Promise<Analytics | null> {
       await import("firebase/analytics");
     if (!(await isSupported())) return null;
     const { firebaseApp } = await import("./firebase");
-    // 초기화 때 보내는 첫 config(= 자동 page_view·session_start)에 platform을 실어
-    // 첫 이벤트부터 앱/웹 구분이 붙게 한다. 사용자 속성은 이후 이벤트에도 유지된다.
+    // 초기화 config에 platform을 실어 첫 이벤트(session_start 등)부터 앱/웹 구분이 붙게 한다.
+    // 사용자 속성은 이후 이벤트에도 유지된다.
     const userProperties = { platform: detectClientPlatform() };
     try {
       return initializeAnalytics(firebaseApp, {
-        // 첫 page_view에 운동 기록 ID가 든 주소가 실리지 않게 한다(redactPageLocation).
-        config: { user_properties: userProperties, page_location: redactPageLocation(window.location.href) },
+        config: {
+          user_properties: userProperties,
+          // 자동 page_view는 끄고 정제한 주소로 직접 보낸다(trackPageView). 첫 이벤트들도
+          // 기록 ID·내부 경로 쿼리·프래그먼트가 빠진 주소를 쓰게 한다(sanitizeAnalyticsUrl).
+          send_page_view: false,
+          page_location: sanitizeAnalyticsUrl(window.location.href),
+          page_referrer: sanitizeAnalyticsUrl(document.referrer),
+        },
       });
     } catch {
       // 이미 다른 옵션으로 초기화됐으면(HMR 등) 기존 인스턴스에 속성만 덧붙인다.
@@ -40,33 +46,57 @@ function getAnalyticsInstance(): Promise<Analytics | null> {
   return analyticsPromise;
 }
 
-const WORKOUT_ID_IN_PATH = /\/workouts\/\d+(?=\/|$)/g;
+/** 운동 기록 ID — /workouts/123, /workouts/123.html, /workouts/123/share(.html) 모두. */
+const WORKOUT_ID_IN_PATH = /\/workouts\/\d+/g;
+
+/** GA4로 넘겨도 되는 쿼리 — 유입 측정용 utm_* 만. 나머지(return·id·inv 등)는 버린다. */
+const ALLOWED_QUERY_KEY = /^utm_[a-z_]+$/;
 
 /**
- * 운동 상세(/workouts/123)·공유(/workouts/123/share) 주소의 기록 ID를 지운 주소.
- * 가져온(Health Connect) 기록을 포함해 기록별 URL이 GA4 page_location으로 쌓이지 않게 한다.
+ * GA4 page_location·page_referrer용 주소.
+ * - 운동 기록 ID를 지운다(`/workouts/_`). 가져온(Health Connect) 기록을 포함해 기록별 URL이 쌓이지 않게.
+ * - 쿼리는 utm_* 만 남긴다. 로그인 복귀 경로(?return=/workouts/123) 같은 내부 경로가 새지 않게.
+ * - 프래그먼트를 지운다.
+ * 해석할 수 없는 값은 빈 문자열로 돌려준다(원문을 보내지 않는다).
  */
-export function redactPageLocation(href: string): string {
+export function sanitizeAnalyticsUrl(href: string): string {
+  if (!href) return "";
   try {
     const url = new URL(href);
     url.pathname = url.pathname.replace(WORKOUT_ID_IN_PATH, "/workouts/_");
+    const kept = new URLSearchParams();
+    url.searchParams.forEach((value, key) => {
+      if (ALLOWED_QUERY_KEY.test(key)) kept.append(key, value);
+    });
+    const search = kept.toString();
+    url.search = search ? `?${search}` : "";
+    url.hash = "";
     return url.toString();
   } catch {
-    return href;
+    return "";
   }
 }
 
+let lastPageLocation: string | null = null;
+
 /**
- * 화면을 옮길 때마다 부른다(AnalyticsBootstrap). 이후 이벤트의 page_location을 ID를 지운
- * 현재 주소로 맞춘다. GA4 향상된 측정이 보내는 기록 기반 page_view까지 덮는지는
- * 운영 DebugView로 확인해야 한다(docs/analytics-events.md).
+ * 화면을 옮길 때마다 부른다(AnalyticsBootstrap, 첫 화면 포함). 정제한 주소로 page_view를 직접
+ * 보내고, 이후 이벤트의 page_location·page_referrer 기본값도 같은 값으로 맞춘다.
+ * 첫 화면의 referrer는 document.referrer, 이후에는 직전 화면의 정제 주소다.
+ * GA4 향상된 측정의 "브라우저 기록 기반 페이지 변경"은 코드로 끌 수 없어 GA4 관리 화면에서
+ * 꺼야 한다(docs/analytics-events.md).
  */
-export async function syncAnalyticsPageLocation(href: string): Promise<void> {
+export async function trackPageView(href: string, referrer: string): Promise<void> {
   try {
     const analytics = await getAnalyticsInstance();
     if (!analytics) return;
-    const { setDefaultEventParameters } = await import("firebase/analytics");
-    setDefaultEventParameters({ page_location: redactPageLocation(href) });
+    const pageLocation = sanitizeAnalyticsUrl(href);
+    if (pageLocation === lastPageLocation) return;
+    const pageReferrer = lastPageLocation ?? sanitizeAnalyticsUrl(referrer);
+    lastPageLocation = pageLocation;
+    const { logEvent, setDefaultEventParameters } = await import("firebase/analytics");
+    setDefaultEventParameters({ page_location: pageLocation, page_referrer: pageReferrer });
+    logEvent(analytics, "page_view", { page_location: pageLocation, page_referrer: pageReferrer });
   } catch {
     // 무시
   }

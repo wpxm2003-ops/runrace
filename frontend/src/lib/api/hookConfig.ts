@@ -38,6 +38,18 @@ export const BASE_CONFIG = {
 
 export const COLD_CONFIG = { ...BASE_CONFIG, revalidateOnFocus: false };
 
+/**
+ * 보는 사람에 따라 내용이 달라지는 공개 응답(가져온 기록이 든 운동 공유·레이스 운동 목록).
+ * 계정이 바뀔 때 이전 키의 값을 들고 있지 않고, 마운트할 때마다 실제로 다시 받는다
+ * (useServerConfirmed가 이번 응답을 확인할 수 있게).
+ */
+export const PRIVATE_RESPONSE_CONFIG = {
+  ...BASE_CONFIG,
+  revalidateOnFocus: false,
+  keepPreviousData: false,
+  dedupingInterval: 0,
+};
+
 export const LIVE_CONFIG = {
   revalidateOnMount: true,
   revalidateOnFocus: true,

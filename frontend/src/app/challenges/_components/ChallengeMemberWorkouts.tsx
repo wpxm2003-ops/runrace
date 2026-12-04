@@ -11,6 +11,7 @@ import { formatDistance } from "@/lib/units";
 import { useLocale } from "@/lib/i18n";
 import { formatClock } from "@/lib/workoutTrack";
 import type { User } from "firebase/auth";
+import { useAuth } from "@/lib/AuthProvider";
 
 type Props = {
   challengeId: number;
@@ -26,10 +27,12 @@ const COLLAPSED_ROWS = 5;
 export function ChallengeMemberWorkouts({ challengeId, user }: Props) {
   const { t, locale } = useLocale();
   const { unit } = useUnit();
-  // 참여자 운동 목록은 전체 공개 — 비참여자·비로그인도 조회한다.
+  // 참여자 운동 목록은 전체 공개 — 비참여자·비로그인도 조회한다. 가져온 기록은 구성원에게만.
+  const { loading: authLoading } = useAuth();
   const { data: workouts = [], isLoading, error } = useChallengeWorkouts(
     challengeId,
     user,
+    authLoading,
   );
 
   // 서버가 최근 순으로 내려주므로 앞에서 자르면 곧 최근 기록이다.

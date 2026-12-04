@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import type { PluginListenerHandle } from "@capacitor/core";
 import { Capacitor } from "@capacitor/core";
 import { useAuth } from "@/lib/AuthProvider";
-import { initAnalytics, setAnalyticsUser, syncAnalyticsPageLocation } from "@/lib/analytics";
+import { initAnalytics, setAnalyticsUser, trackPageView } from "@/lib/analytics";
 import { pingDailyActivity } from "@/lib/activityPing";
 import { captureAcquisitionFromLocation, reportAcquisition } from "@/lib/acquisition";
 import { captureRaceInviteFromLocation, reportRaceInvite } from "@/lib/raceInvite";
@@ -23,7 +23,8 @@ import { detectClientPlatform } from "@/lib/clientPlatform";
  *    한 번 서버에 보고한다(acquisition). 서버는 가입 24시간 안의 계정에만 저장한다.
  * 5. 대결 초대 — 들어온 주소(로그인 화면이면 돌아갈 경로)에 초대 표시(?inv=)가 있으면 보관하고,
  *    로그인하면 한 번 보고한다(raceInvite). 가입 경로도 source=invite로 남긴다.
- * 6. 화면을 옮길 때마다 GA4 page_location을 운동 기록 ID를 지운 주소로 맞춘다.
+ * 6. 화면을 옮길 때마다 정제한 주소(운동 기록 ID·내부 경로 쿼리·프래그먼트 제거)로 page_view를
+ *    직접 보낸다. GA4 자동 page_view는 초기화 config에서 끈다(send_page_view: false).
  */
 export function AnalyticsBootstrap() {
   const { user, loading } = useAuth();
@@ -40,7 +41,7 @@ export function AnalyticsBootstrap() {
   }, []);
 
   useEffect(() => {
-    void syncAnalyticsPageLocation(window.location.href);
+    void trackPageView(window.location.href, document.referrer);
   }, [pathname]);
 
   useEffect(() => {
