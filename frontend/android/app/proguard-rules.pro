@@ -12,9 +12,9 @@
 #   public *;
 #}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep line numbers so Play Console crash reports (retraced with the bundled
+# mapping.txt) point at exact lines. Does not affect the obfuscation ratio.
+-keepattributes SourceFile,LineNumberTable
 
 # Firebase Authentication includes an optional Facebook provider as a
 # compile-only dependency. This app only enables Google sign-in, so R8 can
@@ -30,6 +30,5 @@
 -dontwarn com.facebook.login.LoginManager
 -dontwarn com.facebook.login.widget.LoginButton
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Hide original source file names in the shipped DEX; mapping.txt restores them.
+-renamesourcefileattribute SourceFile
