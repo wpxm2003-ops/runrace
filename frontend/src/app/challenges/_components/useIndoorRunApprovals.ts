@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import {
   invalidateChallengeWorkouts,
@@ -8,11 +8,33 @@ import {
   useRejectedApprovals,
   voteIndoorRun,
 } from "@/lib/api";
-import type { ChallengeDetail } from "@/lib/api/types";
+import type { ApprovalKey } from "@/lib/api/challengeHooks";
+import type { ChallengeDetail, PendingApproval, RejectedApproval } from "@/lib/api/types";
+import { currentAuthGeneration, isLoggingOut } from "@/lib/accessToken";
+import { appMutate } from "@/lib/swrMutate";
+
+/** 투표를 시작할 때 잡아 두는 문맥 — 늦게 온 성공·실패는 이 문맥이 아직 현재일 때만 반영한다. */
+type VoteContext = {
+  uid: string;
+  raceId: number | null;
+  generation: number;
+  pendingKey: ApprovalKey | null;
+  rejectedKey: ApprovalKey | null;
+  pendingConfirmed: boolean;
+  rejectedConfirmed: boolean;
+};
+
+function sameKey(a: ApprovalKey | null, b: ApprovalKey | null): boolean {
+  return a === b || (a != null && b != null && a.every((part, i) => part === b[i]));
+}
 
 /**
- * 실내러닝 승인 대기·거부 목록 + 낙관적 투표 처리를 한 곳에 모은다.
- * 투표 시 카드 상태를 먼저 반영하고(낙관적), 성공하면 관련 SWR 캐시를 재검증한다.
+ * 실내러닝·가져온 기록 승인 대기·반려 목록 + 투표 처리.
+ *
+ * 투표를 시작할 때 uid·레이스·인증 세대·두 SWR 키를 캡처한다. 낙관적 반영과 실패 롤백은 그 캡처한
+ * 키에만(appMutate) 쓰고, 그 키가 서버 확인을 마친 경우에만 쓴다. 늦게 온 성공·실패 콜백은 캡처한
+ * 문맥이 아직 현재(같은 uid·레이스·키·인증 세대, 로그아웃 중 아님)일 때만 반영한다. 투표가 성공하면
+ * 캡처한 키를 서버에서 다시 받는다(확인 전이던 키도 — 데이터를 밀어 넣지 않고 재조회만).
  */
 export function useIndoorRunApprovals({
   id,
@@ -29,10 +51,14 @@ export function useIndoorRunApprovals({
 }) {
   // 레이스 참여 중이고 시작된 경우에만 조회(SWR 캐시·중복요청 방지)
   const approvalsEnabled = !!(detail?.isMember && detail?.hasStarted);
-  const { data: pendingApprovals = [], mutate: mutatePending } =
-    usePendingApprovals(id, user, approvalsEnabled);
-  const { data: rejectedApprovals = [], mutate: mutateRejected } =
-    useRejectedApprovals(id, user, approvalsEnabled);
+  const pending = usePendingApprovals(id, user, approvalsEnabled);
+  const rejected = useRejectedApprovals(id, user, approvalsEnabled);
+  const pendingApprovals = pending.data ?? [];
+  const rejectedApprovals = rejected.data ?? [];
+
+  // 늦게 온 콜백이 "지금"을 비교할 수 있게 매 렌더의 현재 값을 담아 둔다.
+  const currentRef = useRef({ uid: user?.uid ?? null, raceId: id, pendingKey: pending.key, rejectedKey: rejected.key });
+  currentRef.current = { uid: user?.uid ?? null, raceId: id, pendingKey: pending.key, rejectedKey: rejected.key };
 
   const [votingId, setVotingId] = useState<number | null>(null);
 
@@ -42,79 +68,103 @@ export function useIndoorRunApprovals({
     return nickname?.trim() ? nickname : null;
   }, [detail]);
 
-  async function refreshApprovalViews() {
-    if (!id || !user) return;
+  function isStillCurrent(ctx: VoteContext): boolean {
+    const now = currentRef.current;
+    return (
+      !isLoggingOut()
+      && ctx.generation === currentAuthGeneration()
+      && now.uid === ctx.uid
+      && now.raceId === ctx.raceId
+      && sameKey(now.pendingKey, ctx.pendingKey)
+      && sameKey(now.rejectedKey, ctx.rejectedKey)
+    );
+  }
+
+  /** 캡처한 키에만 쓴다. 서버 확인을 마친 키가 아니면 데이터를 넣지 않는다. */
+  function writePending(ctx: VoteContext, data: PendingApproval[] | ((items?: PendingApproval[]) => PendingApproval[])) {
+    if (!ctx.pendingKey || !ctx.pendingConfirmed) return;
+    void appMutate(ctx.pendingKey, data, { revalidate: false });
+  }
+
+  function writeRejected(ctx: VoteContext, data: RejectedApproval[] | ((items?: RejectedApproval[]) => RejectedApproval[])) {
+    if (!ctx.rejectedKey || !ctx.rejectedConfirmed) return;
+    void appMutate(ctx.rejectedKey, data, { revalidate: false });
+  }
+
+  async function refreshApprovalViews(ctx: VoteContext) {
     await Promise.all([
-      mutatePending(),
-      mutateRejected(),
+      // 캡처한 키를 서버에서 다시 받는다(확인 전이던 키도 재조회는 한다).
+      ctx.pendingKey ? appMutate(ctx.pendingKey) : undefined,
+      ctx.rejectedKey ? appMutate(ctx.rejectedKey) : undefined,
       mutateDetail(),
-      invalidateChallengeWorkouts(id),
+      ctx.raceId != null ? invalidateChallengeWorkouts(ctx.raceId) : undefined,
     ]);
   }
 
   async function onVote(workoutId: number, approved: boolean) {
     if (!user) return;
+    const ctx: VoteContext = {
+      uid: user.uid,
+      raceId: id,
+      generation: currentAuthGeneration(),
+      pendingKey: pending.key,
+      rejectedKey: rejected.key,
+      pendingConfirmed: pending.confirmed,
+      rejectedConfirmed: rejected.confirmed,
+    };
     setVotingId(workoutId);
-    const prevPending = pendingApprovals;
-    const prevRejected = rejectedApprovals;
+    const prevPending = pending.confirmed ? (pending.data ?? []) : null;
+    const prevRejected = rejected.confirmed ? (rejected.data ?? []) : null;
 
     // 버튼 클릭 직후 카드 상태를 먼저 반영 (낙관적 업데이트, 재검증은 투표 성공 후)
-    const votedItem = prevPending.find((item) => item.workoutId === workoutId);
+    const votedItem = pendingApprovals.find((item) => item.workoutId === workoutId);
     if (!approved) {
-      mutatePending(
-        (items = []) => items.filter((item) => item.workoutId !== workoutId),
-        { revalidate: false },
-      );
+      writePending(ctx, (items = []) => items.filter((item) => item.workoutId !== workoutId));
       const rejectorNickname = myNickname;
       if (votedItem && rejectorNickname) {
-        mutateRejected(
-          (items = []) => {
-            if (items.some((r) => r.challengeWorkoutId === votedItem.challengeWorkoutId)) return items;
-            return [
-              {
-                challengeWorkoutId: votedItem.challengeWorkoutId,
-                workoutId: votedItem.workoutId,
-                submitterNickname: votedItem.submitterNickname,
-                distanceM: votedItem.distanceM,
-                durationSec: votedItem.durationSec,
-                imageUrl: votedItem.imageUrl,
-                startedAt: votedItem.startedAt,
-                rejectorNicknames: [rejectorNickname],
-              },
-              ...items,
-            ];
-          },
-          { revalidate: false },
-        );
+        writeRejected(ctx, (items = []) => {
+          if (items.some((r) => r.challengeWorkoutId === votedItem.challengeWorkoutId)) return items;
+          return [
+            {
+              challengeWorkoutId: votedItem.challengeWorkoutId,
+              workoutId: votedItem.workoutId,
+              submitterNickname: votedItem.submitterNickname,
+              distanceM: votedItem.distanceM,
+              durationSec: votedItem.durationSec,
+              imageUrl: votedItem.imageUrl,
+              startedAt: votedItem.startedAt,
+              rejectorNicknames: [rejectorNickname],
+            },
+            ...items,
+          ];
+        });
       }
     } else {
-      mutatePending(
-        (items = []) =>
-          items
-            .map((item) =>
-              item.workoutId === workoutId
-                ? {
-                    ...item,
-                    myVote: true,
-                    approvedCount: Math.min(item.totalVoters, item.approvedCount + 1),
-                  }
-                : item,
-            )
-            .filter(
-              (item) =>
-                !(item.workoutId === workoutId && item.approvedCount >= item.totalVoters),
-            ),
-        { revalidate: false },
+      writePending(ctx, (items = []) =>
+        items
+          .map((item) =>
+            item.workoutId === workoutId
+              ? {
+                  ...item,
+                  myVote: true,
+                  approvedCount: Math.min(item.totalVoters, item.approvedCount + 1),
+                }
+              : item,
+          )
+          .filter((item) => !(item.workoutId === workoutId && item.approvedCount >= item.totalVoters)),
       );
     }
 
     try {
       await voteIndoorRun(workoutId, approved, user);
-      await refreshApprovalViews();
+      if (isStillCurrent(ctx)) await refreshApprovalViews(ctx);
     } catch (e) {
-      mutatePending(prevPending, { revalidate: false });
-      mutateRejected(prevRejected, { revalidate: false });
-      onError(String(e));
+      // 계정·레이스·인증이 바뀐 뒤 늦게 온 실패는 현재 화면에 쓰지 않는다.
+      if (isStillCurrent(ctx)) {
+        if (prevPending) writePending(ctx, prevPending);
+        if (prevRejected) writeRejected(ctx, prevRejected);
+        onError(String(e));
+      }
     } finally {
       setVotingId(null);
     }

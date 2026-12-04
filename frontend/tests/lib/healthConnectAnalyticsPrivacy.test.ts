@@ -71,6 +71,16 @@ describe("sanitizeAnalyticsUrl (GA4 page_location·page_referrer)", () => {
     }
   });
 
+  it("허용하지 않은 쿼리 이름(상속 속성 이름 포함)은 그 이름만 버리고 주소와 캠페인은 남긴다", () => {
+    expect(S("https://runrace.co.kr/challenges/5?constructor=x&utm_source=geeknews")).toBe(
+      "https://runrace.co.kr/challenges/5?utm_source=geeknews",
+    );
+    expect(S("https://runrace.co.kr/?__proto__=1&toString=2&hasOwnProperty=3&utm_campaign=launch")).toBe(
+      "https://runrace.co.kr/?utm_campaign=launch",
+    );
+    expect(S("https://runrace.co.kr/records?valueOf=1")).toBe("https://runrace.co.kr/records");
+  });
+
   it("목록에 없는 UTM 값·식별자 같은 값은 버린다", () => {
     expect(S("https://runrace.co.kr/?utm_source=kakao")).toBe("https://runrace.co.kr/");
     expect(S("https://runrace.co.kr/?utm_source=Geeknews")).toBe("https://runrace.co.kr/");

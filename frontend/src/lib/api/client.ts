@@ -12,7 +12,7 @@ import {
   isLoggingOut,
 } from "@/lib/accessToken";
 import { compressImageForUpload } from "@/lib/compressImage";
-import { ApiError } from "./apiError";
+import { ApiError, StaleAuthError } from "./apiError";
 import { apiErrorTexts } from "./errorTexts";
 
 /** 웹(EC2+Nginx): 비우면 /api. 로컬 dev: 빈 문자열 → Next.js rewrite 프록시(/api/*) 경유 */
@@ -112,14 +112,12 @@ export async function publicPost<T>(path: string, body: unknown): Promise<T> {
  * 저장된 자체 JWT를 우선 사용한다. 없거나 forceRefresh이면 Firebase 토큰으로 폴백.
  * forceRefresh=true는 JWT 만료 후 재발급 경로에서만 사용한다.
  */
-/** 진행 중인 인증 요청을 로그아웃 때문에 멈출 때 던진다(로그인 화면으로 보내지 않는다). */
-function loggedOutError(): ApiError {
-  return new ApiError(401, apiErrorTexts().loginRequired);
-}
-
-/** 요청을 시작할 때 잡은 인증 세대가 바뀌었거나 로그아웃 중이면 멈춘다. */
-function assertAuthCurrent(generation: number): void {
-  if (isAuthStale(generation)) throw loggedOutError();
+/**
+ * 요청을 시작할 때 잡은 인증 세대가 바뀌었거나 로그아웃 중이면 멈춘다. 오래된 작업의 취소라
+ * 401·로그인 유도가 아니라 StaleAuthError로 던진다. 직접 토큰을 쓰는 요청(업로드·경품 이미지)도 쓴다.
+ */
+export function assertAuthCurrent(generation: number): void {
+  if (isAuthStale(generation)) throw new StaleAuthError();
 }
 
 async function authHeaders(user: User, forceRefresh = false, signal?: AbortSignal) {
@@ -209,10 +207,15 @@ export async function uploadMultipart(
   responseField: "url" | "key",
   opts?: { precompressed?: boolean },
 ): Promise<string> {
+  // 토큰을 받기 전·후와 전송 직전에 인증 세대를 확인한다 — 로그아웃이 시작되면 이전 계정 토큰으로 보내지 않는다.
+  const generation = currentAuthGeneration();
+  assertAuthCurrent(generation);
   const token = await user.getIdToken();
+  assertAuthCurrent(generation);
   const uploadFile = opts?.precompressed ? file : await compressImageForUpload(file);
   const formData = new FormData();
   formData.append("file", uploadFile);
+  assertAuthCurrent(generation);
   const res = await fetch(apiUrl(path), {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },

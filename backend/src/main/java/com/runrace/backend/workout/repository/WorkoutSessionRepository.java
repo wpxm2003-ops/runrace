@@ -25,9 +25,12 @@ public interface WorkoutSessionRepository extends JpaRepository<WorkoutSession, 
       + "w.createdAt as createdAt, w.imageUrl as imageUrl, w.memo as memo "
       + "from WorkoutSession w "
       + "where (w.user.displayName is null or w.user.displayName not in :excludedNames) "
+      + "and w.workoutType <> :excludedType "
       + "order by w.createdAt desc")
   List<AdminWorkoutView> findRecentForAdmin(
       @Param("excludedNames") List<String> excludedNames,
+      /** 운영 화면에서 뺄 운동 유형 — Health Connect에서 가져온 운동(IMPORTED). */
+      @Param("excludedType") com.runrace.backend.workout.domain.WorkoutType excludedType,
       org.springframework.data.domain.Pageable pageable);
 
   interface AdminWorkoutView {

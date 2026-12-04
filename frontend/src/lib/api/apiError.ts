@@ -1,5 +1,20 @@
 import { apiErrorTexts } from "./errorTexts";
 
+/**
+ * 로그아웃·계정 전환으로 오래된 인증 작업을 멈췄을 때 던진다. 401이 아니며 로그인 유도로 다루지 않는다
+ * (메시지에 401·로그인 문구를 넣지 않는다 — isAuthError가 문자열로 판정한다).
+ */
+export class StaleAuthError extends Error {
+  constructor() {
+    super("auth_cancelled");
+    this.name = "StaleAuthError";
+  }
+}
+
+export function isStaleAuthError(err: unknown): boolean {
+  return err instanceof StaleAuthError;
+}
+
 /** API fetch 실패 시 status를 담아 SWR 재시도 여부를 판단한다. */
 export class ApiError extends Error {
   readonly status: number;
@@ -53,6 +68,7 @@ export function fetchErrorMessage(err: unknown, notFoundMessage: string): string
 }
 
 export function isRetryableApiError(err: unknown): boolean {
+  if (err instanceof StaleAuthError) return false;
   if (err instanceof ApiError) {
     return err.status >= 500;
   }

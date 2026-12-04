@@ -11,11 +11,13 @@ import com.runrace.backend.common.ApiException;
 import com.runrace.backend.common.IsoTime;
 import com.runrace.backend.feedback.domain.Feedback;
 import com.runrace.backend.feedback.repository.FeedbackRepository;
+import com.runrace.backend.history.domain.ActivityAction;
 import com.runrace.backend.history.repository.UserActivityHistoryRepository;
 import com.runrace.backend.invite.repository.RaceInviteRepository.Totals;
 import com.runrace.backend.invite.service.RaceInviteService;
 import com.runrace.backend.user.domain.AppUser;
 import com.runrace.backend.user.repository.AppUserRepository;
+import com.runrace.backend.workout.domain.WorkoutType;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
 import java.util.Arrays;
 import java.util.List;
@@ -47,11 +49,13 @@ public class AdminDashboardController {
   private final RaceInviteService raceInviteService;
   private final ObjectMapper objectMapper;
 
+  /**
+   * 관리자 Firebase UID 목록(ADMIN_FIREBASE_UIDS, 쉼표 구분). 관리자 판단은 이 서버 설정으로만 한다 —
+   * 로그인 프로필에서 오는 표시 이름은 사용자가 바꿀 수 있어 권한 판단에 쓰지 않는다. 비어 있으면
+   * 아무도 통과하지 못한다.
+   */
   @Value("${runrace.admin.firebase-uids:}")
   private String adminFirebaseUids;
-
-  @Value("${runrace.admin.display-names:노광고,방지훈,배하영}")
-  private String adminDisplayNames;
 
   @GetMapping("/dashboard")
   public DashboardResponse dashboard(AuthPrincipal principal) {
@@ -61,8 +65,10 @@ public class AdminDashboardController {
     List<MemberRow> members = appUserRepository.findRecentActiveUsers(pageable).stream()
         .map(MemberRow::from)
         .toList();
+    // Health Connect에서 가져온 운동(IMPORTED)과 개인별 가져오기 활동은 운영 화면에 싣지 않는다
+    // (건강 데이터의 사람 열람을 막는 Limited Use 요건). 개별 열람 경로도 두지 않는다.
     List<WorkoutRow> workouts = workoutSessionRepository
-        .findRecentForAdmin(EXCLUDED_DISPLAY_NAMES, pageable).stream()
+        .findRecentForAdmin(EXCLUDED_DISPLAY_NAMES, WorkoutType.IMPORTED, pageable).stream()
         .map(WorkoutRow::from)
         .toList();
     List<FeedbackRow> feedback = feedbackRepository
@@ -70,7 +76,7 @@ public class AdminDashboardController {
         .map(this::toFeedbackRow)
         .toList();
     List<ActivityRow> activities = userActivityHistoryRepository
-        .findRecentForAdmin(EXCLUDED_DISPLAY_NAMES, pageable).stream()
+        .findRecentForAdmin(EXCLUDED_DISPLAY_NAMES, ActivityAction.WORKOUT_IMPORTED, pageable).stream()
         .map(ActivityRow::from)
         .toList();
     return new DashboardResponse(members, workouts, activities, feedback);
@@ -106,26 +112,15 @@ public class AdminDashboardController {
     return raceInviteService.totals(EXCLUDED_DISPLAY_NAMES);
   }
 
+  /** 서버 설정의 관리자 UID 목록에 있는 Firebase UID만 통과시킨다. */
   private void ensureAdmin(AuthPrincipal principal) {
-    Set<String> allowed = Arrays.stream(adminFirebaseUids.split(","))
+    Set<String> allowed = Arrays.stream(adminFirebaseUids == null ? new String[0] : adminFirebaseUids.split(","))
         .map(String::trim)
         .filter(value -> !value.isEmpty())
         .collect(Collectors.toSet());
-    boolean allowedByUid = allowed.contains(principal.firebaseUid());
-    String displayName = appUserRepository.findById(principal.userId())
-        .map(AppUser::getDisplayName)
-        .orElse(null);
-    boolean allowedByDisplayName = displayName != null && adminDisplayNamesSet().contains(displayName);
-    if (!allowedByUid && !allowedByDisplayName) {
+    if (principal.firebaseUid() == null || !allowed.contains(principal.firebaseUid())) {
       throw ApiException.forbidden("admin_access_required");
     }
-  }
-
-  private Set<String> adminDisplayNamesSet() {
-    return Arrays.stream(adminDisplayNames.split(","))
-        .map(String::trim)
-        .filter(value -> !value.isEmpty())
-        .collect(Collectors.toSet());
   }
 
   public record DashboardResponse(

@@ -15,7 +15,10 @@ vi.mock("@/lib/AuthProvider", () => ({ AUTH_HINT_KEY: "runrace_auth_hint" }));
 vi.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: () => false } }));
 
 import { getAccessToken, isLoggingOut, onLogoutStart, storeAccessToken } from "@/lib/accessToken";
-import { apiFetch, exchangeFirebaseTokenForJwt, publicFetch } from "@/lib/api/client";
+import { StaleAuthError } from "@/lib/api/apiError";
+import { apiFetch, exchangeFirebaseTokenForJwt, publicFetch, uploadMultipart } from "@/lib/api/client";
+import { reportClientError } from "@/lib/api/errors";
+import { fetchPrizeImageObjectUrl } from "@/lib/api/prizes";
 import { fetchChallengeWorkouts } from "@/lib/api/challenges";
 import { fetchWorkoutShare } from "@/lib/api/workouts";
 import { logout } from "@/lib/auth";
@@ -191,7 +194,7 @@ describe("로그아웃 중 이미 진행 중이던 인증 요청", () => {
     const loggingOut = logout();
     token.resolve("firebase-user-a");
 
-    await expect(request).rejects.toMatchObject({ status: 401 });
+    await expect(request).rejects.toBeInstanceOf(StaleAuthError);
     expect(fetchMock).not.toHaveBeenCalled();
 
     signOutDone.resolve();
@@ -211,7 +214,7 @@ describe("로그아웃 중 이미 진행 중이던 인증 요청", () => {
     const loggingOut = logout();
     first.resolve(new Response("expired", { status: 401 }));
 
-    await expect(request).rejects.toMatchObject({ status: 401 });
+    await expect(request).rejects.toBeInstanceOf(StaleAuthError);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     signOutDone.resolve();
@@ -234,6 +237,68 @@ describe("로그아웃 중 이미 진행 중이던 인증 요청", () => {
     const headers = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers as Record<string, string>;
     expect(headers.Authorization).toBeUndefined();
 
+    signOutDone.resolve();
+    await loggingOut;
+  });
+});
+
+describe("직접 토큰을 쓰는 요청도 로그아웃이 시작되면 이전 계정 토큰으로 보내지 않는다", () => {
+  function slowUserAndLogout() {
+    const token = deferred<string>();
+    const slowUser = { uid: "user-a", getIdToken: vi.fn(() => token.promise) } as unknown as User;
+    const signOutDone = deferred<void>();
+    state.signOut.mockImplementation(() => signOutDone.promise);
+    return { token, slowUser, signOutDone };
+  }
+
+  it("이미지 업로드: 토큰 대기 중 로그아웃이 시작되면 StaleAuthError로 멈추고 보내지 않는다", async () => {
+    const { token, slowUser, signOutDone } = slowUserAndLogout();
+    const fetchMock = vi.fn(async () => okJson({ url: "u" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const upload = uploadMultipart("/api/uploads/image", new File(["x"], "a.jpg"), slowUser, "url", { precompressed: true });
+    const loggingOut = logout();
+    token.resolve("firebase-user-a");
+
+    await expect(upload).rejects.toBeInstanceOf(StaleAuthError);
+    expect(fetchMock).not.toHaveBeenCalled();
+    signOutDone.resolve();
+    await loggingOut;
+  });
+
+  it("경품 이미지: 토큰 대기 중 로그아웃이 시작되면 보내지 않고, 401·로그인 유도로 분류하지 않는다", async () => {
+    const { token, slowUser, signOutDone } = slowUserAndLogout();
+    const fetchMock = vi.fn(async () => okJson({}));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const request = fetchPrizeImageObjectUrl(5, 1, slowUser);
+    const loggingOut = logout();
+    token.resolve("firebase-user-a");
+
+    const error = await request.catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(StaleAuthError);
+    expect(String(error)).not.toMatch(/401|로그인|Unauthenticated|invalid_token|missing_bearer_token/);
+    expect(fetchMock).not.toHaveBeenCalled();
+    signOutDone.resolve();
+    await loggingOut;
+  });
+
+  it("오류 보고: 토큰 대기 중 로그아웃이 시작되면 익명으로 이어서 보낸다", async () => {
+    const { token, signOutDone } = slowUserAndLogout();
+    state.firebaseAuth.currentUser = { uid: "user-a", getIdToken: () => token.promise } as unknown as { uid: string };
+    const fetchMock = vi.fn(async () => okJson({}));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const reporting = reportClientError({ message: "boom-" + Math.random(), kind: "error" });
+    const loggingOut = logout();
+    token.resolve("firebase-user-a");
+    await reporting;
+
+    const errorCall = (fetchMock.mock.calls as unknown as [string, RequestInit][]).find(([url]) =>
+      String(url).includes("/api/client-errors"),
+    );
+    expect(errorCall).toBeDefined();
+    expect((errorCall![1].headers as Record<string, string>).Authorization).toBeUndefined();
     signOutDone.resolve();
     await loggingOut;
   });

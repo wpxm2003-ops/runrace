@@ -1,10 +1,13 @@
 import type { User } from "firebase/auth";
 import { getStoredAuthUid } from "@/lib/accessToken";
 import { appMutate } from "@/lib/swrMutate";
+import { isStaleAuthError } from "./apiError";
 import { reportClientError } from "./errors";
 import { SWR_ERROR_RETRY } from "./swrConfig";
 
 const onSwrError = (error: unknown) => {
+  // 로그아웃으로 멈춘 오래된 요청은 오류가 아니다.
+  if (isStaleAuthError(error)) return;
   void reportClientError({
     message: error instanceof Error ? error.message : String(error),
     stack: error instanceof Error ? (error.stack ?? null) : null,

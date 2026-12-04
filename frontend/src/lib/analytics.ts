@@ -90,14 +90,16 @@ function normalizeAnalyticsPath(rawPath: string): string {
  * runrace_web·home_intro·app_banner·invite), 런칭 글(disquiet·geeknews·launch·show_gn).
  * 새 캠페인 코드를 쓰려면 여기에 먼저 추가한다(docs/analytics-events.md).
  */
-const ALLOWED_UTM_VALUES: Readonly<Record<string, ReadonlySet<string>>> = {
-  utm_source: new Set(["blind", "dc", "dcinside", "disquiet", "geeknews", "invite", "runrace_web"]),
-  utm_medium: new Set(["community", "home_intro", "app_banner"]),
-  utm_campaign: new Set(["launch", "show_gn"]),
-};
+// 일반 객체가 아니라 Map이다 — `constructor`·`__proto__` 같은 쿼리 이름이 상속 속성으로 잡혀
+// 예외가 나면 바깥 catch가 주소 전체를 버렸다. Map은 등록한 키만 돌려준다.
+const ALLOWED_UTM_VALUES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["utm_source", new Set(["blind", "dc", "dcinside", "disquiet", "geeknews", "invite", "runrace_web"])],
+  ["utm_medium", new Set(["community", "home_intro", "app_banner"])],
+  ["utm_campaign", new Set(["launch", "show_gn"])],
+]);
 
 function isAllowedUtm(key: string, value: string): boolean {
-  return ALLOWED_UTM_VALUES[key]?.has(value) ?? false;
+  return ALLOWED_UTM_VALUES.get(key)?.has(value) ?? false;
 }
 
 /**

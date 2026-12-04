@@ -1,0 +1,190 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, waitFor } from "@testing-library/react";
+import type { User } from "firebase/auth";
+import { SWRConfig, useSWRConfig } from "swr";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChallengeDetail, PendingApproval, RejectedApproval } from "@/lib/api/types";
+
+const mocks = vi.hoisted(() => ({
+  fetchPending: vi.fn(),
+  fetchRejected: vi.fn(),
+  vote: vi.fn(),
+}));
+
+vi.mock("@/lib/api/challenges", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/challenges")>()),
+  fetchPendingApprovals: mocks.fetchPending,
+  fetchRejectedApprovals: mocks.fetchRejected,
+}));
+vi.mock("@/lib/api/workouts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/workouts")>()),
+  voteIndoorRun: mocks.vote,
+}));
+vi.mock("@/lib/api/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/errors")>()),
+  reportClientError: vi.fn(),
+}));
+vi.mock("@/lib/firebase", () => ({ auth: { currentUser: null }, firebaseApp: {} }));
+vi.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: () => false, getPlatform: () => "web" } }));
+
+import { useIndoorRunApprovals } from "@/app/challenges/_components/useIndoorRunApprovals";
+import { usePendingApprovals } from "@/lib/api/challengeHooks";
+import { bindAppMutate } from "@/lib/swrMutate";
+
+function pendingCard(workoutId: number, app = "com.app"): PendingApproval {
+  return {
+    challengeWorkoutId: workoutId,
+    workoutId,
+    submitterNickname: "러너",
+    distanceM: 5000,
+    durationSec: 1800,
+    approvedCount: 0,
+    totalVoters: 2,
+    myVote: null,
+    canVote: true,
+    workoutType: "IMPORTED",
+    externalApp: app,
+  } as unknown as PendingApproval;
+}
+
+function rejectedCard(workoutId: number): RejectedApproval {
+  return { challengeWorkoutId: workoutId, workoutId, rejectorNicknames: ["나"] } as unknown as RejectedApproval;
+}
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function MutateBinder() {
+  const { mutate } = useSWRConfig();
+  bindAppMutate(mutate);
+  return null;
+}
+
+function withCache(children: React.ReactNode) {
+  return (
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
+      <MutateBinder />
+      {children}
+    </SWRConfig>
+  );
+}
+
+const detail = {
+  isMember: true,
+  hasStarted: true,
+  currentUserId: "me",
+  members: [{ userId: "me", nickname: "나" }],
+} as unknown as ChallengeDetail;
+
+type Api = ReturnType<typeof useIndoorRunApprovals>;
+
+function Harness({ user, raceId, onApi, onError }: {
+  user: User;
+  raceId: number;
+  onApi: (api: Api) => void;
+  onError: (message: string) => void;
+}) {
+  const api = useIndoorRunApprovals({ id: raceId, user, detail, mutateDetail: async () => undefined, onError });
+  onApi(api);
+  return null;
+}
+
+beforeEach(() => {
+  mocks.fetchPending.mockReset();
+  mocks.fetchRejected.mockReset();
+  mocks.vote.mockReset();
+});
+
+afterEach(() => cleanup());
+
+describe("승인 카드 확인 세대", () => {
+  function Probe({ raceId, log }: { raceId: number; log: (number[] | null)[] }) {
+    const { data } = usePendingApprovals(raceId, { uid: "me" } as User, true);
+    log.push(data ? data.map((c) => c.workoutId) : null);
+    return null;
+  }
+
+  it("다른 키로 갔다가 돌아오면 새로 확인하기 전에는 이전 카드를 보여 주지 않는다", async () => {
+    const log: (number[] | null)[] = [];
+    mocks.fetchPending.mockImplementation(async (raceId: number) => [pendingCard(raceId)]);
+    const view = render(withCache(<Probe raceId={1} log={log} />));
+    await waitFor(() => expect(log.at(-1)).toEqual([1]));
+
+    const race2 = deferred<PendingApproval[]>();
+    mocks.fetchPending.mockImplementation((raceId: number) =>
+      raceId === 2 ? race2.promise : new Promise(() => {}),
+    );
+    view.rerender(withCache(<Probe raceId={2} log={log} />));
+    const backTo1 = log.length;
+    view.rerender(withCache(<Probe raceId={1} log={log} />));
+
+    // 레이스 1로 돌아왔지만 이번 활성화의 응답은 아직 없다 — 캐시에 남은 레이스 1 카드를 그리지 않는다.
+    await waitFor(() => expect(mocks.fetchPending).toHaveBeenCalledTimes(3));
+    expect(log.slice(backTo1).every((v) => v === null)).toBe(true);
+  });
+});
+
+describe("투표 롤백·재조회", () => {
+  it("계정이 바뀐 뒤 늦게 실패한 이전 투표는 새 계정의 카드를 덮지 않는다", async () => {
+    let api!: Api;
+    const onError = vi.fn();
+    mocks.fetchRejected.mockResolvedValue([]);
+    mocks.fetchPending.mockImplementation(async (_raceId: number, user: User) =>
+      user.uid === "a" ? [pendingCard(1, "com.a")] : [pendingCard(2, "com.b")],
+    );
+    const vote = deferred<void>();
+    mocks.vote.mockReturnValue(vote.promise);
+    const view = render(withCache(
+      <Harness user={{ uid: "a" } as User} raceId={5} onApi={(a) => (api = a)} onError={onError} />,
+    ));
+    await waitFor(() => expect(api.pendingApprovals.map((c) => c.workoutId)).toEqual([1]));
+
+    let voting!: Promise<void>;
+    act(() => {
+      voting = api.onVote(1, true);
+    });
+    view.rerender(withCache(
+      <Harness user={{ uid: "b" } as User} raceId={5} onApi={(a) => (api = a)} onError={onError} />,
+    ));
+    await waitFor(() => expect(api.pendingApprovals.map((c) => c.workoutId)).toEqual([2]));
+
+    await act(async () => {
+      vote.reject(new Error("API 500"));
+      await voting;
+    });
+
+    expect(api.pendingApprovals.map((c) => c.workoutId)).toEqual([2]);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("반려 첫 조회가 끝나기 전에 거절해도, 성공 뒤 반려 목록을 다시 받아 늦게 온 옛 응답에 덮이지 않는다", async () => {
+    let api!: Api;
+    const firstRejected = deferred<RejectedApproval[]>();
+    mocks.fetchPending
+      .mockResolvedValueOnce([pendingCard(1)])
+      .mockResolvedValue([]);
+    mocks.fetchRejected
+      .mockReturnValueOnce(firstRejected.promise)
+      .mockResolvedValue([rejectedCard(1)]);
+    mocks.vote.mockResolvedValue(undefined);
+    render(withCache(<Harness user={{ uid: "me" } as User} raceId={5} onApi={(a) => (api = a)} onError={vi.fn()} />));
+    await waitFor(() => expect(api.pendingApprovals.map((c) => c.workoutId)).toEqual([1]));
+
+    await act(async () => {
+      await api.onVote(1, false);
+    });
+    await waitFor(() => expect(api.rejectedApprovals.map((c) => c.workoutId)).toEqual([1]));
+
+    // 투표 전에 보낸 첫 반려 조회가 이제야 빈 목록으로 돌아와도 무시된다.
+    await act(async () => firstRejected.resolve([]));
+    expect(api.rejectedApprovals.map((c) => c.workoutId)).toEqual([1]);
+    expect(api.pendingApprovals).toEqual([]);
+  });
+});

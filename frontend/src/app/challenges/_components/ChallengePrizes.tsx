@@ -5,6 +5,7 @@ import type { User } from "firebase/auth";
 import { toast } from "sonner";
 import type { PrizeResult, PrizeRow } from "@/lib/api/types";
 import { usePrizes, invalidatePrizes } from "@/lib/api/hooks";
+import { isStaleAuthError } from "@/lib/api/apiError";
 import { fetchMyPrizeResult, fetchPrizeImageObjectUrl } from "@/lib/api/prizes";
 import { handleAuthFailure } from "@/lib/auth";
 import { useLocale } from "@/lib/i18n";
@@ -46,6 +47,8 @@ export function ChallengePrizes({
       setViewerUrl(url);
       void invalidatePrizes(challengeId);
     } catch (error) {
+      // 로그아웃으로 멈춘 오래된 요청은 오류로 알리지 않는다.
+      if (isStaleAuthError(error)) return;
       if (handleAuthFailure(error)) return;
       toast.error(t.prize_load_error);
     } finally {

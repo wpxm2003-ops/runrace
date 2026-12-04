@@ -1,3 +1,4 @@
+import { currentAuthGeneration, isAuthStale, isLoggingOut } from "@/lib/accessToken";
 import { auth } from "@/lib/firebase";
 import { apiUrl } from "./client";
 import { toDisplayError } from "./apiError";
@@ -40,14 +41,18 @@ export async function reportClientError(report: ClientErrorReport): Promise<void
     reported.add(signature);
 
     const headers: Record<string, string> = { "Content-Type": "application/json" };
-    const user = auth.currentUser;
+    // 로그아웃 중이거나 토큰을 받는 사이 로그아웃이 시작되면 이전 계정 토큰을 붙이지 않고 익명으로 보고한다.
+    const generation = currentAuthGeneration();
+    const user = isLoggingOut() ? null : auth.currentUser;
     if (user) {
       try {
-        headers.Authorization = `Bearer ${await user.getIdToken()}`;
+        const token = await user.getIdToken();
+        if (!isAuthStale(generation)) headers.Authorization = `Bearer ${token}`;
       } catch {
         // 토큰 없이 익명으로 보고
       }
     }
+    if (isAuthStale(generation)) delete headers.Authorization;
 
     await fetch(apiUrl("/api/client-errors"), {
       method: "POST",
