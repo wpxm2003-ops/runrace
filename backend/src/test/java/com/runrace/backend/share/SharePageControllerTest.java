@@ -14,6 +14,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.util.LinkedMultiValueMap;
 
@@ -46,6 +49,9 @@ class SharePageControllerTest {
     assertTrue(html.contains("content=\"0;url=https://runrace.co.kr/challenges/7?inv=" + INVITER + "\""));
     assertTrue(html.contains("<a href=\"https://runrace.co.kr/challenges/7?inv=" + INVITER + "\">"));
     assertTrue(html.contains("og:url\" content=\"https://runrace.co.kr/challenges/7\""));
+    assertTrue(html.contains("<html lang=\"ko\">"));
+    assertTrue(html.contains("og:title\" content=\"&lt;1:1&gt; 주말 대결 | RunRace\""));
+    assertTrue(html.contains("og:description\" content=\"🏃 5km · 👥 1명\""));
     // 제목은 이스케이프된다(기존 동작).
     assertTrue(html.contains("&lt;1:1&gt; 주말 대결"));
   }
@@ -85,6 +91,33 @@ class SharePageControllerTest {
         + "&amp;lang=ja&amp;utm_campaign=weekend%20%2B%20%26%20%22";
     assertTrue(html.contains("content=\"0;url=" + target + "\""));
     assertTrue(html.contains("<a href=\"" + target + "\">"));
-    assertTrue(html.contains("og:url\" content=\"https://runrace.co.kr/challenges/7\""));
+    assertTrue(html.contains("og:url\" content=\"https://runrace.co.kr/api/share/challenges/7?lang=ja\""));
+    assertFalse(html.contains("og:url\" content=\"" + target));
+  }
+
+  @ParameterizedTest
+  @CsvSource(delimiter = '|', value = {
+      "ko|ko_KR|레이스 초대|목표 거리 5 km · 참가자 1명|RunRace 레이스로 이동",
+      "en|en_US|Race invitation|Distance goal: 5 km · Runners: 1|Open race in RunRace",
+      "es|es_ES|Invitación a una carrera|Distancia objetivo: 5 km · Participantes: 1|Abrir la carrera en RunRace",
+      "ja|ja_JP|レースへの招待|目標距離 5 km · 参加者 1人|RunRaceのレースを開く",
+      "zh|zh_CN|赛事邀请|目标距离 5 公里 · 参赛人数 1|查看 RunRace 赛事",
+  })
+  void localizesThePreviewWithAStableLanguageSpecificOgUrl(
+      String lang, String ogLocale, String title, String description, String link) {
+    var params = new LinkedMultiValueMap<String, String>();
+    params.add("lang", lang);
+    params.add("inv", INVITER);
+    params.add("utm_source", "invite");
+    var response = controller().challengeShare(7L, params);
+    String html = response.getBody();
+
+    assertEquals("no-store", response.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL));
+    assertTrue(html.contains("<html lang=\"" + lang + "\">"));
+    assertTrue(html.contains("og:locale\" content=\"" + ogLocale + "\""));
+    assertTrue(html.contains("og:title\" content=\"&lt;1:1&gt; 주말 대결 | " + title + " · RunRace\""));
+    assertTrue(html.contains("og:description\" content=\"" + description + "\""));
+    assertTrue(html.contains("og:url\" content=\"https://runrace.co.kr/api/share/challenges/7?lang=" + lang + "\""));
+    assertTrue(html.contains(">" + link + "</a>"));
   }
 }
