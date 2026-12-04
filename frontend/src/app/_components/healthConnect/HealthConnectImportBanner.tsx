@@ -2,7 +2,6 @@
 
 import type { User } from "firebase/auth";
 import { useEffect, useState } from "react";
-import { track } from "@/lib/analytics";
 import {
   bannerWindowStart,
   getLastSyncedAt,
@@ -18,6 +17,9 @@ import { useHealthConnectState } from "./useHealthConnectState";
  * 운동 화면 진입 시 "가져올 운동 N건" 배너(설계 5.2 A).
  * Android 앱에서 Health Connect를 연결해 둔 사용자에게만, 가져올 기록이 있을 때만 보인다.
  * 읽기·미리보기에 실패하면 조용히 숨는다(운동 시작을 방해하지 않는다).
+ *
+ * Health Connect에서 나온 값(후보 수·결과 수·권한 상태)은 분석 도구(GA4)로 보내지 않는다.
+ * 개인정보처리방침·Play 건강 데이터 선언의 "분석 목적 아님"과 맞추기 위해서다(docs/analytics-events.md).
  */
 export function HealthConnectImportBanner({ user }: { user: User }) {
   const { t } = useLocale();
@@ -52,10 +54,7 @@ export function HealthConnectImportBanner({ user }: { user: User }) {
     <>
       <button
         type="button"
-        onClick={() => {
-          void track("health_connect_banner_open", { count: rows.length });
-          setOpen(true);
-        }}
+        onClick={() => setOpen(true)}
         className="mb-3 flex w-full items-center gap-3 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2.5 text-left"
       >
         <span className="text-lg" aria-hidden="true">

@@ -1,6 +1,7 @@
 import type { User } from "firebase/auth";
 import { ApiError } from "./apiError";
-import { apiFetch, apiUrl, publicFetch, uploadMultipart } from "./client";
+import { currentAuthGeneration } from "@/lib/accessToken";
+import { apiFetch, apiUrl, assertAuthCurrent, publicFetch, uploadMultipart } from "./client";
 import type { PrizeAwardType, PrizeFormItem, PrizeResult, PrizeRow } from "./types";
 
 /** 경품 목록(전체 공개) — 경품명·이미지 유무·수령 여부만. S3 키는 어떤 클라이언트에도(생성자 포함) 내려가지 않는다. */
@@ -47,7 +48,11 @@ export async function fetchPrizeImageObjectUrl(
   rank: number,
   user: User,
 ): Promise<string> {
+  // 토큰을 받기 전·후(= 전송 직전)에 인증 세대를 확인한다 — 로그아웃 중이면 이전 계정 토큰으로 보내지 않는다.
+  const generation = currentAuthGeneration();
+  assertAuthCurrent(generation);
   const token = await user.getIdToken();
+  assertAuthCurrent(generation);
   const res = await fetch(apiUrl(`/api/challenges/${challengeId}/prizes/${rank}/image`), {
     headers: { Authorization: `Bearer ${token}` },
   });

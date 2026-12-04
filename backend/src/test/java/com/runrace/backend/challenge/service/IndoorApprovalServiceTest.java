@@ -64,6 +64,18 @@ class IndoorApprovalServiceTest {
         .build();
   }
 
+  private static ChallengeWorkout pendingWith(
+      Challenge c, AppUser u, com.runrace.backend.workout.domain.WorkoutSession ws) {
+    return ChallengeWorkout.builder()
+        .id(1L)
+        .challenge(c)
+        .user(u)
+        .workoutSession(ws)
+        .appliedDistanceM(5000)
+        .approvalStatus(ApprovalStatus.PENDING)
+        .build();
+  }
+
   @Test
   void 전원_승인이면_isFullyApproved_true() {
     when(indoorRunApprovalRepository.findAllByChallengeWorkoutId(1L))
@@ -97,6 +109,60 @@ class IndoorApprovalServiceTest {
     verify(challengeProgressService)
         .applyDistanceToMember(eq(10L), eq(u.getId()), any(BigDecimal.class), any());
     verify(eventPublisher).publishEvent(any(WorkoutEvents.IndoorRunApprovedEvent.class));
+  }
+
+  /** 가져온 기록은 레이스 목록에 개별 행으로 나가지 않지만, 승인되면 누적 거리(합계)에는 반영된다. */
+  @Test
+  void 가져온_기록도_승인되면_레이스_누적_거리에_반영된다() {
+    AppUser u = user("runner");
+    Challenge c = Challenge.builder().id(10L).goalKm(BigDecimal.valueOf(10)).build();
+    ChallengeWorkout pending = pendingWith(c, u, com.runrace.backend.workout.domain.WorkoutSession.builder()
+        .id(55L).user(u).workoutType(com.runrace.backend.workout.domain.WorkoutType.IMPORTED).build());
+    when(challengeWorkoutRepository.findById(1L)).thenReturn(Optional.of(pending));
+    when(challengeRepository.getRequiredForUpdate(10L)).thenReturn(c);
+
+    service.applyApprovedIndoorRun(1L);
+
+    assertEquals(ApprovalStatus.APPROVED, pending.getApprovalStatus());
+    verify(challengeProgressService)
+        .applyDistanceToMember(eq(10L), eq(u.getId()), any(BigDecimal.class), any());
+  }
+
+  /** 승인 카드(대기 목록)는 구성원에게 거리·시간·출처 앱까지 보인다. */
+  @Test
+  void 승인_카드는_구성원에게_가져온_기록의_거리_시간_출처앱을_보여준다() {
+    AppUser submitter = user("runner");
+    AppUser viewer = user("member");
+    Challenge c = Challenge.builder().id(10L).build();
+    ChallengeWorkout pending = pendingWith(c, submitter, com.runrace.backend.workout.domain.WorkoutSession.builder()
+        .id(55L).user(submitter).distanceM(8_000).durationSec(2_700)
+        .startedAt(OffsetDateTime.parse("2026-12-03T21:00:00Z"))
+        .workoutType(com.runrace.backend.workout.domain.WorkoutType.IMPORTED)
+        .externalApp("com.sec.android.app.shealth").build());
+    when(challengeMemberRepository.findByChallengeIdAndUserId(10L, viewer.getId()))
+        .thenReturn(Optional.of(ChallengeMember.builder().build()));
+    when(challengeWorkoutRepository.findAllByChallengeIdAndApprovalStatus(10L, ApprovalStatus.PENDING))
+        .thenReturn(List.of(pending));
+
+    var cards = service.getPendingApprovals(10L, viewer.getId());
+
+    assertEquals(1, cards.size());
+    assertEquals("IMPORTED", cards.get(0).workoutType());
+    assertEquals(8_000, cards.get(0).distanceM());
+    assertEquals(2_700, cards.get(0).durationSec());
+    assertEquals("com.sec.android.app.shealth", cards.get(0).externalApp());
+  }
+
+  @Test
+  void 승인_카드는_비구성원에게_403() {
+    UUID outsider = UUID.randomUUID();
+    when(challengeMemberRepository.findByChallengeIdAndUserId(10L, outsider)).thenReturn(Optional.empty());
+
+    var e = org.junit.jupiter.api.Assertions.assertThrows(
+        com.runrace.backend.common.ApiException.class, () -> service.getPendingApprovals(10L, outsider));
+
+    assertEquals(org.springframework.http.HttpStatus.FORBIDDEN, e.status());
+    verify(challengeWorkoutRepository, never()).findAllByChallengeIdAndApprovalStatus(any(), any());
   }
 
   @Test
@@ -187,6 +253,34 @@ class IndoorApprovalServiceTest {
       body.accept(me, all);
       return null;
     }).when(challengeProgressService).forEachActiveChallengeMember(eq(userId), any(), any());
+  }
+
+  /**
+   * 혼자 남은 레이스(투표자 없음)는 승인 없이 바로 거리까지 반영한다. 예전에는 먼저 APPROVED로 바꾼 뒤
+   * PENDING만 처리하는 반영 함수를 불러 거리가 빠졌다.
+   */
+  @Test
+  void 투표자가_없으면_바로_승인하고_거리까지_반영한다() {
+    AppUser me = user("me");
+    Challenge open = Challenge.builder().id(11L).goalKm(BigDecimal.TEN)
+        .startAt(RACE_START).endAt(OffsetDateTime.now().plusDays(30)).build();
+    ChallengeMember mine = member(open, me, JOINED);
+    givenActiveMembers(me.getId(), mine, List.of(mine));
+    java.util.concurrent.atomic.AtomicReference<ChallengeWorkout> saved = new java.util.concurrent.atomic.AtomicReference<>();
+    when(challengeWorkoutRepository.save(any())).thenAnswer(inv -> {
+      ChallengeWorkout cw = inv.getArgument(0);
+      if (cw.getId() == null) org.springframework.test.util.ReflectionTestUtils.setField(cw, "id", 500L);
+      saved.set(cw);
+      return cw;
+    });
+    when(challengeWorkoutRepository.findById(500L)).thenAnswer(inv -> Optional.of(saved.get()));
+    when(challengeRepository.getRequiredForUpdate(11L)).thenReturn(open);
+
+    service.createPendingImportApprovals(me.getId(), importedAt(JOINED.plusHours(1)), 5000);
+
+    assertEquals(ApprovalStatus.APPROVED, saved.get().getApprovalStatus());
+    verify(challengeProgressService)
+        .applyDistanceToMember(eq(11L), eq(me.getId()), any(BigDecimal.class), any());
   }
 
   @Test

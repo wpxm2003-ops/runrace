@@ -36,6 +36,7 @@ import com.runrace.backend.workout.service.WorkoutMutationService;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -270,10 +271,12 @@ public class WorkoutController {
         WorkoutDetailResponse.from(session, workoutService.toPath(session.getPathJson())));
   }
 
-  /** 공개 공유 페이지 — 인증 불필요. */
+  /** 공개 공유 페이지 — 인증 불필요. 가져온(IMPORTED) 기록은 소유자 본인만 볼 수 있다. */
   @GetMapping("/{id:" + ID_PATH + "}/share")
-  public ResponseEntity<WorkoutShareResponse> share(@PathVariable("id") Long id) {
-    WorkoutSession session = workoutQueryService.getForShare(id);
+  public ResponseEntity<WorkoutShareResponse> share(
+      Optional<AuthPrincipal> principal, @PathVariable("id") Long id) {
+    WorkoutSession session =
+        workoutQueryService.getForShare(principal.map(AuthPrincipal::userId), id);
     return ResponseEntity.ok(
         WorkoutShareResponse.from(session, workoutService.toSharePath(session.getPathJson())));
   }

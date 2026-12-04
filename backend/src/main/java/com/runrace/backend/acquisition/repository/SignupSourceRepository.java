@@ -58,7 +58,9 @@ public class SignupSourceRepository {
    * 기능 배포 뒤 가입자를 경로 칸 조합별로 센다(탈퇴 회원 포함, 운영자 제외).
    *
    * <p>"7일 안 첫 운동"은 가입 시각부터 7×24시간 안에 시작한 운동 기록이 하나라도 있는지다
-   * (시각 비교라 시간대와 무관). {@code eligibleBefore} 이전 가입자는 7일이 다 지나 판정이 끝난
+   * (시각 비교라 시간대와 무관). 하한은 가입 시각이다 — 가입 전 운동(가져오기로 들어온 과거 기록
+   * 포함)을 가입 후 첫 운동으로 세지 않는다. Health Connect에서 가져온 운동(IMPORTED)은 건강
+   * 데이터를 분석에 쓰지 않는다는 고지에 맞춰 이 지표에서 뺀다. {@code eligibleBefore} 이전 가입자는 7일이 다 지나 판정이 끝난
    * 사람이고, 비율의 분모가 된다.
    */
   public List<GroupRow> countByGroup(OffsetDateTime eligibleBefore, List<String> excludedNames) {
@@ -76,7 +78,10 @@ public class SignupSourceRepository {
         cross join lateral (
           select exists (
             select 1 from workout_session w
-            where w.user_id = u.id and w.started_at < u.created_at + interval '7 days'
+            where w.user_id = u.id
+              and w.workout_type <> 'IMPORTED'
+              and w.started_at >= u.created_at
+              and w.started_at < u.created_at + interval '7 days'
           ) as ran
         ) fw
         where u.signup_source_tracked

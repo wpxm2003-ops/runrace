@@ -188,6 +188,27 @@ class SignupSourcePostgresTest {
         new GroupRow(null, null, null, true, 1, 0, 0, 0)), rows);
   }
 
+  /** 가입 전 운동과 Health Connect에서 가져온 운동은 "가입 7일 안 첫 운동"으로 세지 않는다. */
+  @Test
+  void firstWorkoutIgnoresWorkoutsBeforeSignupAndImportedWorkouts() {
+    // 가입 전에 뛴 운동만 있음(과거 기록 가져오기 등) → 첫 운동 아님
+    UUID before = insertUser("before", NOW.minusDays(10), true, null);
+    repository.recordIfFirst(before, SignupSource.of("geeknews", null, null, null), NOW.minusDays(10), NOW.minusDays(11));
+    insertWorkout(before, NOW.minusDays(12));
+    // 가입 후 7일 안이지만 가져온 운동뿐 → 첫 운동 아님
+    UUID imported = insertUser("imported", NOW.minusDays(10), true, null);
+    repository.recordIfFirst(imported, SignupSource.of("geeknews", null, null, null), NOW.minusDays(10), NOW.minusDays(11));
+    insertWorkout(imported, NOW.minusDays(9), "IMPORTED");
+    // 가입 후 7일 안에 직접 기록한 실내런 → 첫 운동
+    UUID indoor = insertUser("indoor", NOW.minusDays(10), true, null);
+    repository.recordIfFirst(indoor, SignupSource.of("geeknews", null, null, null), NOW.minusDays(10), NOW.minusDays(11));
+    insertWorkout(indoor, NOW.minusDays(9), "INDOOR");
+
+    List<GroupRow> rows = repository.countByGroup(WEEK_AGO, List.of());
+
+    assertEquals(List.of(new GroupRow("geeknews", null, null, true, 3, 3, 1, 1)), rows);
+  }
+
   private UUID insertUser(
       String displayName, OffsetDateTime createdAt, boolean tracked, OffsetDateTime withdrawnAt) {
     UUID id = UUID.randomUUID();
@@ -200,11 +221,20 @@ class SignupSourcePostgresTest {
   }
 
   private void insertWorkout(UUID userId, OffsetDateTime startedAt) {
+    insertWorkout(userId, startedAt, "GPS");
+  }
+
+  private void insertWorkout(UUID userId, OffsetDateTime startedAt, String workoutType) {
     jdbc.update("""
         insert into workout_session
-          (user_id, started_at, ended_at, started_at_local, duration_sec, distance_m, calories, path_json)
-        values (?, ?, ?, ?, 1800, 5000, 300, '[]'::jsonb)
-        """, userId, startedAt, startedAt.plusMinutes(30), startedAt.toLocalDateTime());
+          (user_id, started_at, ended_at, started_at_local, duration_sec, distance_m, calories, path_json,
+           workout_type, external_source, external_app, external_id, imported_at)
+        values (?, ?, ?, ?, 1800, 5000, 300, '[]'::jsonb, ?, ?, ?, ?, ?)
+        """, userId, startedAt, startedAt.plusMinutes(30), startedAt.toLocalDateTime(), workoutType,
+        "IMPORTED".equals(workoutType) ? "HEALTH_CONNECT" : null,
+        "IMPORTED".equals(workoutType) ? "com.sec.android.app.shealth" : null,
+        "IMPORTED".equals(workoutType) ? UUID.randomUUID().toString() : null,
+        "IMPORTED".equals(workoutType) ? startedAt : null);
   }
 
   private long count(String sql) {

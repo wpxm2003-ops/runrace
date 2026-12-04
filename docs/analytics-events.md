@@ -17,12 +17,14 @@ GA4 코드는 `frontend/src/lib/analytics.ts` 하나에 있다. 앱(Android)도 
 
 | 항목 | 언제 | 내용 |
 | --- | --- | --- |
-| GA4 초기화 | 앱 부팅(첫 렌더 직후) | `initializeAnalytics`. 이때 GA4가 `page_view`를 보내고 `session_start`·`first_visit`을 만든다. 예전에는 첫 `track()` 때야 초기화돼 이벤트 없이 나간 방문이 DAU에서 빠졌다. |
+| GA4 초기화 | 앱 부팅(첫 렌더 직후) | `initializeAnalytics`. `session_start`·`first_visit`을 만든다. 자동 `page_view`는 `send_page_view: false`로 끄고, 첫 `page_view`는 아래 `trackPageView`가 정제한 주소로 보낸다. 예전에는 첫 `track()` 때야 초기화돼 이벤트 없이 나간 방문이 DAU에서 빠졌다. |
 | 사용자 속성 `platform` | 초기화 config에 포함 | `android_app`(Capacitor Android 앱) · `ios_web`(아이폰·아이패드 브라우저/PWA) · `web`(그 밖의 브라우저, 안드로이드 모바일 웹 포함). 판정: `frontend/src/lib/clientPlatform.ts`. iOS 네이티브 앱은 없다. |
 | 사용자 ID | 로그인 상태가 정해질 때마다 | `setAnalyticsUser(Firebase UID)`. 로그인 순간뿐 아니라 자동 로그인 복원 때도 호출하고, 로그아웃이면 `null`로 해제한다. 로그인 화면들의 기존 호출도 그대로 남아 있다(중복 호출은 무해). |
 | 일일 활성 핑 | 부팅 + 포그라운드 복귀 | 아래 2절. 로그인 사용자만. |
 
-SPA 안에서 화면을 옮길 때의 `page_view`는 GA4 웹 스트림의 향상된 측정("브라우저 기록 이벤트 기반 페이지 변경")이 켜져 있으면 자동으로 잡힌다. 코드에서 따로 보내지 않는다.
+`page_view`는 코드가 직접 보낸다(2026-12-04부터). `AnalyticsBootstrap`이 첫 화면과 경로가 바뀔 때마다 `trackPageView`를 부르고, `page_location`·`page_referrer`는 `sanitizeAnalyticsUrl`로 정제한다(경로 인코딩을 최대 2겹 풀고 운동 경로는 `/workouts/_`·`/workouts/_/share` 템플릿으로, 더 깊거나 잘못된 인코딩이면 경로를 버림. 쿼리는 `utm_source`·`utm_medium`·`utm_campaign`의 고정 캠페인 코드만 — 아래 허용 목록. 프래그먼트 제거). 같은 값을 `setDefaultEventParameters`로 이후 이벤트의 기본값에도 넣는다. 중복 판정은 GA4로 보내지 않는 원본 경로(pathname)로 메모리에서 한다 — 서로 다른 두 기록 상세는 정제 주소가 같아도 각각 page_view다. 같은 경로에서 쿼리(UTM)만 바뀌면 새 page_view로 보지 않는다.
+
+**주인 GA4 설정 필요**: GA4 관리 → 데이터 스트림 → 웹 스트림 → 향상된 측정 → 페이지 조회수 → 고급 설정에서 **"브라우저 기록 이벤트 기반 페이지 변경"을 끈다.** 코드로는 끌 수 없다. 켜 두면 SPA 이동 때 GA4가 정제 안 된 주소로 page_view를 한 번 더 보낸다(중복 집계 + 기록 ID 노출).
 
 `platform`을 GA4 보고서에서 쓰려면 GA4 관리 → 맞춤 정의에서 **사용자 범위 맞춤 측정기준**으로 `platform`을 등록해야 한다(표시 이름은 기본 측정기준 "플랫폼"과 헷갈리지 않게 "클라이언트 플랫폼" 등으로). 등록 전 데이터도 속성 자체는 수집된다.
 
@@ -161,6 +163,17 @@ SPA 안에서 화면을 옮길 때의 `page_view`는 GA4 웹 스트림의 향상
 | `ghost_race_completed` | `ghost_workout_id`, `result`: `win` \| `loss` \| `tie`, `delta_sec`, `overlap_m` | `app/workout/_components/useWorkoutSave.ts` | 고스트 레이스가 걸린 러닝 저장 |
 | `weekly_report_view` | — | `app/records/page.tsx` | 기록 화면에서 주간 통계 열기 |
 | `recap_card_saved` | — | `app/records/_components/MonthlyRecapCard.tsx` | 월간 리캡 카드 저장 |
+
+**Health Connect 가져오기는 GA4 이벤트를 보내지 않는다(2026-12-04).** 후보 수, 가져옴·충돌·건너뜀·교체 건수, 연결·권한 상태처럼 Health Connect에서 나온 값은 GA4에 로그인 UID와 함께 쌓이면 "건강 데이터를 분석에 쓰지 않는다"는 개인정보처리방침·Play 건강 데이터 선언과 어긋난다. 그래서 예전의 `health_connect_banner_open`·`health_connect_import`·`health_connect_connect`·`health_connect_disconnect`는 지웠다. 다시 넣지 말 것. 가져온 기록 수는 서버 `workout_session.external_source = 'HEALTH_CONNECT'`로 센다.
+
+공통 경로도 같은 원칙이다(2026-12-04 재리뷰).
+- `share_view`·`share_cta_click`·`photo_card_saved`는 `workoutType === "IMPORTED"`면 보내지 않는다. 가져온 기록은 상세 화면에서 공유·사진 버튼이 숨겨지고 공유 API도 소유자 외에는 404다.
+- `push_opened`의 `type`은 `lib/pushAnalytics.ts`로 거른다. 가져온 운동의 승인 요청(`workout.import_approval_request`)은 `workout.approval_request`로 합쳐 보낸다. 푸시 라우팅(`data.link`)은 그대로다.
+- `page_location`·`page_referrer`는 `sanitizeAnalyticsUrl`로 정제한다. 경로는 URL 인코딩을 최대 2겹 풀어 정규화한 뒤(`/workouts%2F123`, `%77orkouts` 같은 표기 포함) 운동 상세·공유 경로를 `/workouts/_`·`/workouts/_/share` 템플릿으로 바꾼다(`.html` 폴백·로케일 접두 포함). 3겹 이상이거나 잘못된 인코딩이면 경로 전체를 버린다. 쿼리는 `utm_source`·`utm_medium`·`utm_campaign`의 고정 캠페인 코드만 남긴다(`analytics.ts`의 `ALLOWED_UTM_VALUES`). source: blind·dc·dcinside·disquiet·geeknews·invite·runrace_web / medium: community·home_intro·app_banner / campaign: launch·show_gn. 목록에 없는 값과 초대 링크의 `race:<id>` 캠페인은 GA4로 보내지 않는다(가입 경로 보관 `acquisition`은 별개). 새 캠페인 코드를 쓰려면 목록에 먼저 추가한다. 로그인 복귀 경로(`?return=/workouts/123`)·`id`·`inv`와 프래그먼트는 지운다. 자동 page_view는 끄고 정제한 page_view를 직접 보낸다(1절).
+- **주인 GA4 설정 필요**: 1절의 "브라우저 기록 이벤트 기반 페이지 변경" 끄기. 끈 뒤 DebugView에서 콜드 스타트·화면 이동·뒤로 가기·로그인 복귀·공유 링크·푸시 탭의 page_location/page_referrer를 확인한다.
+- 공유 기록과 레이스 운동 목록은 항상 토큰 없이 익명으로 받는다(`anonymousFetch`). 레이스 운동 목록에는 서버가 가져온 기록을 아예 넣지 않는다(구성원 포함). 가져온 기록은 레이스 누적 거리·순위 합계와 구성원 전용 승인 카드에서만 반영·표시된다. 두 응답 모두 SWR 지속 캐시(localStorage)에 남기지 않고(예전 항목은 불러올 때 버리고 바로 다시 씀), 로그아웃하면 SWR 캐시를 모두 비운다.
+- 로그아웃은 시작하는 순간 동기로 '로그아웃 중'이 된다(`beginLogout`). signOut이 끝날 때까지 새 토큰 교환·저장 JWT 사용·토큰 저장을 막고 사용자 상태를 즉시 null로 내린다. 이미 진행 중이던 인증 요청도 토큰을 받기 전후·전송 직전·401 재시도 직전에 인증 세대를 확인해 멈춘다. signOut이 실패하면 상태를 풀고 토큰을 지운 뒤 사용자 상태를 되돌리고 "로그아웃하지 못했어요"를 보여 준다(다시 시도 가능). 홈 이동은 성공을 확인한 뒤에만 하고, 진행 중 중복 로그아웃은 막는다.
+- 승인 대기·반려 카드(가져온 기록의 거리·시간·출처 앱)는 지속 캐시에 남기지 않고, 이번 마운트에서 현재 uid·레이스 키로 서버 조회에 성공한 뒤에만 그린다. 401·403이면 그 캐시를 지우고, 계정이 바뀌면 다른 계정의 카드 캐시도 지운다. 레이스 상세도 키가 바뀔 때 이전 값을 들고 있지 않는다.
 
 ### 공유
 

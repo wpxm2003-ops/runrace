@@ -1,5 +1,5 @@
 import type { User } from "firebase/auth";
-import { apiFetch, publicFetch } from "./client";
+import { anonymousFetch, apiFetch, publicFetch } from "./client";
 import type {
   ActiveCount,
   ChallengeDetail,
@@ -102,11 +102,12 @@ export function leaveChallenge(id: number, user: User, returnTo?: string) {
 }
 
 /**
- * 레이스 참여자만 — 레이스에 반영된 운동 목록.
- * publicFetch는 저장된 JWT를 우선 사용하므로 콜드 스타트(Firebase 초기화 전)에도 인증 fetch가 된다.
+ * 레이스에 반영된 운동 목록(GPS·실내) — 누구에게나 같은 공개 응답이라 항상 익명으로 받는다.
+ * 가져온(IMPORTED) 기록은 서버가 이 목록에 넣지 않는다(구성원 포함). 가져온 기록은 레이스 누적
+ * 거리·순위와 구성원 승인 카드로만 반영된다.
  */
-export function fetchChallengeWorkouts(challengeId: number, user: User | null) {
-  return publicFetch<ChallengeWorkoutListItem[]>(`/api/challenges/${challengeId}/workouts`, user);
+export function fetchChallengeWorkouts(challengeId: number) {
+  return anonymousFetch<ChallengeWorkoutListItem[]>(`/api/challenges/${challengeId}/workouts`);
 }
 
 /** 레이스 — 승인 대기 중인 실내러닝 목록 */

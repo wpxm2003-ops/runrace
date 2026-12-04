@@ -7,6 +7,7 @@ import {
   useEffect,
   useState,
 } from "react";
+import { clearAccessToken, isLoggingOut, onLogoutFailed, onLogoutStart } from "./accessToken";
 import { auth } from "./firebase";
 import { useIsomorphicLayoutEffect } from "./useIsomorphicLayoutEffect";
 
@@ -35,12 +36,17 @@ export function markLoggedIn() {
   }
 }
 
-/** Firebase 인증 결과를 localStorage 힌트에 반영한다(로그인 기록 set/remove). */
+/**
+ * Firebase 인증 결과를 localStorage에 반영한다(로그인 기록 set/remove).
+ * 로그아웃 상태로 확인되면 저장된 자체 JWT도 지운다 — 사용자가 없으면 어떤 요청에도 이전 계정의
+ * JWT가 붙지 않게(publicFetch는 user 없이도 저장 JWT를 쓰므로).
+ */
 function syncAuthHint(user: User | null) {
   if (user) {
     localStorage.setItem(AUTH_HINT_KEY, "1");
   } else {
     localStorage.removeItem(AUTH_HINT_KEY);
+    clearAccessToken();
   }
 }
 
@@ -70,19 +76,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let unsub: (() => void) | undefined;
+    // 로그아웃을 시작하는 즉시 사용자 상태를 내린다 — signOut이 끝날 때까지 기다리지 않는다.
+    const unsubLogout = onLogoutStart(() => setState({ user: null, loading: false, hint: false }));
+    // signOut이 실패하면 남아 있는 Firebase 사용자로 되돌려 다시 로그아웃할 수 있게 한다.
+    const unsubLogoutFailed = onLogoutFailed(() => {
+      const current = auth.currentUser;
+      syncAuthHint(current);
+      setState({ user: current, loading: false, hint: false });
+    });
 
     void auth.authStateReady().then(() => {
-      const current = auth.currentUser;
+      const current = isLoggingOut() ? null : auth.currentUser;
       syncAuthHint(current);
       setState({ user: current, loading: false, hint: false });
 
       unsub = onAuthStateChanged(auth, (u) => {
-        syncAuthHint(u);
-        setState({ user: u, loading: false, hint: false });
+        // 로그아웃 중에 이전 계정으로 다시 알려 와도 무시한다.
+        const next = isLoggingOut() ? null : u;
+        syncAuthHint(next);
+        setState({ user: next, loading: false, hint: false });
       });
     });
 
-    return () => unsub?.();
+    return () => {
+      unsub?.();
+      unsubLogout();
+      unsubLogoutFailed();
+    };
   }, []);
 
   return <AuthContext.Provider value={state}>{children}</AuthContext.Provider>;

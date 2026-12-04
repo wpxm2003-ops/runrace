@@ -22,11 +22,20 @@ function getAnalyticsInstance(): Promise<Analytics | null> {
       await import("firebase/analytics");
     if (!(await isSupported())) return null;
     const { firebaseApp } = await import("./firebase");
-    // 초기화 때 보내는 첫 config(= 자동 page_view·session_start)에 platform을 실어
-    // 첫 이벤트부터 앱/웹 구분이 붙게 한다. 사용자 속성은 이후 이벤트에도 유지된다.
+    // 초기화 config에 platform을 실어 첫 이벤트(session_start 등)부터 앱/웹 구분이 붙게 한다.
+    // 사용자 속성은 이후 이벤트에도 유지된다.
     const userProperties = { platform: detectClientPlatform() };
     try {
-      return initializeAnalytics(firebaseApp, { config: { user_properties: userProperties } });
+      return initializeAnalytics(firebaseApp, {
+        config: {
+          user_properties: userProperties,
+          // 자동 page_view는 끄고 정제한 주소로 직접 보낸다(trackPageView). 첫 이벤트들도
+          // 기록 ID·내부 경로 쿼리·프래그먼트가 빠진 주소를 쓰게 한다(sanitizeAnalyticsUrl).
+          send_page_view: false,
+          page_location: sanitizeAnalyticsUrl(window.location.href),
+          page_referrer: sanitizeAnalyticsUrl(document.referrer),
+        },
+      });
     } catch {
       // 이미 다른 옵션으로 초기화됐으면(HMR 등) 기존 인스턴스에 속성만 덧붙인다.
       const analytics = getAnalytics(firebaseApp);
@@ -35,6 +44,128 @@ function getAnalyticsInstance(): Promise<Analytics | null> {
     }
   })().catch(() => null);
   return analyticsPromise;
+}
+
+/** 몇 겹까지 URL 인코딩을 풀어 볼지. 그보다 깊으면 경로 전체를 버린다. */
+const MAX_PATH_DECODES = 2;
+
+/**
+ * pathname의 URL 인코딩을 최대 2겹까지 푼다. 다 풀리지 않거나(3겹 이상) 잘못된 인코딩이면 null.
+ * `/workouts%2F123`, `%2577orkouts` 같은 우회 표기도 같은 경로로 맞춘 뒤 판정하기 위해서다.
+ */
+function decodePath(raw: string): string | null {
+  let current = raw;
+  for (let round = 0; round <= MAX_PATH_DECODES; round++) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return null;
+    }
+    if (next === current) return current;
+    if (round === MAX_PATH_DECODES) return null;
+    current = next;
+  }
+  return null;
+}
+
+/** 운동 상세·공유 경로(/workouts/{무엇이든}, 하위 경로·.html 포함) — 고정 템플릿으로 바꾼다. */
+const WORKOUT_PATH = /\/workouts\/[^/]/i;
+const WORKOUT_SHARE_PATH = /\/share(?:\.html)?\/?$/i;
+
+/** 경로 정규화: 인코딩을 풀고 운동 경로는 템플릿으로. 풀 수 없으면 "/"(경로를 버림). */
+function normalizeAnalyticsPath(rawPath: string): string {
+  const decoded = decodePath(rawPath);
+  if (decoded == null) return "/";
+  if (WORKOUT_PATH.test(decoded)) {
+    return WORKOUT_SHARE_PATH.test(decoded) ? "/workouts/_/share" : "/workouts/_";
+  }
+  return decoded;
+}
+
+/**
+ * GA4로 넘겨도 되는 쿼리와 값 — 우리가 링크에 붙이는 고정 캠페인 코드만 남기고 나머지는 버린다
+ * (return·id·inv·utm_content, 목록에 없는 값, 초대 링크의 `race:<id>` 같은 식별자 포함).
+ * 출처: docs/marketing 초안(blind·dcinside), docs/analytics-events.md 유입 표(community·
+ * runrace_web·home_intro·app_banner·invite), 런칭 글(disquiet·geeknews·launch·show_gn).
+ * 새 캠페인 코드를 쓰려면 여기에 먼저 추가한다(docs/analytics-events.md).
+ */
+// 일반 객체가 아니라 Map이다 — `constructor`·`__proto__` 같은 쿼리 이름이 상속 속성으로 잡혀
+// 예외가 나면 바깥 catch가 주소 전체를 버렸다. Map은 등록한 키만 돌려준다.
+const ALLOWED_UTM_VALUES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["utm_source", new Set(["blind", "dc", "dcinside", "disquiet", "geeknews", "invite", "runrace_web"])],
+  ["utm_medium", new Set(["community", "home_intro", "app_banner"])],
+  ["utm_campaign", new Set(["launch", "show_gn"])],
+]);
+
+function isAllowedUtm(key: string, value: string): boolean {
+  return ALLOWED_UTM_VALUES.get(key)?.has(value) ?? false;
+}
+
+/**
+ * GA4 page_location·page_referrer용 주소.
+ * - 경로 인코딩을 최대 2겹 풀어 정규화하고, 운동 상세·공유 경로는 `/workouts/_`·`/workouts/_/share`
+ *   템플릿으로 바꾼다. 더 깊거나 잘못된 인코딩이면 경로 전체를 버린다("/").
+ * - 쿼리는 utm_source·utm_medium·utm_campaign만, 값이 고정 캠페인 코드 목록에 있을 때만 남긴다.
+ *   로그인 복귀 경로(?return=/workouts/123)나 인코딩된 기록 주소가 새지 않게.
+ * - 프래그먼트를 지운다.
+ * 해석할 수 없는 값은 빈 문자열로 돌려준다(원문을 보내지 않는다).
+ */
+export function sanitizeAnalyticsUrl(href: string): string {
+  if (!href) return "";
+  try {
+    const url = new URL(href);
+    url.pathname = normalizeAnalyticsPath(url.pathname);
+    const kept = new URLSearchParams();
+    url.searchParams.forEach((value, key) => {
+      if (isAllowedUtm(key, value)) kept.append(key, value);
+    });
+    const search = kept.toString();
+    url.search = search ? `?${search}` : "";
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return "";
+  }
+}
+
+/** 직전 화면의 원본 경로 — 중복 판정용으로 메모리에만 둔다(GA4로 보내지 않는다). */
+let lastRawPath: string | null = null;
+/** 직전 화면의 정제 주소 — 다음 화면의 page_referrer. */
+let lastPageLocation: string | null = null;
+
+/**
+ * 화면을 옮길 때마다 부른다(AnalyticsBootstrap, 첫 화면 포함). 정제한 주소로 page_view를 직접
+ * 보내고, 이후 이벤트의 page_location·page_referrer 기본값도 같은 값으로 맞춘다.
+ *
+ * 중복 판정은 정제 전 원본 경로(pathname)로 한다 — 서로 다른 두 기록 상세는 정제하면 같은
+ * `/workouts/_`가 되지만 별개의 화면이다. 같은 경로에서 쿼리(UTM 등)만 바뀌거나 React가 effect를
+ * 다시 실행한 경우는 새 page_view로 보지 않는다. 판정과 기록은 await 전에 동기로 끝낸다.
+ * 첫 화면의 referrer는 document.referrer, 이후에는 직전 화면의 정제 주소다.
+ * GA4 향상된 측정의 "브라우저 기록 기반 페이지 변경"은 코드로 끌 수 없어 GA4 관리 화면에서
+ * 꺼야 한다(docs/analytics-events.md).
+ */
+export async function trackPageView(href: string, referrer: string): Promise<void> {
+  let rawPath: string;
+  try {
+    rawPath = new URL(href).pathname;
+  } catch {
+    return;
+  }
+  if (rawPath === lastRawPath) return;
+  lastRawPath = rawPath;
+  const pageLocation = sanitizeAnalyticsUrl(href);
+  const pageReferrer = lastPageLocation ?? sanitizeAnalyticsUrl(referrer);
+  lastPageLocation = pageLocation;
+  try {
+    const analytics = await getAnalyticsInstance();
+    if (!analytics) return;
+    const { logEvent, setDefaultEventParameters } = await import("firebase/analytics");
+    setDefaultEventParameters({ page_location: pageLocation, page_referrer: pageReferrer });
+    logEvent(analytics, "page_view", { page_location: pageLocation, page_referrer: pageReferrer });
+  } catch {
+    // 무시
+  }
 }
 
 /**

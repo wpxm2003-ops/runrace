@@ -72,9 +72,6 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
     if ("POST".equalsIgnoreCase(request.getMethod()) && "/api/auth/kakao".equals(path)) {
       return true;
     }
-    if ("GET".equalsIgnoreCase(request.getMethod()) && WORKOUT_SHARE.matcher(path).matches()) {
-      return true;
-    }
     if ("GET".equalsIgnoreCase(request.getMethod()) && NSM_BLOCK_REPORT.matcher(path).matches()) {
       return true;
     }
@@ -212,7 +209,19 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
 
   /** 토큰이 있으면 인증하되 없어도 통과시키는 엔드포인트. */
   private boolean isOptionalAuthEndpoint(HttpServletRequest request) {
-    return isPublicChallengeRead(request) || isPublicCrewRead(request) || isClientErrorReport(request);
+    return isPublicChallengeRead(request)
+        || isPublicCrewRead(request)
+        || isPublicWorkoutShare(request)
+        || isClientErrorReport(request);
+  }
+
+  /**
+   * 운동 공유 조회는 비회원도 열 수 있지만, 가져온(Health Connect) 기록은 소유자에게만 보여야 해서
+   * 토큰이 있으면 인증을 붙인다(WorkoutQueryService.getForShare).
+   */
+  private boolean isPublicWorkoutShare(HttpServletRequest request) {
+    return "GET".equalsIgnoreCase(request.getMethod())
+        && WORKOUT_SHARE.matcher(request.getRequestURI()).matches();
   }
 
   private boolean isPublicChallengeRead(HttpServletRequest request) {

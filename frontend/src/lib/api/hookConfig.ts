@@ -1,10 +1,13 @@
 import type { User } from "firebase/auth";
 import { getStoredAuthUid } from "@/lib/accessToken";
 import { appMutate } from "@/lib/swrMutate";
+import { isStaleAuthError } from "./apiError";
 import { reportClientError } from "./errors";
 import { SWR_ERROR_RETRY } from "./swrConfig";
 
 const onSwrError = (error: unknown) => {
+  // 로그아웃으로 멈춘 오래된 요청은 오류가 아니다.
+  if (isStaleAuthError(error)) return;
   void reportClientError({
     message: error instanceof Error ? error.message : String(error),
     stack: error instanceof Error ? (error.stack ?? null) : null,
@@ -37,6 +40,16 @@ export const BASE_CONFIG = {
 };
 
 export const COLD_CONFIG = { ...BASE_CONFIG, revalidateOnFocus: false };
+
+/**
+ * 가져온 기록과 얽힌 응답(운동 공유·레이스 운동 목록의 공개분·구성원분).
+ * 키가 바뀔 때(다른 기록·다른 계정) 이전 키의 값을 들고 있지 않는다.
+ */
+export const PRIVATE_RESPONSE_CONFIG = {
+  ...BASE_CONFIG,
+  revalidateOnFocus: false,
+  keepPreviousData: false,
+};
 
 export const LIVE_CONFIG = {
   revalidateOnMount: true,

@@ -11,11 +11,13 @@ import com.runrace.backend.common.ApiException;
 import com.runrace.backend.common.IsoTime;
 import com.runrace.backend.feedback.domain.Feedback;
 import com.runrace.backend.feedback.repository.FeedbackRepository;
+import com.runrace.backend.history.domain.ActivityAction;
 import com.runrace.backend.history.repository.UserActivityHistoryRepository;
 import com.runrace.backend.invite.repository.RaceInviteRepository.Totals;
 import com.runrace.backend.invite.service.RaceInviteService;
 import com.runrace.backend.user.domain.AppUser;
 import com.runrace.backend.user.repository.AppUserRepository;
+import com.runrace.backend.workout.domain.WorkoutType;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
 import java.util.Arrays;
 import java.util.List;
@@ -61,8 +63,10 @@ public class AdminDashboardController {
     List<MemberRow> members = appUserRepository.findRecentActiveUsers(pageable).stream()
         .map(MemberRow::from)
         .toList();
+    // Health Connect에서 가져온 운동(IMPORTED)과 개인별 가져오기 활동은 운영 화면에 싣지 않는다
+    // (건강 데이터의 사람 열람을 막는 Limited Use 요건). 개별 열람 경로도 두지 않는다.
     List<WorkoutRow> workouts = workoutSessionRepository
-        .findRecentForAdmin(EXCLUDED_DISPLAY_NAMES, pageable).stream()
+        .findRecentForAdmin(EXCLUDED_DISPLAY_NAMES, WorkoutType.IMPORTED, pageable).stream()
         .map(WorkoutRow::from)
         .toList();
     List<FeedbackRow> feedback = feedbackRepository
@@ -70,7 +74,7 @@ public class AdminDashboardController {
         .map(this::toFeedbackRow)
         .toList();
     List<ActivityRow> activities = userActivityHistoryRepository
-        .findRecentForAdmin(EXCLUDED_DISPLAY_NAMES, pageable).stream()
+        .findRecentForAdmin(EXCLUDED_DISPLAY_NAMES, ActivityAction.WORKOUT_IMPORTED, pageable).stream()
         .map(ActivityRow::from)
         .toList();
     return new DashboardResponse(members, workouts, activities, feedback);

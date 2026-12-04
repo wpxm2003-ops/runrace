@@ -132,10 +132,12 @@ public class IndoorApprovalService {
     return voterIds;
   }
 
-  /** 투표자가 없어 승인 절차를 건너뛰고 바로 거리까지 반영한다. */
+  /**
+   * 투표자가 없어 승인 절차를 건너뛰고 바로 거리까지 반영한다. 상태 전이(PENDING → APPROVED)와 거리
+   * 반영은 {@link #applyApprovedIndoorRun}이 한 번에 한다 — 여기서 먼저 APPROVED로 바꾸면 그 메서드가
+   * "이미 처리됨"으로 보고 건너뛰어 거리가 반영되지 않는다.
+   */
   private void approveWithoutVote(ChallengeWorkout saved) {
-    saved.approve();
-    challengeWorkoutRepository.save(saved);
     applyApprovedIndoorRun(saved.getId());
   }
 

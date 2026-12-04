@@ -215,7 +215,8 @@ export function WorkoutPhotoEditor({
       const url = await uploadImage(uploadFile, user, { precompressed: insertStats });
       await updateWorkoutImage(workoutId, url, user);
       patchWorkoutDetailImage(workoutId, user.uid, url);
-      if (insertStats) {
+      // 가져온(Health Connect) 기록은 분석에 보내지 않는다(상세 화면에서 사진 버튼도 숨긴다).
+      if (insertStats && workout.workoutType !== "IMPORTED") {
         void track("photo_card_saved", { workoutType: workout.workoutType, layout, action: "upload" });
       }
       toast.success(t.photo_saved);
@@ -236,7 +237,7 @@ export function WorkoutPhotoEditor({
     try {
       const blob = await captureJpeg();
       const result = await saveBlobLocally(blob, "runrace-photo", ".jpg");
-      if (result === "saved") {
+      if (result === "saved" && workout.workoutType !== "IMPORTED") {
         void track("photo_card_saved", { workoutType: workout.workoutType, layout, action: "download" });
       }
     } catch (e) {

@@ -492,10 +492,7 @@ export default function ChallengeDetailContent() {
 
 
           {id != null && detail.hasStarted ? (
-            <ChallengeMemberWorkouts
-              challengeId={id}
-              user={user}
-            />
+            <ChallengeMemberWorkouts challengeId={id} />
           ) : null}
 
           {/* 실내러닝 승인 대기건 */}

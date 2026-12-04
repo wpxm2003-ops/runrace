@@ -243,7 +243,11 @@ public class ChallengeController {
     return ResponseEntity.ok(challengeQueryService.headToHead(principal.userId(), id));
   }
 
-  /** 레이스 반영 운동 목록 — 전체 공개(인증 불필요). */
+  /**
+   * 레이스 반영 운동 목록 — 전체 공개(인증 불필요). GPS·실내 기록만 담는다. 가져온(IMPORTED)
+   * 기록은 누구에게도(구성원 포함) 개별 행으로 보이지 않고, 레이스 누적 거리·순위와 구성원 승인
+   * 카드(pending-approvals)로만 반영된다.
+   */
   @GetMapping("/{id:" + ID_PATH + "}/workouts")
   public ResponseEntity<List<ChallengeWorkoutListItem>> listWorkouts(@PathVariable("id") Long id) {
     return ResponseEntity.ok(challengeQueryService.listWorkouts(id));

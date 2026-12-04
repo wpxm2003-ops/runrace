@@ -1,7 +1,7 @@
 import type { User } from "firebase/auth";
 import useSWR from "swr";
 import { appMutate } from "@/lib/swrMutate";
-import { BASE_CONFIG, COLD_CONFIG } from "./hookConfig";
+import { BASE_CONFIG, COLD_CONFIG, PRIVATE_RESPONSE_CONFIG } from "./hookConfig";
 import type { WorkoutDetail } from "./types";
 import {
   fetchPersonalBests,
@@ -76,11 +76,15 @@ export function useWorkoutComparison(workoutId: number | null, user: User | null
   );
 }
 
-/** 공개 공유 페이지용 운동 데이터. */
+/**
+ * 공개 공유 페이지용 운동 데이터 — 항상 익명 조회(fetchWorkoutShare). 보는 사람과 무관한 응답이라
+ * 키에 uid가 없다. 가져온(IMPORTED) 기록은 서버가 익명에게 404로 주므로 여기 나오지 않는다.
+ * localStorage 지속 캐시에는 남기지 않는다(swrCacheProvider — 예전 버전이 저장한 값 정리).
+ */
 export function useWorkoutShare(id: number | null) {
   return useSWR(
     id != null ? (["workout-share", id] as const) : null,
     () => fetchWorkoutShare(id!),
-    COLD_CONFIG,
+    PRIVATE_RESPONSE_CONFIG,
   );
 }

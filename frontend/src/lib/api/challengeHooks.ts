@@ -3,8 +3,10 @@
  * stale-while-revalidate — 캐시된 데이터를 즉시 보여주고 백그라운드에서 갱신한다.
  * 쓰기(참여/투표/기록 등) 후에는 각 invalidate* 헬퍼로 즉시 재검증한다.
  */
-import useSWR from "swr";
+import { useCallback, useEffect, useRef, useState } from "react";
+import useSWR, { unstable_serialize } from "swr";
 import useSWRInfinite from "swr/infinite";
+import { ApiError } from "./apiError";
 import { appMutate, getAppCacheKeys } from "@/lib/swrMutate";
 import type { User } from "firebase/auth";
 import type { ChallengeDetail } from "./types";
@@ -29,6 +31,7 @@ import {
   cacheUid,
   invalidateByPrefix,
   LIVE_CONFIG,
+  PRIVATE_RESPONSE_CONFIG,
   SWR_INFINITE_CONFIG,
 } from "./hookConfig";
 
@@ -106,6 +109,9 @@ export function useChallengeDetail(id: number | null, user?: User | null, livePo
     () => fetchChallengeDetail(id!, user),
     {
       ...LIVE_CONFIG,
+      // 계정·레이스가 바뀔 때 이전 상세(isMember 포함)를 들고 있지 않는다 — 승인 카드 조회 여부가
+      // 이전 계정의 구성원 여부로 정해지지 않게.
+      keepPreviousData: false,
       // preload(onPointerDown)로 시작된 in-flight 요청을 재활용할 수 있도록 dedup 허용.
       // LIVE_CONFIG의 0은 매 진입마다 새 요청을 강제하지만 preload와 충돌한다.
       dedupingInterval: 3000,
@@ -146,9 +152,11 @@ export function clearChallengeDetailCache(challengeId: number) {
   );
 }
 
-/** 레이스 참여자 운동기록 목록을 갱신한다 (실내러닝 승인 반영 후). */
-export function invalidateChallengeWorkouts(challengeId: number, userId: string) {
-  return appMutate(["challenge", challengeId, "workouts", userId]);
+/** 레이스 참여자 운동기록 목록(공개분·구성원분)을 갱신한다 (실내러닝 승인 반영 후). */
+export function invalidateChallengeWorkouts(challengeId: number) {
+  return appMutate(
+    (key) => Array.isArray(key) && key[0] === "challenge" && key[1] === challengeId && key[2] === "workouts",
+  );
 }
 
 /** 레이스 경품 목록 — S3 키는 응답에 없다(uid로는 사용자별 캐시 분리만 한다). */
@@ -199,20 +207,22 @@ export function invalidateAfterNicknameChange(userId: string) {
   );
 }
 
-export function useChallengeWorkouts(
-  challengeId: number | null,
-  user: User | null,
-) {
-  // 참여자 운동 목록은 전체 공개 — 비참여자·비로그인도 조회한다(publicFetch).
-  // 로그인 상태면 uid로 캐시 분리, 비로그인이면 "public" 키로 조회.
-  const uid = cacheUid(user, "public");
-  return useSWR(
-    challengeId != null
-      ? (["challenge", challengeId, "workouts", uid] as const)
-      : null,
-    () => fetchChallengeWorkouts(challengeId!, user),
-    BASE_CONFIG,
+/**
+ * 레이스 참여자 운동 목록(GPS·실내) — 누구에게나 같은 공개 응답이라 익명으로 받고 키에 uid가 없다.
+ * 가져온(IMPORTED) 기록은 서버가 넣지 않는다. localStorage에는 남기지 않는다(swrCacheProvider —
+ * 예전 버전이 저장한 값 정리). isLoading(받는 중)과 빈 목록(기록 없음)을 구분해 돌려준다.
+ */
+export function useChallengeWorkouts(challengeId: number | null) {
+  const swr = useSWR(
+    challengeId != null ? (["challenge", challengeId, "workouts"] as const) : null,
+    () => fetchChallengeWorkouts(challengeId!),
+    PRIVATE_RESPONSE_CONFIG,
   );
+  return {
+    data: swr.data,
+    error: swr.error,
+    isLoading: swr.data === undefined && swr.error == null,
+  };
 }
 
 /**
@@ -244,15 +254,104 @@ export function useHeadToHead(
   return useGatedChallengeResource(challengeId, user, enabled, "head-to-head", fetchHeadToHead);
 }
 
-// ── 실내러닝 승인 (레이스 참여·시작 후에만) ──────────────────────────────────
+// ── 실내러닝·가져온 기록 승인 카드 (레이스 참여·시작 후에만) ─────────────────────
+type ApprovalSegment = "pending-approvals" | "rejected-approvals";
+
+/** 승인 카드 응답은 구성원만 받는다 — 401·403이면 캐시와 화면에서 모두 내린다. */
+function isAccessDenied(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403);
+}
+
+/** 현재 사용자가 아닌 계정의 승인 카드 캐시를 지운다(계정이 바뀔 때). */
+function clearOtherUsersApprovalCaches(currentUid: string | null) {
+  void appMutate(
+    (key) =>
+      Array.isArray(key)
+      && key[0] === "challenge"
+      && (key[2] === "pending-approvals" || key[2] === "rejected-approvals")
+      && key[3] !== currentUid,
+    undefined,
+    { revalidate: false },
+  );
+}
+
+/** 승인 카드 SWR 키 — 투표 콜백이 캡처해 그 키에만 쓴다. */
+export type ApprovalKey = readonly ["challenge", number, ApprovalSegment, string];
+
+/**
+ * 승인 대기·반려 카드. 가져온(Health Connect) 기록의 거리·시간·출처 앱이 담기므로
+ * - localStorage 지속 캐시에 남기지 않고(swrCacheProvider), 키가 바뀌면 이전 값을 들고 있지 않는다.
+ * - 키가 활성화될 때마다(다른 키로 갔다가 돌아온 경우, 자격을 잃었다가 다시 얻은 경우 포함) 확인 세대를
+ *   새로 매기고, 그 활성화 안에서 시작해 성공한 서버 조회가 있어야 카드를 돌려준다.
+ * - 401·403이면 이 키의 캐시를 지우고 카드를 내린다. 계정이 바뀌면 다른 계정의 카드 캐시도 지운다.
+ * 데이터를 쓰는 길은 호출부가 캡처한 키(`key`)로 `appMutate`를 부르는 것뿐이다 — 실행 시점의 최신 키에
+ * 쓰는 bound mutate는 돌려주지 않는다. `revalidate()`는 현재 키를 서버에서 다시 받기만 한다.
+ */
+function useApprovalCards<T>(
+  challengeId: number | null,
+  user: User | null,
+  enabled: boolean,
+  segment: ApprovalSegment,
+  fetcher: (challengeId: number, user: User) => Promise<T[]>,
+) {
+  const uid = user?.uid ?? null;
+  const key: ApprovalKey | null =
+    enabled && challengeId != null && user ? (["challenge", challengeId, segment, user.uid] as const) : null;
+  const serialized = key ? unstable_serialize(key) : null;
+
+  // 키 활성화 세대 — 키(또는 자격)가 바뀔 때마다 올린다. 렌더 중에 동기로 계산해 같은 렌더에서 반영한다.
+  const activationRef = useRef(0);
+  const lastKeyRef = useRef<string | null | undefined>(undefined);
+  if (lastKeyRef.current !== serialized) {
+    lastKeyRef.current = serialized;
+    activationRef.current += 1;
+  }
+  const activation = activationRef.current;
+  const [confirmedActivation, setConfirmedActivation] = useState(0);
+
+  useEffect(() => {
+    clearOtherUsersApprovalCaches(uid);
+  }, [uid]);
+
+  const swr = useSWR(
+    key,
+    async () => {
+      // 이 요청이 시작된 활성화. 끝났을 때도 같은 활성화여야 확인으로 친다.
+      const startedIn = activationRef.current;
+      const result = await fetcher(challengeId!, user!);
+      if (startedIn === activationRef.current) setConfirmedActivation(startedIn);
+      return result;
+    },
+    {
+      ...PRIVATE_RESPONSE_CONFIG,
+      // 활성화마다 실제로 다시 받아야 "이번에 서버가 확인했다"를 알 수 있다.
+      dedupingInterval: 0,
+      onError: (error: unknown, failedKey: string) => {
+        if (!isAccessDenied(error)) return;
+        setConfirmedActivation(0);
+        void appMutate((k) => unstable_serialize(k) === failedKey, undefined, { revalidate: false });
+      },
+    },
+  );
+
+  const confirmed = serialized != null && confirmedActivation === activation && !isAccessDenied(swr.error);
+  const { mutate } = swr;
+  const revalidate = useCallback(() => mutate(), [mutate]);
+  return {
+    data: confirmed ? swr.data : undefined,
+    error: swr.error,
+    key,
+    confirmed,
+    revalidate,
+  };
+}
+
 export function usePendingApprovals(
   challengeId: number | null,
   user: User | null,
   enabled: boolean,
 ) {
-  return useGatedChallengeResource(
-    challengeId, user, enabled, "pending-approvals", fetchPendingApprovals,
-  );
+  return useApprovalCards(challengeId, user, enabled, "pending-approvals", fetchPendingApprovals);
 }
 
 export function useRejectedApprovals(
@@ -260,9 +359,7 @@ export function useRejectedApprovals(
   user: User | null,
   enabled: boolean,
 ) {
-  return useGatedChallengeResource(
-    challengeId, user, enabled, "rejected-approvals", fetchRejectedApprovals,
-  );
+  return useApprovalCards(challengeId, user, enabled, "rejected-approvals", fetchRejectedApprovals);
 }
 
 // ── 활성 방 개수 ─────────────────────────────────────────────────────────────

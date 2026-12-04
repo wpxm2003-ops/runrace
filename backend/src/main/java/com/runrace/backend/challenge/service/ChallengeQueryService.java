@@ -15,6 +15,7 @@ import com.runrace.backend.crew.domain.Crew;
 import com.runrace.backend.crew.repository.CrewMemberRepository;
 import com.runrace.backend.crew.repository.CrewRepository;
 import com.runrace.backend.rival.repository.RivalRepository;
+import com.runrace.backend.workout.domain.WorkoutType;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.OffsetDateTime;
@@ -133,10 +134,18 @@ public class ChallengeQueryService {
         : Set.copyOf(challengePrizeRepository.findChallengeIdsWithPrize(challengeIds));
   }
 
+  /**
+   * 레이스 반영 운동 목록(공개). Health Connect에서 가져온 기록(IMPORTED)은 보는 사람과 관계없이
+   * (구성원 포함) 빼서, 개별 기록이 목록·캐시 어디에도 나가지 않게 한다. 가져온 기록은 레이스
+   * 누적 거리·순위(구성원 진행 값에서 계산 — 이 목록과 무관)와 구성원 전용 승인 카드로만 반영된다.
+   */
   @Transactional(readOnly = true)
   public List<ChallengeWorkoutListItem> listWorkouts(Long challengeId) {
     requireChallenge(challengeId);
-    return challengeWorkoutRepository.findApprovedWorkoutListItems(challengeId);
+    String imported = WorkoutType.IMPORTED.name();
+    return challengeWorkoutRepository.findApprovedWorkoutListItems(challengeId).stream()
+        .filter(it -> !imported.equals(it.workoutType()))
+        .toList();
   }
 
   public BigDecimal progressPercent(BigDecimal km, Challenge challenge) {

@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { useConfirm } from "@/app/_components/ConfirmProvider";
 import { Button } from "@/app/_components/ui/Button";
 import { Card } from "@/app/_components/ui/Card";
-import { track } from "@/lib/analytics";
 import {
   openHealthConnectInstall,
   openHealthConnectSettings,
@@ -52,7 +51,6 @@ export function HealthConnectSettingsCard({ user }: { user: User }) {
       const granted = await requestHealthConnectPermissions();
       await hc.refresh();
       const ok = granted.exercise && granted.distance;
-      void track("health_connect_connect", { granted: ok, calories: granted.calories });
       if (!ok) {
         setDenied(true);
         return;
@@ -82,7 +80,6 @@ export function HealthConnectSettingsCard({ user }: { user: User }) {
       setLinked(false);
       setOfferBackfill(false);
       await hc.refresh();
-      void track("health_connect_disconnect");
       toast.success(t.hc_disconnected);
     } finally {
       setBusy(false);

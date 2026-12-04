@@ -24,9 +24,12 @@ public interface UserActivityHistoryRepository
       + "h.targetType as targetType, h.occurredAt as occurredAt "
       + "from UserActivityHistory h join AppUser u on u.id = h.actorUserId "
       + "where (u.displayName is null or u.displayName not in :excludedNames) "
+      + "and h.actionType <> :excludedAction "
       + "order by h.occurredAt desc")
   List<AdminActivityView> findRecentForAdmin(
       @Param("excludedNames") List<String> excludedNames,
+      /** 운영 화면에서 뺄 활동 — 개인별 Health Connect 가져오기(WORKOUT_IMPORTED). */
+      @Param("excludedAction") com.runrace.backend.history.domain.ActivityAction excludedAction,
       org.springframework.data.domain.Pageable pageable);
 
   /**
