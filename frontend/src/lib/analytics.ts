@@ -26,7 +26,10 @@ function getAnalyticsInstance(): Promise<Analytics | null> {
     // 첫 이벤트부터 앱/웹 구분이 붙게 한다. 사용자 속성은 이후 이벤트에도 유지된다.
     const userProperties = { platform: detectClientPlatform() };
     try {
-      return initializeAnalytics(firebaseApp, { config: { user_properties: userProperties } });
+      return initializeAnalytics(firebaseApp, {
+        // 첫 page_view에 운동 기록 ID가 든 주소가 실리지 않게 한다(redactPageLocation).
+        config: { user_properties: userProperties, page_location: redactPageLocation(window.location.href) },
+      });
     } catch {
       // 이미 다른 옵션으로 초기화됐으면(HMR 등) 기존 인스턴스에 속성만 덧붙인다.
       const analytics = getAnalytics(firebaseApp);
@@ -35,6 +38,38 @@ function getAnalyticsInstance(): Promise<Analytics | null> {
     }
   })().catch(() => null);
   return analyticsPromise;
+}
+
+const WORKOUT_ID_IN_PATH = /\/workouts\/\d+(?=\/|$)/g;
+
+/**
+ * 운동 상세(/workouts/123)·공유(/workouts/123/share) 주소의 기록 ID를 지운 주소.
+ * 가져온(Health Connect) 기록을 포함해 기록별 URL이 GA4 page_location으로 쌓이지 않게 한다.
+ */
+export function redactPageLocation(href: string): string {
+  try {
+    const url = new URL(href);
+    url.pathname = url.pathname.replace(WORKOUT_ID_IN_PATH, "/workouts/_");
+    return url.toString();
+  } catch {
+    return href;
+  }
+}
+
+/**
+ * 화면을 옮길 때마다 부른다(AnalyticsBootstrap). 이후 이벤트의 page_location을 ID를 지운
+ * 현재 주소로 맞춘다. GA4 향상된 측정이 보내는 기록 기반 page_view까지 덮는지는
+ * 운영 DebugView로 확인해야 한다(docs/analytics-events.md).
+ */
+export async function syncAnalyticsPageLocation(href: string): Promise<void> {
+  try {
+    const analytics = await getAnalyticsInstance();
+    if (!analytics) return;
+    const { setDefaultEventParameters } = await import("firebase/analytics");
+    setDefaultEventParameters({ page_location: redactPageLocation(href) });
+  } catch {
+    // 무시
+  }
 }
 
 /**

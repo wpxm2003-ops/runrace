@@ -164,6 +164,12 @@ SPA 안에서 화면을 옮길 때의 `page_view`는 GA4 웹 스트림의 향상
 
 **Health Connect 가져오기는 GA4 이벤트를 보내지 않는다(2026-12-04).** 후보 수, 가져옴·충돌·건너뜀·교체 건수, 연결·권한 상태처럼 Health Connect에서 나온 값은 GA4에 로그인 UID와 함께 쌓이면 "건강 데이터를 분석에 쓰지 않는다"는 개인정보처리방침·Play 건강 데이터 선언과 어긋난다. 그래서 예전의 `health_connect_banner_open`·`health_connect_import`·`health_connect_connect`·`health_connect_disconnect`는 지웠다. 다시 넣지 말 것. 가져온 기록 수는 서버 `workout_session.external_source = 'HEALTH_CONNECT'`로 센다.
 
+공통 경로도 같은 원칙이다(2026-12-04 재리뷰).
+- `share_view`·`share_cta_click`·`photo_card_saved`는 `workoutType === "IMPORTED"`면 보내지 않는다. 가져온 기록은 상세 화면에서 공유·사진 버튼이 숨겨지고 공유 API도 소유자 외에는 404다.
+- `push_opened`의 `type`은 `lib/pushAnalytics.ts`로 거른다. 가져온 운동의 승인 요청(`workout.import_approval_request`)은 `workout.approval_request`로 합쳐 보낸다. 푸시 라우팅(`data.link`)은 그대로다.
+- 운동 상세·공유 주소(`/workouts/123`, `/workouts/123/share`)의 기록 ID는 `page_location`에서 `/workouts/_`로 지운다(`redactPageLocation`). 초기화 config와, 화면 이동마다 `setDefaultEventParameters`로 맞춘다(`AnalyticsBootstrap`).
+- **주인 확인 필요**: GA4 향상된 측정의 "브라우저 기록 이벤트 기반 페이지 변경"이 보내는 page_view가 위 기본값을 따르는지는 운영 DebugView로만 확인할 수 있다. 원래 주소가 보이면 그 옵션을 끄거나, 기록 상세·공유 화면을 측정에서 빼는 설정이 필요하다.
+
 ### 공유
 
 | 이벤트 | 파라미터 | 발생 위치 | 시점 |

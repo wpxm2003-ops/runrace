@@ -135,7 +135,6 @@ class FirebaseAuthFilterTest {
 
     @Test
     void shareRoutesAreOpenOnGetOnly() {
-      assertTrue(skipsAuth("GET", "/api/workouts/12/share"));
       assertTrue(skipsAuth("GET", "/api/training-plan/report/7"));
       assertTrue(skipsAuth("GET", "/api/share/challenges/3"));
 
@@ -194,6 +193,8 @@ class FirebaseAuthFilterTest {
           "/api/challenges/5",
           "/api/challenges/5/workouts",
           "/api/challenges/5/prizes",
+          // 운동 공유는 토큰이 있으면 인증을 붙인다 — 가져온 기록은 소유자만 볼 수 있어서.
+          "/api/workouts/12/share",
           "/api/crews/discover",
           "/api/crews/9",
       }) {
@@ -247,6 +248,32 @@ class FirebaseAuthFilterTest {
             new MockHttpServletResponse(),
             capturing);
       });
+    }
+
+    /** 운동 공유는 소유자 판별을 위해 토큰이 있으면 인증을 붙인다. */
+    @Test
+    void workoutShareAuthenticatesWhenTokenPresent() throws Exception {
+      withFirebaseApp(() -> {
+        AuthPrincipal principal = new AuthPrincipal(UUID.randomUUID(), "uid-1");
+        when(jwtService.verify("good")).thenReturn(Optional.of(principal));
+        FilterChain capturing = (req, res) ->
+            assertEquals(Optional.of(principal), AuthContext.getOptional());
+
+        filter().doFilterInternal(
+            bearer("GET", "/api/workouts/12/share", "Bearer good"),
+            new MockHttpServletResponse(),
+            capturing);
+      });
+    }
+
+    /** 공유 경로의 하위 경로까지 선택 인증으로 열리면 안 된다. */
+    @Test
+    void workoutShareSubPathsStayProtected() throws Exception {
+      MockHttpServletResponse res = new MockHttpServletResponse();
+      filter().doFilterInternal(request("GET", "/api/workouts/12/share/secret"), res, chain);
+
+      assertEquals(401, res.getStatus());
+      verify(chain, never()).doFilter(any(), any());
     }
 
     /** 목록은 열려 있어도 쓰기는 인증을 태워야 한다. */

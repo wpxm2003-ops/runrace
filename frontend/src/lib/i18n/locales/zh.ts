@@ -831,6 +831,8 @@ export const zh: Translations = {
     privacy_hc_purpose: "核对从 Health Connect 读取的跑步是否已导入或与已有记录重叠，以便显示可导入列表；将你从列表中亲自选择的跑步保存为 RunRace 跑步记录，并计入你的累计记录以及你所参加比赛的距离统计（经比赛参与者批准后）。来自 Health Connect 的数据不会用于广告、出售、提供给第三方或用于信用、保险评估，并遵守《Health Connect 权限政策》中的有限使用（Limited Use）要求。",
     privacy_hc_preview_label: "读取时机与服务器核对",
     privacy_hc_preview: "关联后，在你打开“跑步”页或在设置中查看可导入的跑步时，RunRace 会查询最近最多 30 天的锻炼记录，并在设备上只筛选出跑步和跑步机记录。仅针对其中记录距离不少于 100 米、可以导入的候选跑步，将开始和结束时间、当地开始时间、运动时长、距离、消耗卡路里、记录应用的包名以及 Health Connect 记录 ID 发送到 RunRace 服务器，核对每条跑步是否已导入或与已有记录重叠。该核对只返回结果，不会保存在服务器上。只有你从列表中选择的跑步才会保存为跑步记录。",
+    privacy_hc_visibility_label: "其他用户可见的范围",
+    privacy_hc_visibility: "导入记录的具体内容（时间、运动时长、距离、记录应用）仅对你所参加比赛的成员可见。该比赛的审核投票者会通过 Google Firebase Cloud Messaging 收到一条包含你的昵称、说明你导入了手表记录的通知，并可在审核卡片中查看上述内容。审核有结果后，提交者会收到结果通知。导入的记录无法通过公开分享链接打开，也不会向对手发送通知。审核通过后，其距离会像其他跑步记录一样计入该比赛的累计距离和排名，比赛成员可能会收到比赛进度通知。",
     privacy_hc_stored_label: "保存在服务器上的项目",
     privacy_hc_stored: "所选跑步的开始和结束时间、当地开始时间、运动时长、距离、消耗卡路里、记录应用的包名，以及 Health Connect 记录 ID（用于避免重复导入同一条记录）。",
     privacy_hc_retention_label: "保存与删除",

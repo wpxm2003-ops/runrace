@@ -3,6 +3,7 @@ package com.runrace.backend.workout.service;
 import com.runrace.backend.auth.AuthPrincipal;
 import com.runrace.backend.common.ApiException;
 import com.runrace.backend.workout.domain.WorkoutSession;
+import com.runrace.backend.workout.domain.WorkoutType;
 import com.runrace.backend.workout.dto.PreviousWorkoutDto;
 import com.runrace.backend.workout.dto.WorkoutComparisonResponse;
 import com.runrace.backend.workout.dto.WorkoutSummaryResponse;
@@ -12,6 +13,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -32,11 +34,20 @@ public class WorkoutQueryService {
         .orElseThrow(() -> ApiException.notFound("workout_not_found"));
   }
 
+  /**
+   * 공개 공유 조회. Health Connect에서 가져온 기록(IMPORTED)은 소유자 본인에게만 보이고,
+   * 비회원·타인에게는 없는 기록과 똑같이 404를 준다(존재 여부도 드러내지 않는다).
+   */
   @Transactional(readOnly = true)
-  public WorkoutSession getForShare(Long id) {
-    return workoutSessionRepository
+  public WorkoutSession getForShare(Optional<UUID> viewerId, Long id) {
+    WorkoutSession session = workoutSessionRepository
         .findById(id)
         .orElseThrow(() -> ApiException.notFound("workout_not_found"));
+    if (session.getWorkoutType() == WorkoutType.IMPORTED
+        && viewerId.filter(uid -> uid.equals(session.getUser().getId())).isEmpty()) {
+      throw ApiException.notFound("workout_not_found");
+    }
+    return session;
   }
 
   @Transactional(readOnly = true)

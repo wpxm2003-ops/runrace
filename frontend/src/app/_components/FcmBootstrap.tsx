@@ -9,6 +9,7 @@ import { registerDeviceToken } from "@/lib/api/push";
 import { markNativePermissionsReady } from "@/lib/nativePermissions";
 import { reportClientError } from "@/lib/api";
 import { track } from "@/lib/analytics";
+import { pushTypeForAnalytics } from "@/lib/pushAnalytics";
 import { nativeNavigate } from "@/lib/nativeNav";
 import {
   checkNotificationPermission,
@@ -164,7 +165,7 @@ export function FcmBootstrap() {
       await FirebaseMessaging.addListener("notificationActionPerformed", (event) => {
         const data = event.notification?.data as Record<string, unknown> | undefined;
         const type = typeof data?.type === "string" ? data.type : "unknown";
-        void track("push_opened", { type });
+        void track("push_opened", { type: pushTypeForAnalytics(type) });
         // 푸시에 link(앱 내 경로)가 있으면 해당 위치로 이동
         const link = typeof data?.link === "string" ? data.link : null;
         if (link && link.startsWith("/")) nativeNavigate(link);

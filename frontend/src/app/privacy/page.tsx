@@ -61,6 +61,9 @@ export default function PrivacyPage() {
           <strong>{t.privacy_hc_preview_label}</strong>: {t.privacy_hc_preview}
         </p>
         <p className="mt-2 text-sm leading-relaxed">
+          <strong>{t.privacy_hc_visibility_label}</strong>: {t.privacy_hc_visibility}
+        </p>
+        <p className="mt-2 text-sm leading-relaxed">
           <strong>{t.privacy_hc_stored_label}</strong>: {t.privacy_hc_stored}
         </p>
         <p className="mt-2 text-sm leading-relaxed">

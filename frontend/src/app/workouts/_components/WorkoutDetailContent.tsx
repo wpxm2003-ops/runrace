@@ -77,31 +77,38 @@ function WorkoutActions({
   onDelete: () => void;
 }) {
   const { t } = useLocale();
+  // 가져온(Health Connect) 기록은 레이스 구성원 밖으로 내보내지 않는다 — 공개 공유 링크(서버도 타인에게
+  // 404)와 사진 카드(저장이 Android 공유 시트를 연다)를 모두 숨기고 메모·삭제만 남긴다.
+  const imported = detail.workoutType === "IMPORTED";
 
   return (
     <div className="flex items-center gap-0.5 rounded-[14px] border border-line bg-panel p-1 shadow-card">
-      <ShareButton onShare={onShare} className={ACTION_ICON_CLASS} ariaLabel={t.share_btn}>
-        <ShareIcon />
-      </ShareButton>
+      {imported ? null : (
+        <ShareButton onShare={onShare} className={ACTION_ICON_CLASS} ariaLabel={t.share_btn}>
+          <ShareIcon />
+        </ShareButton>
+      )}
       {user && workoutId ? (
         <>
-          <WorkoutPhotoButton
-            key={workoutId}
-            workoutId={workoutId}
-            imageUrl={detail.imageUrl ?? null}
-            user={user}
-            statsData={{
-              distanceM: detail.distanceM,
-              durationSec: detail.durationSec,
-              workoutType: detail.workoutType,
-              path: detail.path,
-            }}
-            className={ACTION_ICON_CLASS}
-            ariaLabel={detail.imageUrl ? t.photo_view_btn : t.photo_save_btn}
-            iconOnly
-          >
-            <PhotoIcon />
-          </WorkoutPhotoButton>
+          {imported ? null : (
+            <WorkoutPhotoButton
+              key={workoutId}
+              workoutId={workoutId}
+              imageUrl={detail.imageUrl ?? null}
+              user={user}
+              statsData={{
+                distanceM: detail.distanceM,
+                durationSec: detail.durationSec,
+                workoutType: detail.workoutType,
+                path: detail.path,
+              }}
+              className={ACTION_ICON_CLASS}
+              ariaLabel={detail.imageUrl ? t.photo_view_btn : t.photo_save_btn}
+              iconOnly
+            >
+              <PhotoIcon />
+            </WorkoutPhotoButton>
+          )}
           <WorkoutMemoButton
             key={`memo-${workoutId}`}
             workoutId={workoutId}

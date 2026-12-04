@@ -15,6 +15,7 @@ import com.runrace.backend.crew.domain.Crew;
 import com.runrace.backend.crew.repository.CrewMemberRepository;
 import com.runrace.backend.crew.repository.CrewRepository;
 import com.runrace.backend.rival.repository.RivalRepository;
+import com.runrace.backend.workout.domain.WorkoutType;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.OffsetDateTime;
@@ -133,10 +134,22 @@ public class ChallengeQueryService {
         : Set.copyOf(challengePrizeRepository.findChallengeIdsWithPrize(challengeIds));
   }
 
+  /**
+   * 레이스 반영 운동 목록. 인증 없이도 열리는 공개 목록이지만, Health Connect에서 가져온 기록
+   * (IMPORTED)은 그 레이스 구성원에게만 보인다 — 방침·Play 선언의 "레이스 구성원에게만"과 맞춘다.
+   * 누적 거리·순위는 이 목록이 아니라 구성원 진행 값에서 계산하므로 영향이 없다.
+   */
   @Transactional(readOnly = true)
-  public List<ChallengeWorkoutListItem> listWorkouts(Long challengeId) {
+  public List<ChallengeWorkoutListItem> listWorkouts(Optional<UUID> viewerId, Long challengeId) {
     requireChallenge(challengeId);
-    return challengeWorkoutRepository.findApprovedWorkoutListItems(challengeId);
+    List<ChallengeWorkoutListItem> items =
+        challengeWorkoutRepository.findApprovedWorkoutListItems(challengeId);
+    boolean isMember = viewerId
+        .flatMap(uid -> challengeMemberRepository.findByChallengeIdAndUserId(challengeId, uid))
+        .isPresent();
+    if (isMember) return items;
+    String imported = WorkoutType.IMPORTED.name();
+    return items.stream().filter(it -> !imported.equals(it.workoutType())).toList();
   }
 
   public BigDecimal progressPercent(BigDecimal km, Challenge challenge) {
