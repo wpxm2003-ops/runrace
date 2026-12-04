@@ -3,9 +3,8 @@
  * stale-while-revalidate — 캐시된 데이터를 즉시 보여주고 백그라운드에서 갱신한다.
  * 쓰기(참여/투표/기록 등) 후에는 각 invalidate* 헬퍼로 즉시 재검증한다.
  */
-import useSWR, { unstable_serialize } from "swr";
+import useSWR from "swr";
 import useSWRInfinite from "swr/infinite";
-import { isStoredAccessTokenExpired } from "@/lib/accessToken";
 import { appMutate, getAppCacheKeys } from "@/lib/swrMutate";
 import type { User } from "firebase/auth";
 import type { ChallengeDetail } from "./types";
@@ -18,7 +17,8 @@ import {
   fetchChallengeDetail,
   fetchActiveCount,
   fetchMyChallengesPage,
-  fetchChallengeWorkouts,
+  fetchChallengeWorkoutsAsMember,
+  fetchChallengeWorkoutsPublic,
   fetchHeadToHead,
   fetchPendingApprovals,
   fetchRejectedApprovals,
@@ -33,7 +33,6 @@ import {
   PRIVATE_RESPONSE_CONFIG,
   SWR_INFINITE_CONFIG,
 } from "./hookConfig";
-import { useServerConfirmed } from "./serverConfirmed";
 
 // ── 레이스 목록 ────────────────────────────────────────────────────────────────
 /**
@@ -149,9 +148,11 @@ export function clearChallengeDetailCache(challengeId: number) {
   );
 }
 
-/** 레이스 참여자 운동기록 목록을 갱신한다 (실내러닝 승인 반영 후). */
-export function invalidateChallengeWorkouts(challengeId: number, userId: string) {
-  return appMutate(["challenge", challengeId, "workouts", userId]);
+/** 레이스 참여자 운동기록 목록(공개분·구성원분)을 갱신한다 (실내러닝 승인 반영 후). */
+export function invalidateChallengeWorkouts(challengeId: number) {
+  return appMutate(
+    (key) => Array.isArray(key) && key[0] === "challenge" && key[1] === challengeId && key[2] === "workouts",
+  );
 }
 
 /** 레이스 경품 목록 — S3 키는 응답에 없다(uid로는 사용자별 캐시 분리만 한다). */
@@ -203,28 +204,32 @@ export function invalidateAfterNicknameChange(userId: string) {
 }
 
 /**
- * 레이스 참여자 운동 목록 — 비참여자·비로그인도 조회한다(publicFetch).
+ * 레이스 참여자 운동 목록.
  *
- * 가져온(IMPORTED) 행은 서버가 레이스 구성원에게만 준다. 그래서 키를 uid(비로그인 "public")로
- * 나누고, localStorage에 남기지 않으며(swrCacheProvider), 계정이 바뀔 때 이전 목록을 들고 있지
- * 않는다. 캐시에서 먼저 그리는 동안에는 IMPORTED 행을 빼고, 이번 마운트의 서버 응답으로 확인된
- * 뒤에만 보여 준다. 저장 JWT가 만료됐고 로그인 확인 중이면 기다린다.
+ * - 공개분: 항상 익명으로 받는다(키 "public"). 가져온(IMPORTED) 기록이 없다. 인증을 기다리지 않는다.
+ * - 구성원분: 로그인이 확인된 user가 있을 때만 로그인 필수 경로로 받는다(키에 user.uid).
+ *   레이스 구성원이면 가져온 기록까지 들어 있다. 받으면 공개분 대신 이걸 보여 준다.
+ * 둘 다 localStorage에 남기지 않고(swrCacheProvider), 키가 바뀔 때 이전 값을 들고 있지 않는다.
+ * 구성원분을 못 받으면(비구성원·오류) 공개분을 그대로 쓴다.
  */
-export function useChallengeWorkouts(
-  challengeId: number | null,
-  user: User | null,
-  authLoading = false,
-) {
-  const uid = cacheUid(user, "public");
-  const waitForAuth = authLoading && isStoredAccessTokenExpired();
-  const key =
-    challengeId != null && !waitForAuth
-      ? (["challenge", challengeId, "workouts", uid] as const)
-      : null;
-  const swr = useSWR(key, () => fetchChallengeWorkouts(challengeId!, user), PRIVATE_RESPONSE_CONFIG);
-  const confirmed = useServerConfirmed(key ? unstable_serialize(key) : null, swr.isValidating, swr.error != null);
-  const data = confirmed || !swr.data ? swr.data : swr.data.filter((w) => w.workoutType !== "IMPORTED");
-  return { data, error: swr.error, isLoading: swr.isLoading };
+export function useChallengeWorkouts(challengeId: number | null, user: User | null) {
+  const publicList = useSWR(
+    challengeId != null ? (["challenge", challengeId, "workouts", "public"] as const) : null,
+    () => fetchChallengeWorkoutsPublic(challengeId!),
+    PRIVATE_RESPONSE_CONFIG,
+  );
+  const memberList = useSWR(
+    challengeId != null && user ? (["challenge", challengeId, "workouts", "member", user.uid] as const) : null,
+    () => fetchChallengeWorkoutsAsMember(challengeId!, user!),
+    PRIVATE_RESPONSE_CONFIG,
+  );
+  const data = memberList.data ?? publicList.data;
+  return {
+    data,
+    // 공개분이 실패해도 구성원분이 있으면 목록을 보여 준다.
+    error: data === undefined ? publicList.error : undefined,
+    isLoading: data === undefined && publicList.error == null,
+  };
 }
 
 /**

@@ -27,10 +27,23 @@ describe("sanitizeAnalyticsUrl (GA4 page_location·page_referrer)", () => {
     );
   });
 
-  it("쿼리는 utm_* 만 남긴다", () => {
+  it("쿼리는 utm_source·utm_medium·utm_campaign만 남긴다", () => {
     expect(
-      sanitizeAnalyticsUrl("https://runrace.co.kr/?utm_source=kakao&return=%2Fworkouts%2F5&utm_campaign=x&id=5"),
-    ).toBe("https://runrace.co.kr/?utm_source=kakao&utm_campaign=x");
+      sanitizeAnalyticsUrl(
+        "https://runrace.co.kr/?utm_source=kakao&return=%2Fworkouts%2F5&utm_medium=share&utm_campaign=x&id=5&utm_content=a&utm_term=b",
+      ),
+    ).toBe("https://runrace.co.kr/?utm_source=kakao&utm_medium=share&utm_campaign=x");
+  });
+
+  it("UTM 값에 경로나 숫자 ID가 있으면 버린다", () => {
+    expect(sanitizeAnalyticsUrl("https://runrace.co.kr/?utm_campaign=%2Fworkouts%2F123&utm_source=kakao")).toBe(
+      "https://runrace.co.kr/?utm_source=kakao",
+    );
+    expect(sanitizeAnalyticsUrl("https://runrace.co.kr/?utm_campaign=123")).toBe("https://runrace.co.kr/");
+    expect(sanitizeAnalyticsUrl("https://runrace.co.kr/?utm_campaign=run_1234567")).toBe("https://runrace.co.kr/");
+    expect(sanitizeAnalyticsUrl("https://runrace.co.kr/?utm_campaign=winter2026")).toBe(
+      "https://runrace.co.kr/?utm_campaign=winter2026",
+    );
   });
 
   it("프래그먼트를 지운다", () => {

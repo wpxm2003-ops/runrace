@@ -49,13 +49,19 @@ function getAnalyticsInstance(): Promise<Analytics | null> {
 /** 운동 기록 ID — /workouts/123, /workouts/123.html, /workouts/123/share(.html) 모두. */
 const WORKOUT_ID_IN_PATH = /\/workouts\/\d+/g;
 
-/** GA4로 넘겨도 되는 쿼리 — 유입 측정용 utm_* 만. 나머지(return·id·inv 등)는 버린다. */
-const ALLOWED_QUERY_KEY = /^utm_[a-z_]+$/;
+/** GA4로 넘겨도 되는 쿼리 — 유입 측정용 세 개만. 나머지(return·id·inv·utm_content 등)는 버린다. */
+const ALLOWED_QUERY_KEYS = new Set(["utm_source", "utm_medium", "utm_campaign"]);
+
+/** UTM 값에 경로나 숫자 ID가 들어 있으면 버린다(캠페인 값으로 기록 주소가 새지 않게). */
+function isSafeUtmValue(value: string): boolean {
+  return !/[/\\]/.test(value) && !/^\d+$/.test(value) && !/\d{5,}/.test(value);
+}
 
 /**
  * GA4 page_location·page_referrer용 주소.
  * - 운동 기록 ID를 지운다(`/workouts/_`). 가져온(Health Connect) 기록을 포함해 기록별 URL이 쌓이지 않게.
- * - 쿼리는 utm_* 만 남긴다. 로그인 복귀 경로(?return=/workouts/123) 같은 내부 경로가 새지 않게.
+ * - 쿼리는 utm_source·utm_medium·utm_campaign만, 값에 경로나 숫자 ID가 없을 때만 남긴다.
+ *   로그인 복귀 경로(?return=/workouts/123) 같은 내부 경로가 새지 않게.
  * - 프래그먼트를 지운다.
  * 해석할 수 없는 값은 빈 문자열로 돌려준다(원문을 보내지 않는다).
  */
@@ -66,7 +72,7 @@ export function sanitizeAnalyticsUrl(href: string): string {
     url.pathname = url.pathname.replace(WORKOUT_ID_IN_PATH, "/workouts/_");
     const kept = new URLSearchParams();
     url.searchParams.forEach((value, key) => {
-      if (ALLOWED_QUERY_KEY.test(key)) kept.append(key, value);
+      if (ALLOWED_QUERY_KEYS.has(key) && isSafeUtmValue(value)) kept.append(key, value);
     });
     const search = kept.toString();
     url.search = search ? `?${search}` : "";
@@ -77,23 +83,37 @@ export function sanitizeAnalyticsUrl(href: string): string {
   }
 }
 
+/** 직전 화면의 원본 경로 — 중복 판정용으로 메모리에만 둔다(GA4로 보내지 않는다). */
+let lastRawPath: string | null = null;
+/** 직전 화면의 정제 주소 — 다음 화면의 page_referrer. */
 let lastPageLocation: string | null = null;
 
 /**
  * 화면을 옮길 때마다 부른다(AnalyticsBootstrap, 첫 화면 포함). 정제한 주소로 page_view를 직접
  * 보내고, 이후 이벤트의 page_location·page_referrer 기본값도 같은 값으로 맞춘다.
+ *
+ * 중복 판정은 정제 전 원본 경로(pathname)로 한다 — 서로 다른 두 기록 상세는 정제하면 같은
+ * `/workouts/_`가 되지만 별개의 화면이다. 같은 경로에서 쿼리(UTM 등)만 바뀌거나 React가 effect를
+ * 다시 실행한 경우는 새 page_view로 보지 않는다. 판정과 기록은 await 전에 동기로 끝낸다.
  * 첫 화면의 referrer는 document.referrer, 이후에는 직전 화면의 정제 주소다.
  * GA4 향상된 측정의 "브라우저 기록 기반 페이지 변경"은 코드로 끌 수 없어 GA4 관리 화면에서
  * 꺼야 한다(docs/analytics-events.md).
  */
 export async function trackPageView(href: string, referrer: string): Promise<void> {
+  let rawPath: string;
+  try {
+    rawPath = new URL(href).pathname;
+  } catch {
+    return;
+  }
+  if (rawPath === lastRawPath) return;
+  lastRawPath = rawPath;
+  const pageLocation = sanitizeAnalyticsUrl(href);
+  const pageReferrer = lastPageLocation ?? sanitizeAnalyticsUrl(referrer);
+  lastPageLocation = pageLocation;
   try {
     const analytics = await getAnalyticsInstance();
     if (!analytics) return;
-    const pageLocation = sanitizeAnalyticsUrl(href);
-    if (pageLocation === lastPageLocation) return;
-    const pageReferrer = lastPageLocation ?? sanitizeAnalyticsUrl(referrer);
-    lastPageLocation = pageLocation;
     const { logEvent, setDefaultEventParameters } = await import("firebase/analytics");
     setDefaultEventParameters({ page_location: pageLocation, page_referrer: pageReferrer });
     logEvent(analytics, "page_view", { page_location: pageLocation, page_referrer: pageReferrer });

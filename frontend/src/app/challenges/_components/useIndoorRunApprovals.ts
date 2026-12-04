@@ -48,7 +48,7 @@ export function useIndoorRunApprovals({
       mutatePending(),
       mutateRejected(),
       mutateDetail(),
-      invalidateChallengeWorkouts(id, user.uid),
+      invalidateChallengeWorkouts(id),
     ]);
   }
 

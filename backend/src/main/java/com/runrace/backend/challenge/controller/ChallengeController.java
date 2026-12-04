@@ -251,6 +251,19 @@ public class ChallengeController {
         challengeQueryService.listWorkouts(principal.map(AuthPrincipal::userId), id));
   }
 
+  /**
+   * 레이스 운동 목록 — 로그인 필수. 레이스 구성원이면 가져온(IMPORTED) 기록까지 포함한다.
+   *
+   * <p>위 공개 목록은 선택 인증이라 만료 토큰을 조용히 익명으로 처리한다. 앱은 공개 목록을 항상
+   * 익명으로 받고, 구성원용 기록은 이 경로로만 받는다 — 만료 토큰이면 401이 나서 재발급 흐름을 탄다.
+   */
+  @GetMapping("/{id:" + ID_PATH + "}/workouts/member")
+  public ResponseEntity<List<ChallengeWorkoutListItem>> listWorkoutsAsMember(
+      AuthPrincipal principal, @PathVariable("id") Long id) {
+    return ResponseEntity.ok(
+        challengeQueryService.listWorkouts(Optional.of(principal.userId()), id));
+  }
+
   /** 레이스 승인 대기 중인 실내러닝 목록. */
   @GetMapping("/{id:" + ID_PATH + "}/pending-approvals")
   public ResponseEntity<List<PendingApprovalResponse>> pendingApprovals(

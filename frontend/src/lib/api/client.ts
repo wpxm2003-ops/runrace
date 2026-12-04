@@ -7,7 +7,7 @@ import {
   getStoredAuthUid,
   storeAccessToken,
   clearAccessToken,
-  isAccessTokenExpired,
+  currentAuthGeneration,
 } from "@/lib/accessToken";
 import { compressImageForUpload } from "@/lib/compressImage";
 import { ApiError } from "./apiError";
@@ -133,6 +133,8 @@ export async function exchangeFirebaseTokenForJwt(
   forceRefresh = false,
   signal?: AbortSignal,
 ): Promise<void> {
+  // 이 교환이 시작된 인증 세대. 끝나기 전에 로그아웃이 시작되면 결과를 버린다.
+  const generation = currentAuthGeneration();
   const firebaseToken = await waitForWithSignal(user.getIdToken(forceRefresh), signal);
   const res = await fetch(apiUrl("/api/auth/login"), {
     method: "POST",
@@ -144,9 +146,11 @@ export async function exchangeFirebaseTokenForJwt(
     const data = (await res.json()) as { accessToken?: string; firebaseUid?: string };
     throwIfAborted(signal);
     // 교환 응답이 돌아오는 사이 로그아웃/계정 전환이 일어날 수 있다. 요청 사용자와
-    // 현재 Firebase 사용자, 백엔드가 확인한 UID가 모두 같을 때만 전역 JWT를 갱신한다.
+    // 현재 Firebase 사용자, 백엔드가 확인한 UID가 모두 같고, 그사이 로그아웃이 시작되지
+    // 않았을 때만 전역 JWT를 갱신한다(signOut이 끝나기 전엔 currentUser가 아직 이전 계정이다).
     if (
-      data.accessToken
+      generation === currentAuthGeneration()
+      && data.accessToken
       && data.firebaseUid === user.uid
       && auth.currentUser?.uid === user.uid
     ) {
@@ -229,6 +233,21 @@ async function parseResponse<T>(res: Response): Promise<T> {
   return JSON.parse(text) as T;
 }
 
+/**
+ * 토큰 없이 익명으로 GET한다. 보는 사람에 따라 내용이 달라지는 공개 조회(운동 공유·레이스 운동
+ * 목록)는 항상 이걸로 받는다 — 서버가 익명에게는 가져온(IMPORTED) 기록을 주지 않으므로 공개
+ * 화면에 섞일 일이 없고, 인증 복원·토큰 재발급을 기다리지 않는다.
+ */
+export async function anonymousFetch<T>(path: string): Promise<T> {
+  const res = await fetch(apiUrl(path), {
+    method: "GET",
+    headers: { "Content-Type": "application/json" },
+    cache: "no-store",
+  });
+  await throwIfNotOk(res);
+  return parseResponse<T>(res);
+}
+
 export async function publicFetch<T>(
   path: string,
   user?: User | null,
@@ -238,19 +257,11 @@ export async function publicFetch<T>(
 
   // 저장된 JWT가 있으면 user 객체 없이도 인증 헤더를 즉시 구성한다.
   // → 콜드 스타트에서 Firebase 초기화 전에도 인증된 fetch 가능.
-  // 선택 인증 공개 조회는 만료 토큰을 401 없이 익명으로 처리한다(가져온 기록이 404·목록에서 빠짐).
-  // 그래서 만료된 저장 JWT는 보내지 않고, user가 있으면 먼저 새로 발급받는다.
   const storedToken = getAccessToken();
-  const sameUser = !user || getStoredAuthUid() === user.uid;
-  if (storedToken && sameUser && !isAccessTokenExpired(storedToken)) {
+  if (storedToken && (!user || getStoredAuthUid() === user.uid)) {
     headers.Authorization = `Bearer ${storedToken}`;
   } else if (user) {
-    Object.assign(
-      headers,
-      storedToken && getStoredAuthUid() === user.uid
-        ? await refreshAccessToken(user)
-        : await authHeaders(user),
-    );
+    Object.assign(headers, await authHeaders(user));
   }
 
   const res = await fetch(url, { method: "GET", headers, cache: "no-store" });

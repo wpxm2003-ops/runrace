@@ -16,8 +16,8 @@ const VOLATILE_LIST_PREFIXES = [
  * localStorage에 저장하지 않는다. 예전 버전이 저장해 둔 항목도 불러올 때 이 규칙으로 버려진다.
  */
 const PRIVATE_RESPONSE_PATTERNS = [
-  /@"workout-share",/, // ["workout-share", id, uid]
-  /@"challenge",[^,]*,"workouts",/, // ["challenge", id, "workouts", uid]
+  /@"workout-share",/, // ["workout-share", id]
+  /@"challenge",[^,]*,"workouts",/, // ["challenge", id, "workouts", "public" | "member", uid?]
 ] as const;
 
 /** Server-side batches can remove races, so race lists must not survive an app restart. */
@@ -63,7 +63,11 @@ export function createSwrCacheProvider(): Map<string, CacheEntry> {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const entries = JSON.parse(raw) as [string, CacheEntry][];
-      map = new Map(entries.filter(([key]) => isPersistentSwrCacheKey(key)));
+      const kept = entries.filter(([key]) => isPersistentSwrCacheKey(key));
+      map = new Map(kept);
+      // 걸러낸 항목(예전 버전이 저장한 공유·레이스 운동 목록 등)이 있으면 바로 다시 써서,
+      // 다음 저장 전에 앱이 꺼져도 기기에 남지 않게 한다.
+      if (kept.length !== entries.length) localStorage.setItem(STORAGE_KEY, JSON.stringify(kept));
     }
   } catch {}
 

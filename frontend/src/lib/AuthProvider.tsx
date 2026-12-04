@@ -7,6 +7,7 @@ import {
   useEffect,
   useState,
 } from "react";
+import { clearAccessToken } from "./accessToken";
 import { auth } from "./firebase";
 import { useIsomorphicLayoutEffect } from "./useIsomorphicLayoutEffect";
 
@@ -35,12 +36,17 @@ export function markLoggedIn() {
   }
 }
 
-/** Firebase 인증 결과를 localStorage 힌트에 반영한다(로그인 기록 set/remove). */
+/**
+ * Firebase 인증 결과를 localStorage에 반영한다(로그인 기록 set/remove).
+ * 로그아웃 상태로 확인되면 저장된 자체 JWT도 지운다 — 사용자가 없으면 어떤 요청에도 이전 계정의
+ * JWT가 붙지 않게(publicFetch는 user 없이도 저장 JWT를 쓰므로).
+ */
 function syncAuthHint(user: User | null) {
   if (user) {
     localStorage.setItem(AUTH_HINT_KEY, "1");
   } else {
     localStorage.removeItem(AUTH_HINT_KEY);
+    clearAccessToken();
   }
 }
 

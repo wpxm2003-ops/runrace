@@ -22,7 +22,7 @@ GA4 코드는 `frontend/src/lib/analytics.ts` 하나에 있다. 앱(Android)도 
 | 사용자 ID | 로그인 상태가 정해질 때마다 | `setAnalyticsUser(Firebase UID)`. 로그인 순간뿐 아니라 자동 로그인 복원 때도 호출하고, 로그아웃이면 `null`로 해제한다. 로그인 화면들의 기존 호출도 그대로 남아 있다(중복 호출은 무해). |
 | 일일 활성 핑 | 부팅 + 포그라운드 복귀 | 아래 2절. 로그인 사용자만. |
 
-`page_view`는 코드가 직접 보낸다(2026-12-04부터). `AnalyticsBootstrap`이 첫 화면과 경로가 바뀔 때마다 `trackPageView`를 부르고, `page_location`·`page_referrer`는 `sanitizeAnalyticsUrl`로 정제한다(운동 기록 ID 제거, 쿼리는 `utm_*`만, 프래그먼트 제거). 같은 값을 `setDefaultEventParameters`로 이후 이벤트의 기본값에도 넣는다.
+`page_view`는 코드가 직접 보낸다(2026-12-04부터). `AnalyticsBootstrap`이 첫 화면과 경로가 바뀔 때마다 `trackPageView`를 부르고, `page_location`·`page_referrer`는 `sanitizeAnalyticsUrl`로 정제한다(운동 기록 ID 제거, 쿼리는 `utm_source`·`utm_medium`·`utm_campaign`만 — 값에 경로·숫자 ID가 있으면 버림, 프래그먼트 제거). 같은 값을 `setDefaultEventParameters`로 이후 이벤트의 기본값에도 넣는다. 중복 판정은 GA4로 보내지 않는 원본 경로(pathname)로 메모리에서 한다 — 서로 다른 두 기록 상세는 정제 주소가 같아도 각각 page_view다. 같은 경로에서 쿼리(UTM)만 바뀌면 새 page_view로 보지 않는다.
 
 **주인 GA4 설정 필요**: GA4 관리 → 데이터 스트림 → 웹 스트림 → 향상된 측정 → 페이지 조회수 → 고급 설정에서 **"브라우저 기록 이벤트 기반 페이지 변경"을 끈다.** 코드로는 끌 수 없다. 켜 두면 SPA 이동 때 GA4가 정제 안 된 주소로 page_view를 한 번 더 보낸다(중복 집계 + 기록 ID 노출).
 
@@ -169,9 +169,9 @@ GA4 코드는 `frontend/src/lib/analytics.ts` 하나에 있다. 앱(Android)도 
 공통 경로도 같은 원칙이다(2026-12-04 재리뷰).
 - `share_view`·`share_cta_click`·`photo_card_saved`는 `workoutType === "IMPORTED"`면 보내지 않는다. 가져온 기록은 상세 화면에서 공유·사진 버튼이 숨겨지고 공유 API도 소유자 외에는 404다.
 - `push_opened`의 `type`은 `lib/pushAnalytics.ts`로 거른다. 가져온 운동의 승인 요청(`workout.import_approval_request`)은 `workout.approval_request`로 합쳐 보낸다. 푸시 라우팅(`data.link`)은 그대로다.
-- `page_location`·`page_referrer`는 `sanitizeAnalyticsUrl`로 정제한다. `/workouts/123`, `/workouts/123.html`(앱 폴백), `/workouts/123/share(.html)`의 기록 ID → `/workouts/_`. 쿼리는 `utm_*`만 남겨 로그인 복귀 경로(`?return=/workouts/123`)·`id`·`inv`를 지우고, 프래그먼트도 지운다. 자동 page_view는 끄고 정제한 page_view를 직접 보낸다(1절).
+- `page_location`·`page_referrer`는 `sanitizeAnalyticsUrl`로 정제한다. `/workouts/123`, `/workouts/123.html`(앱 폴백), `/workouts/123/share(.html)`의 기록 ID → `/workouts/_`. 쿼리는 `utm_source`·`utm_medium`·`utm_campaign`만(값에 경로·숫자 ID가 없을 때) 남겨 로그인 복귀 경로(`?return=/workouts/123`)·`id`·`inv`를 지우고, 프래그먼트도 지운다. 자동 page_view는 끄고 정제한 page_view를 직접 보낸다(1절).
 - **주인 GA4 설정 필요**: 1절의 "브라우저 기록 이벤트 기반 페이지 변경" 끄기. 끈 뒤 DebugView에서 콜드 스타트·화면 이동·뒤로 가기·로그인 복귀·공유 링크·푸시 탭의 page_location/page_referrer를 확인한다.
-- 공유 기록·레이스 운동 목록 응답은 SWR 지속 캐시(localStorage)에 남기지 않고(예전 항목은 불러올 때 버림), 로그아웃하면 SWR 캐시를 모두 비운다. 이번 마운트의 서버 응답으로 확인되기 전에는 가져온 기록을 그리지 않는다(`useServerConfirmed`).
+- 공유 기록과 레이스 운동 목록의 공개분은 항상 토큰 없이 익명으로 받는다(`anonymousFetch`). 서버가 익명에게 가져온 기록을 주지 않으므로 공개 화면에 섞이지 않는다. 구성원이 보는 가져온 기록은 로그인이 확인된 뒤 로그인 필수 경로(`GET /api/challenges/{id}/workouts/member`)로만 받고, uid 키로 공개분 위에 덮는다. 둘 다 SWR 지속 캐시(localStorage)에 남기지 않고(예전 항목은 불러올 때 버리고 바로 다시 씀), 로그아웃하면 SWR 캐시를 모두 비운다.
 
 ### 공유
 

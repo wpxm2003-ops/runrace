@@ -1,5 +1,5 @@
 import type { User } from "firebase/auth";
-import { apiFetch, publicFetch, uploadMultipart } from "./client";
+import { anonymousFetch, apiFetch, uploadMultipart } from "./client";
 import type {
   CreateWorkoutResponse,
   IndoorRunCreateBody,
@@ -91,11 +91,11 @@ export function fetchWorkoutComparison(id: number, user: User) {
 }
 
 /**
- * 공개 공유 페이지용 운동 데이터 (인증 불필요). user가 있으면 만료된 저장 JWT를 새로 받아 보낸다
- * — 가져온 기록은 소유자 인증이 있어야 보인다.
+ * 공개 공유 페이지용 운동 데이터 — 항상 익명으로 받는다. 서버는 익명에게 가져온(IMPORTED) 기록을
+ * 404로 주므로 공유 화면에는 가져온 기록이 나오지 않는다(앱도 가져온 기록의 공유 버튼을 숨긴다).
  */
-export function fetchWorkoutShare(id: number, user?: User | null) {
-  return publicFetch<WorkoutShare>(`/api/workouts/${id}/share`, user);
+export function fetchWorkoutShare(id: number) {
+  return anonymousFetch<WorkoutShare>(`/api/workouts/${id}/share`);
 }
 
 /** 이미지 업로드 — multipart/form-data. URL 반환. */
