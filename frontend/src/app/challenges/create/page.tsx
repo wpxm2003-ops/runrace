@@ -18,7 +18,7 @@ import { PacerPicker } from "@/app/challenges/_components/PacerPicker";
 import { DEFAULT_PACER_PACE_SEC } from "@/lib/pacer";
 import { prizeMaxRank } from "@/lib/challengeForm";
 import { RACE_TEMPLATES, raceTemplateWindow, type RaceTemplate, type RaceTemplateKey } from "@/lib/raceTemplates";
-import { goalInputFromKm } from "@/lib/units";
+import { goalInputFromKm, goalKmFromInput } from "@/lib/units";
 import { track } from "@/lib/analytics";
 import { triggerPushPrompt } from "@/lib/pushPrompt";
 import { toast } from "sonner";
@@ -241,7 +241,15 @@ export default function CreateChallengePage() {
               disabled={stakeSelected && !prizeSelected}
               disabledHint={t.reward_mutually_exclusive}
             />
-            <PacerPicker value={pacerPaceSec} onChange={setPacerPaceSec} />
+            <PacerPicker
+              value={pacerPaceSec}
+              onChange={setPacerPaceSec}
+              race={{
+                startAt: form.values.startAt,
+                endAt: form.values.endAt,
+                goalKm: goalKmFromInput(form.values.goalKm, unit),
+              }}
+            />
           </>
         }
         submitNotice={t.create_solo_notice}

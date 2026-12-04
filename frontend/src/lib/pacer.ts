@@ -1,5 +1,5 @@
 import type { ChallengeMember, PacerInfo } from "@/lib/api/types";
-import { formatPace, type DistanceUnit } from "@/lib/units";
+import { KM_PER_MI, formatPace, type DistanceUnit } from "@/lib/units";
 
 /**
  * 페이서 봇 — 레이스에 붙는 가상 참가자 1명. 서버가 진행 거리를 계산해 상세의 `pacer`로 내려준다
@@ -15,6 +15,122 @@ export const NO_PACER = 0;
 /** 페이스 표기 — 사용자 단위 기준("7'30"/km", 마일이면 "/mi"로 환산). */
 export function formatPacerPace(paceSecPerKm: number, unit: DistanceUnit): string {
   return `${formatPace(1000, paceSecPerKm, unit)}/${unit}`;
+}
+
+/** 페이서가 하루에 달리는 시간(초). 백엔드 Pacer.DAILY_RUN_SEC와 같다. */
+export const PACER_DAILY_RUN_SEC = 30 * 60;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 페이스별 강도 — 선택지에 "느긋하게/보통/빠르게"로 붙인다. 목록 밖 페이스는 null. */
+export type PacerLevel = "easy" | "normal" | "fast";
+export function pacerLevel(paceSecPerKm: number): PacerLevel | null {
+  if (paceSecPerKm === 450) return "easy";
+  if (paceSecPerKm === 390) return "normal";
+  if (paceSecPerKm === 330) return "fast";
+  return null;
+}
+
+/** 하루치 거리(km) = 하루 달리는 시간 ÷ 페이스. 7:30 → 4, 6:30 → 약 4.615, 5:30 → 약 5.455. */
+export function pacerDailyKm(paceSecPerKm: number, dailyRunSec: number = PACER_DAILY_RUN_SEC): number {
+  return dailyRunSec / paceSecPerKm;
+}
+
+/** 페이서 거리 표기 — 사용자 단위, 소수 첫째 자리(끝자리 0 제거). 예: "4km", "4.6km", "2.5mi". */
+export function formatPacerKm(km: number, unit: DistanceUnit): string {
+  const v = unit === "mi" ? km / KM_PER_MI : km;
+  return `${Number(v.toFixed(1))}${unit}`;
+}
+
+/**
+ * 순위표 진행 거리 표기 — 소수 첫째 자리 고정, 내림(완주 전 29.97이 "30.0"으로 보이지 않게).
+ * 예: "12.0km".
+ */
+export function formatPacerProgressKm(km: string | number, unit: DistanceUnit): string {
+  const n = Number(km);
+  if (!Number.isFinite(n)) return `${km}${unit}`;
+  const v = unit === "mi" ? n / KM_PER_MI : n;
+  return `${(Math.floor(v * 10 + 1e-9) / 10).toFixed(1)}${unit}`;
+}
+
+/**
+ * 시각 atMs까지 쌓인 거리(km, 목표 상한 미적용). 백엔드 Pacer.kmAt과 같은 규칙 — 시작부터
+ * 24시간 칸마다 하루치를 그 칸 안에 고르게 쌓고, 마지막 칸이 짧으면 그 안에 하루치를 다 채운다.
+ * endMs가 null이면 끝없는 레이스.
+ */
+export function pacerKmAt(
+  startMs: number,
+  endMs: number | null,
+  paceSecPerKm: number,
+  atMs: number,
+): number {
+  const windowMs = endMs == null ? Number.POSITIVE_INFINITY : endMs - startMs;
+  const t = Math.min(atMs - startMs, windowMs);
+  if (t <= 0) return 0;
+  const fullSlots = Math.floor(t / DAY_MS);
+  const intoSlot = t - fullSlots * DAY_MS;
+  let fraction = 0;
+  if (intoSlot > 0) {
+    const slotLen = Math.min(DAY_MS, windowMs - fullSlots * DAY_MS);
+    fraction = intoSlot / slotLen;
+  }
+  return pacerDailyKm(paceSecPerKm) * (fullSlots + fraction);
+}
+
+/** 목표에 닿는 칸 번호(0부터). 기간 안에 못 채우면(또는 목표가 없으면) null. 백엔드 Pacer.finishAt과 같다. */
+function finishSlotIndex(
+  startMs: number,
+  endMs: number | null,
+  goalKm: number,
+  paceSecPerKm: number,
+): number | null {
+  if (!(goalKm > 0)) return null;
+  const slotsNeeded = goalKm / pacerDailyKm(paceSecPerKm);
+  // 목표가 칸 경계에 딱 맞으면 다음 칸 시작이 아니라 그 칸 끝에서 완주한 것으로 본다.
+  const slotIndex = Math.ceil(slotsNeeded) - 1;
+  if (endMs != null && slotIndex * DAY_MS >= endMs - startMs) return null;
+  return slotIndex;
+}
+
+/** 목표에 닿는 시각(ms). 기간 안에 못 채우면 null. 백엔드 Pacer.finishAt과 같다. */
+export function pacerFinishAt(
+  startMs: number,
+  endMs: number | null,
+  goalKm: number,
+  paceSecPerKm: number,
+): number | null {
+  const slotIndex = finishSlotIndex(startMs, endMs, goalKm, paceSecPerKm);
+  if (slotIndex == null) return null;
+  const slotsNeeded = goalKm / pacerDailyKm(paceSecPerKm);
+  const fraction = slotsNeeded - slotIndex;
+  const slotStartMs = slotIndex * DAY_MS;
+  const slotLen = endMs == null ? DAY_MS : Math.min(DAY_MS, endMs - startMs - slotStartMs);
+  return startMs + slotStartMs + Math.ceil(fraction * slotLen);
+}
+
+/** 이 레이스 기준 페이서 예상 — 며칠째 완주하는지, 못 하면 끝날 때 몇 km인지. */
+export type PacerForecast =
+  | { kind: "finish"; day: number }
+  | { kind: "short"; finalKm: number };
+
+/**
+ * 생성·수정 폼의 "이 레이스 기준" 미리보기. 기간·목표가 비었거나 말이 안 되면 null(숨김).
+ * startAt·endAt은 Date가 읽을 수 있는 문자열(폼의 로컬 datetime 값 등).
+ */
+export function pacerForecast(
+  startAt: string,
+  endAt: string,
+  goalKm: number,
+  paceSecPerKm: number,
+): PacerForecast | null {
+  if (!(paceSecPerKm > 0) || !startAt || !endAt || !Number.isFinite(goalKm) || goalKm <= 0) {
+    return null;
+  }
+  const startMs = Date.parse(startAt);
+  const endMs = Date.parse(endAt);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return null;
+  const slotIndex = finishSlotIndex(startMs, endMs, goalKm, paceSecPerKm);
+  if (slotIndex != null) return { kind: "finish", day: slotIndex + 1 };
+  return { kind: "short", finalKm: Math.min(goalKm, pacerKmAt(startMs, endMs, paceSecPerKm, endMs)) };
 }
 
 export type BoardEntry =

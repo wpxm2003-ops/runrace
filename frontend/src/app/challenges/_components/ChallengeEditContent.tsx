@@ -17,7 +17,7 @@ import { toDateTimeInputValue } from "@/lib/format";
 import { useRequireAuth } from "@/lib/useRequireAuth";
 import { useLocale } from "@/lib/i18n";
 import { useUnit } from "@/lib/UnitContext";
-import { goalInputFromKm } from "@/lib/units";
+import { goalInputFromKm, goalKmFromInput } from "@/lib/units";
 import { nativeNavigate } from "@/lib/nativeNav";
 import { toast } from "sonner";
 import { useRouteId } from "@/lib/useRouteId";
@@ -166,7 +166,16 @@ export default function ChallengeEditContent() {
               disabled={stakeSelected && !prizeSelected}
               disabledHint={t.reward_mutually_exclusive}
             />
-            <PacerPicker value={pacerPaceSec} onChange={setPacerPaceSec} disabled={!loaded} />
+            <PacerPicker
+              value={pacerPaceSec}
+              onChange={setPacerPaceSec}
+              disabled={!loaded}
+              race={{
+                startAt: form.values.startAt,
+                endAt: form.values.endAt,
+                goalKm: goalKmFromInput(form.values.goalKm, unit),
+              }}
+            />
           </>
         }
         submitLabel={t.edit_btn}

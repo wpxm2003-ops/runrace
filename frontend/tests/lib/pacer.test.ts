@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   boardEntries,
+  formatPacerKm,
   formatPacerPace,
+  formatPacerProgressKm,
+  pacerDailyKm,
+  pacerFinishAt,
+  pacerForecast,
   pacerInsertIndex,
+  pacerKmAt,
+  pacerLevel,
   pacerOutcome,
   visibleBoardEntries,
 } from "@/lib/pacer";
@@ -135,5 +142,103 @@ describe("pacerOutcome", () => {
   it("is behind when only the pacer finished", () => {
     const o = pacerOutcome(member("me", 7), pacer(10, T2));
     expect(o).toEqual({ result: "behind", gapSec: null, gapKm: 3 });
+  });
+});
+
+// 백엔드 PacerTest와 같은 예시값 — 두 계산이 어긋나면 폼 미리보기가 실제 레이스와 달라진다.
+describe("pacer rule (mirrors backend Pacer.java)", () => {
+  /** 토요일 00:00 KST. */
+  const SAT = Date.parse("2026-12-05T00:00:00+09:00");
+  /** 일요일 23:59:59 KST — 공개 주말 레이스와 같은 모양. */
+  const SUN_END = Date.parse("2026-12-06T23:59:59+09:00");
+  const HOUR = 3_600_000;
+  const DAY = 24 * HOUR;
+
+  it("runs 30 minutes a day: 7:30 → 4km, 6:30 → ~4.6km, 5:30 → ~5.5km", () => {
+    expect(pacerDailyKm(450)).toBe(4);
+    expect(formatPacerKm(pacerDailyKm(450), "km")).toBe("4km");
+    expect(formatPacerKm(pacerDailyKm(390), "km")).toBe("4.6km");
+    expect(formatPacerKm(pacerDailyKm(330), "km")).toBe("5.5km");
+    expect(formatPacerKm(pacerDailyKm(450), "mi")).toBe("2.5mi");
+  });
+
+  it("labels each pace with an intensity", () => {
+    expect(pacerLevel(450)).toBe("easy");
+    expect(pacerLevel(390)).toBe("normal");
+    expect(pacerLevel(330)).toBe("fast");
+    expect(pacerLevel(400)).toBeNull();
+  });
+
+  it("accumulates evenly inside each 24h slot", () => {
+    expect(pacerKmAt(SAT, SUN_END, 450, SAT - 3 * HOUR)).toBe(0);
+    expect(pacerKmAt(SAT, SUN_END, 450, SAT + DAY)).toBeCloseTo(4, 3);
+    expect(pacerKmAt(SAT, SUN_END, 450, SAT + 6 * HOUR)).toBeCloseTo(1, 3);
+  });
+
+  it("fills a whole day's distance even in a short last slot", () => {
+    const start = Date.parse("2026-12-04T14:00:00+09:00");
+    const end = start + 9 * HOUR;
+    expect(pacerKmAt(start, end, 450, start + 270 * 60_000)).toBeCloseTo(2, 3);
+    expect(pacerKmAt(start, end, 450, end)).toBeCloseTo(4, 3);
+  });
+
+  it("stops at the end of the race", () => {
+    expect(pacerKmAt(SAT, SUN_END, 450, SUN_END)).toBeCloseTo(8, 3);
+    expect(pacerKmAt(SAT, SUN_END, 450, SUN_END + 3 * DAY)).toBeCloseTo(8, 3);
+  });
+
+  it("finishes at the end of the slot when the goal lands on a slot boundary", () => {
+    expect(pacerFinishAt(SAT, SUN_END, 8, 450)).toBe(SUN_END);
+  });
+
+  it("keeps adding slots when the race has no end", () => {
+    expect(pacerFinishAt(SAT, null, 12, 450)).toBe(SAT + 3 * DAY);
+  });
+
+  it("finishes a weekend 10km on day 2 at 5:30", () => {
+    const finish = pacerFinishAt(SAT, SUN_END, 10, 330)!;
+    expect(finish).toBeGreaterThan(SAT + DAY);
+    expect(finish).toBeLessThan(SUN_END);
+  });
+
+  it("7-day 30km: 7:30 ends at 28km, 6:30 finishes on the last day", () => {
+    const end = SAT + 7 * DAY;
+    expect(pacerFinishAt(SAT, end, 30, 450)).toBeNull();
+    const finish = pacerFinishAt(SAT, end, 30, 390)!;
+    expect(finish).toBeGreaterThan(end - DAY);
+    expect(finish).toBeLessThanOrEqual(end);
+  });
+});
+
+describe("pacerForecast", () => {
+  const START = "2026-12-05T00:00";
+  const WEEK_END = "2026-12-12T00:00";
+
+  it("says how far the pacer gets when it can't finish", () => {
+    expect(pacerForecast(START, WEEK_END, 30, 450)).toEqual({ kind: "short", finalKm: 28 });
+    expect(pacerForecast(START, "2026-12-06T23:59", 10, 450)).toEqual({ kind: "short", finalKm: 8 });
+  });
+
+  it("says which day the pacer finishes", () => {
+    expect(pacerForecast(START, WEEK_END, 30, 390)).toEqual({ kind: "finish", day: 7 });
+    expect(pacerForecast(START, "2026-12-06T23:59", 10, 330)).toEqual({ kind: "finish", day: 2 });
+    expect(pacerForecast(START, WEEK_END, 8, 450)).toEqual({ kind: "finish", day: 2 });
+  });
+
+  it("hides when the period or goal is missing", () => {
+    expect(pacerForecast(START, "", 30, 450)).toBeNull();
+    expect(pacerForecast("", WEEK_END, 30, 450)).toBeNull();
+    expect(pacerForecast(START, WEEK_END, Number.NaN, 450)).toBeNull();
+    expect(pacerForecast(START, WEEK_END, 0, 450)).toBeNull();
+    expect(pacerForecast(WEEK_END, START, 30, 450)).toBeNull();
+    expect(pacerForecast(START, WEEK_END, 30, 0)).toBeNull();
+  });
+});
+
+describe("formatPacerProgressKm", () => {
+  it("shows one decimal, rounded down so it never looks finished early", () => {
+    expect(formatPacerProgressKm("12.000", "km")).toBe("12.0km");
+    expect(formatPacerProgressKm("29.970", "km")).toBe("29.9km");
+    expect(formatPacerProgressKm(4.6, "km")).toBe("4.6km");
   });
 });

@@ -53,6 +53,8 @@ describe("ChallengeLeaderboard with a pacer bot", () => {
     const row = screen.getByTestId("pacer-row");
     expect(within(row).getByText(`페이서 7'30"/km`)).toBeTruthy();
     expect(within(row).getByText("봇")).toBeTruthy();
+    // 진행 거리와 하루 거리로 "어떤 상대인지" 보여 준다.
+    expect(within(row).getByText("오늘까지 4.0km · 하루 4km씩 · 순위 밖")).toBeTruthy();
     // 봇에는 콕 찌르기 버튼이 없다(푸시 대상이 아니다).
     expect(within(row).queryByText(/콕/)).toBeNull();
     // 사람 순위는 1, 2 그대로 — 페이서가 2위를 차지하지 않는다.
@@ -73,6 +75,7 @@ describe("ChallengeLeaderboard with a pacer bot", () => {
     );
     expect(screen.getByText(`🤖 페이서(7'30"/km)까지 3.00 km! 다음 레이스에서 따라잡아요.`))
       .toBeTruthy();
+    expect(screen.getByText("최종 8.0km · 하루 4km씩 · 순위 밖")).toBeTruthy();
   });
 
   it("renders no pacer row when the race has none", () => {

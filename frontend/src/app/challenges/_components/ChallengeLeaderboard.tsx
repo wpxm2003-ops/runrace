@@ -14,7 +14,10 @@ import { useCollapsibleList } from "@/lib/useCollapsibleList";
 import type { ChallengeMember, PacerInfo } from "@/lib/api/types";
 import {
   boardEntries,
+  formatPacerKm,
   formatPacerPace,
+  formatPacerProgressKm,
+  pacerDailyKm,
   pacerOutcome,
   visibleBoardEntries,
 } from "@/lib/pacer";
@@ -197,14 +200,29 @@ const MemberRow = memo(function MemberRow({
 const PacerBoardRow = memo(function PacerBoardRow({
   pacer,
   goalKm,
+  hasStarted,
+  hasEnded,
 }: {
   pacer: PacerInfo;
   goalKm: number;
+  hasStarted: boolean;
+  hasEnded: boolean;
 }) {
   const { unit } = useUnit();
   const { t, locale } = useLocale();
   const pct = Math.min(100, Math.max(0, Number(pacer.progressPercent) || 0));
   const pctLabel = Number.isInteger(pct) ? String(pct) : pct.toFixed(1);
+  // 하루치 거리는 서버가 내려준 하루 달리는 시간 기준(없으면 30분).
+  const daily = formatPacerKm(
+    pacerDailyKm(pacer.paceSecPerKm, (pacer.dailyRunMinutes || 30) * 60),
+    unit,
+  );
+  const progress = formatPacerProgressKm(pacer.totalKm, unit);
+  const desc = !hasStarted
+    ? t.pacer_row_desc_upcoming(daily)
+    : hasEnded
+    ? t.pacer_row_desc_final(progress, daily)
+    : t.pacer_row_desc(progress, daily);
 
   return (
     <div
@@ -226,7 +244,7 @@ const PacerBoardRow = memo(function PacerBoardRow({
               </span>
             </div>
             <div className="mt-0.5 text-[11px] text-zinc-500">
-              {t.pacer_row_desc(pacer.dailyRunMinutes)}
+              {desc}
             </div>
             {pacer.finished ? (
               <div className="mt-0.5 text-[11px] font-medium text-zinc-500">
@@ -398,7 +416,15 @@ export const ChallengeLeaderboard = memo(function ChallengeLeaderboard({
         <div className="flex flex-col gap-3">
           {entries.map((entry) => {
             if (entry.kind === "pacer") {
-              return <PacerBoardRow key="pacer" pacer={entry.pacer} goalKm={goalKm} />;
+              return (
+                <PacerBoardRow
+                  key="pacer"
+                  pacer={entry.pacer}
+                  goalKm={goalKm}
+                  hasStarted={hasStarted}
+                  hasEnded={hasEnded}
+                />
+              );
             }
             const m = entry.member;
             const idx = entry.index;
