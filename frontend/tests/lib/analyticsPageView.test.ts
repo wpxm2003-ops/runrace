@@ -59,10 +59,10 @@ describe("trackPageView", () => {
   it("같은 경로에서 UTM만 바뀌면 새 page_view로 보지 않는다", async () => {
     const { trackPageView } = await freshAnalytics();
 
-    await trackPageView("https://runrace.co.kr/?utm_source=a", "");
-    await trackPageView("https://runrace.co.kr/?utm_source=b", "");
+    await trackPageView("https://runrace.co.kr/?utm_source=blind", "");
+    await trackPageView("https://runrace.co.kr/?utm_source=geeknews", "");
 
-    expect(pageViews()).toEqual([{ page_location: "https://runrace.co.kr/?utm_source=a", page_referrer: "" }]);
+    expect(pageViews()).toEqual([{ page_location: "https://runrace.co.kr/?utm_source=blind", page_referrer: "" }]);
   });
 
   it("첫 화면의 referrer도 정제한다", async () => {

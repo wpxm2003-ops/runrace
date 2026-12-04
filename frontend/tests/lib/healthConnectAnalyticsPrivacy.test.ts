@@ -43,8 +43,8 @@ describe("sanitizeAnalyticsUrl (GA4 page_location·page_referrer)", () => {
     });
 
     it("UTM 값에 인코딩된 경로가 있으면 버린다(1겹·2겹 모두)", () => {
-      expect(S("https://runrace.co.kr/?utm_campaign=%2Fworkouts%2F123&utm_source=kakao")).toBe(
-        "https://runrace.co.kr/?utm_source=kakao",
+      expect(S("https://runrace.co.kr/?utm_campaign=%2Fworkouts%2F123&utm_source=geeknews")).toBe(
+        "https://runrace.co.kr/?utm_source=geeknews",
       );
       expect(S("https://runrace.co.kr/?utm_campaign=%252Fworkouts%252F123")).toBe("https://runrace.co.kr/");
       expect(S("https://runrace.co.kr/?utm_medium=a%20b")).toBe("https://runrace.co.kr/");
@@ -56,15 +56,31 @@ describe("sanitizeAnalyticsUrl (GA4 page_location·page_referrer)", () => {
     expect(S("https://runrace.co.kr/workouts/view?id=123&inv=9")).toBe("https://runrace.co.kr/workouts/_");
   });
 
-  it("UTM은 source·medium·campaign만, 값이 ^[a-z0-9_-]{1,40}$일 때만 남긴다", () => {
+  it("UTM은 source·medium·campaign의 고정 캠페인 코드만 남긴다", () => {
     expect(
-      S("https://runrace.co.kr/?utm_source=geeknews&return=%2Fx&utm_medium=show_gn&utm_campaign=launch&utm_content=a"),
-    ).toBe("https://runrace.co.kr/?utm_source=geeknews&utm_medium=show_gn&utm_campaign=launch");
-    for (const value of ["disquiet", "geeknews", "launch", "show_gn", "invite", "community", "winter-2026"]) {
+      S("https://runrace.co.kr/?utm_source=geeknews&return=%2Fx&utm_medium=community&utm_campaign=show_gn&utm_content=a"),
+    ).toBe("https://runrace.co.kr/?utm_source=geeknews&utm_medium=community&utm_campaign=show_gn");
+    for (const value of ["blind", "dc", "dcinside", "disquiet", "geeknews", "invite", "runrace_web"]) {
       expect(S(`https://runrace.co.kr/?utm_source=${value}`)).toBe(`https://runrace.co.kr/?utm_source=${value}`);
     }
-    expect(S("https://runrace.co.kr/?utm_source=Kakao")).toBe("https://runrace.co.kr/");
-    expect(S(`https://runrace.co.kr/?utm_campaign=${"a".repeat(41)}`)).toBe("https://runrace.co.kr/");
+    for (const value of ["community", "home_intro", "app_banner"]) {
+      expect(S(`https://runrace.co.kr/?utm_medium=${value}`)).toBe(`https://runrace.co.kr/?utm_medium=${value}`);
+    }
+    for (const value of ["launch", "show_gn"]) {
+      expect(S(`https://runrace.co.kr/?utm_campaign=${value}`)).toBe(`https://runrace.co.kr/?utm_campaign=${value}`);
+    }
+  });
+
+  it("목록에 없는 UTM 값·식별자 같은 값은 버린다", () => {
+    expect(S("https://runrace.co.kr/?utm_source=kakao")).toBe("https://runrace.co.kr/");
+    expect(S("https://runrace.co.kr/?utm_source=Geeknews")).toBe("https://runrace.co.kr/");
+    expect(S("https://runrace.co.kr/?utm_campaign=123")).toBe("https://runrace.co.kr/");
+    // 초대 링크의 레이스 ID 캠페인 — source는 남고 campaign은 버린다.
+    expect(S("https://runrace.co.kr/challenges/5?utm_source=invite&utm_campaign=race:5")).toBe(
+      "https://runrace.co.kr/challenges/5?utm_source=invite",
+    );
+    // 다른 키의 값은 그 키에서만 허용된다.
+    expect(S("https://runrace.co.kr/?utm_medium=launch")).toBe("https://runrace.co.kr/");
   });
 
   it("프래그먼트를 지운다", () => {

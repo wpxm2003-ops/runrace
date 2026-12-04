@@ -34,6 +34,7 @@ let authGeneration = 0;
  */
 let loggingOut = false;
 const logoutListeners = new Set<() => void>();
+const logoutFailedListeners = new Set<() => void>();
 
 export function currentAuthGeneration(): number {
   return authGeneration;
@@ -51,10 +52,30 @@ export function beginLogout(): void {
   for (const listener of logoutListeners) listener();
 }
 
-/** 로그아웃 끝(signOut 성공·실패 모두) — 상태를 풀고 토큰을 한 번 더 지운다. */
-export function endLogout(): void {
+/**
+ * 로그아웃 끝(signOut 성공·실패 모두) — 상태를 풀고 토큰을 한 번 더 지운다.
+ * 실패면 구독자(AuthProvider)가 남아 있는 Firebase 사용자로 상태를 되돌려 다시 시도할 수 있게 한다.
+ */
+export function endLogout(succeeded = true): void {
   loggingOut = false;
   clearAccessToken();
+  if (!succeeded) for (const listener of logoutFailedListeners) listener();
+}
+
+/** signOut이 실패했을 때 알림을 받는다. */
+export function onLogoutFailed(listener: () => void): () => void {
+  logoutFailedListeners.add(listener);
+  return () => {
+    logoutFailedListeners.delete(listener);
+  };
+}
+
+/**
+ * 인증 요청 도중 로그아웃이 시작됐는지. 요청을 시작할 때 잡은 세대와 지금이 다르거나
+ * 로그아웃 중이면 true — 이전 계정 토큰으로 요청을 보내거나 다시 시도하지 않는다.
+ */
+export function isAuthStale(generation: number): boolean {
+  return loggingOut || generation !== authGeneration;
 }
 
 /** 로그아웃이 시작되는 순간 알림을 받는다(사용자 상태를 즉시 null로 내리는 용도). */

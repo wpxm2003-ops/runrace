@@ -8,6 +8,7 @@ import {
   storeAccessToken,
   clearAccessToken,
   currentAuthGeneration,
+  isAuthStale,
   isLoggingOut,
 } from "@/lib/accessToken";
 import { compressImageForUpload } from "@/lib/compressImage";
@@ -111,10 +112,21 @@ export async function publicPost<T>(path: string, body: unknown): Promise<T> {
  * 저장된 자체 JWT를 우선 사용한다. 없거나 forceRefresh이면 Firebase 토큰으로 폴백.
  * forceRefresh=true는 JWT 만료 후 재발급 경로에서만 사용한다.
  */
+/** 진행 중인 인증 요청을 로그아웃 때문에 멈출 때 던진다(로그인 화면으로 보내지 않는다). */
+function loggedOutError(): ApiError {
+  return new ApiError(401, apiErrorTexts().loginRequired);
+}
+
+/** 요청을 시작할 때 잡은 인증 세대가 바뀌었거나 로그아웃 중이면 멈춘다. */
+function assertAuthCurrent(generation: number): void {
+  if (isAuthStale(generation)) throw loggedOutError();
+}
+
 async function authHeaders(user: User, forceRefresh = false, signal?: AbortSignal) {
   throwIfAborted(signal);
   // 로그아웃 중에는 이전 계정 인증(저장 JWT·Firebase 토큰)으로 요청하지 않는다.
-  if (isLoggingOut()) throw new ApiError(401, apiErrorTexts().loginRequired);
+  const generation = currentAuthGeneration();
+  assertAuthCurrent(generation);
   if (!forceRefresh) {
     const stored = getAccessToken();
     // localStorage JWT는 함께 저장한 Firebase UID가 호출자의 UID와 정확히 같을 때만 쓴다.
@@ -124,6 +136,8 @@ async function authHeaders(user: User, forceRefresh = false, signal?: AbortSigna
     }
   }
   const idToken = await waitForWithSignal(user.getIdToken(forceRefresh), signal);
+  // 토큰을 기다리는 사이 로그아웃이 시작됐으면 이전 계정 토큰을 돌려주지 않는다.
+  assertAuthCurrent(generation);
   return { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` };
 }
 
@@ -141,6 +155,8 @@ export async function exchangeFirebaseTokenForJwt(
   // 이 교환이 시작된 인증 세대. 끝나기 전에 로그아웃이 시작되면 결과를 버린다.
   const generation = currentAuthGeneration();
   const firebaseToken = await waitForWithSignal(user.getIdToken(forceRefresh), signal);
+  // 토큰을 기다리는 사이 로그아웃이 시작됐으면 교환 요청을 보내지 않는다.
+  if (isAuthStale(generation)) return;
   const res = await fetch(apiUrl("/api/auth/login"), {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${firebaseToken}` },
@@ -263,12 +279,20 @@ export async function publicFetch<T>(
 
   // 저장된 JWT가 있으면 user 객체 없이도 인증 헤더를 즉시 구성한다.
   // → 콜드 스타트에서 Firebase 초기화 전에도 인증된 fetch 가능.
+  const generation = currentAuthGeneration();
   const storedToken = getAccessToken();
   if (storedToken && (!user || getStoredAuthUid() === user.uid)) {
     headers.Authorization = `Bearer ${storedToken}`;
   } else if (user && !isLoggingOut()) {
-    Object.assign(headers, await authHeaders(user));
+    try {
+      Object.assign(headers, await authHeaders(user));
+    } catch (e) {
+      // 토큰을 기다리는 사이 로그아웃이 시작됐으면 공개 조회는 익명으로 계속한다.
+      if (!isAuthStale(generation)) throw e;
+    }
   }
+  // 인증 헤더를 준비하는 사이 로그아웃이 시작됐으면 이전 계정 헤더를 버리고 익명으로 보낸다.
+  if (isAuthStale(generation)) delete headers.Authorization;
 
   const res = await fetch(url, { method: "GET", headers, cache: "no-store" });
   await throwIfNotOk(res);
@@ -300,12 +324,18 @@ export async function apiFetch<T>(
   const method = opts.method ?? "GET";
   const body = opts.body ? JSON.stringify(opts.body) : undefined;
 
+  // 요청을 시작한 인증 세대. 토큰 준비·전송·재시도 사이에 로그아웃이 시작되면 멈춘다.
+  const generation = currentAuthGeneration();
+  assertAuthCurrent(generation);
   let headers = await authHeaders(opts.user, false, opts.signal);
+  assertAuthCurrent(generation);
   let res = await fetch(url, { method, headers, body, cache: "no-store", signal: opts.signal });
 
   if (res.status === 401) {
     // JWT 만료 → Firebase로 새 JWT 발급 후 재시도
+    assertAuthCurrent(generation);
     headers = await refreshAccessToken(opts.user, opts.signal);
+    assertAuthCurrent(generation);
     res = await fetch(url, { method, headers, body, cache: "no-store", signal: opts.signal });
   }
 

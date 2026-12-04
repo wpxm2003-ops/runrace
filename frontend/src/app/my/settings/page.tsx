@@ -73,7 +73,7 @@ function MySettingsContent({ user }: { user: User }) {
             });
             if (!ok) return;
             await deleteAccount(user);
-            await logout();
+            if ((await logout()) === "failed") toast.error(t.logout_failed);
           }}
           className="min-h-12 w-full border-t border-line px-4 text-left text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
         >

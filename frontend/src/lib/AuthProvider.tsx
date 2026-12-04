@@ -7,7 +7,7 @@ import {
   useEffect,
   useState,
 } from "react";
-import { clearAccessToken, isLoggingOut, onLogoutStart } from "./accessToken";
+import { clearAccessToken, isLoggingOut, onLogoutFailed, onLogoutStart } from "./accessToken";
 import { auth } from "./firebase";
 import { useIsomorphicLayoutEffect } from "./useIsomorphicLayoutEffect";
 
@@ -78,6 +78,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let unsub: (() => void) | undefined;
     // 로그아웃을 시작하는 즉시 사용자 상태를 내린다 — signOut이 끝날 때까지 기다리지 않는다.
     const unsubLogout = onLogoutStart(() => setState({ user: null, loading: false, hint: false }));
+    // signOut이 실패하면 남아 있는 Firebase 사용자로 되돌려 다시 로그아웃할 수 있게 한다.
+    const unsubLogoutFailed = onLogoutFailed(() => {
+      const current = auth.currentUser;
+      syncAuthHint(current);
+      setState({ user: current, loading: false, hint: false });
+    });
 
     void auth.authStateReady().then(() => {
       const current = isLoggingOut() ? null : auth.currentUser;
@@ -95,6 +101,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       unsub?.();
       unsubLogout();
+      unsubLogoutFailed();
     };
   }, []);
 

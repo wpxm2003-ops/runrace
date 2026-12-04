@@ -95,7 +95,9 @@ export function AppHeader() {
       toast.error(t.logout_blocked_workout_active);
       return;
     }
-    void logout();
+    void logout().then((result) => {
+      if (result === "failed") toast.error(t.logout_failed);
+    });
   }
 
   return (

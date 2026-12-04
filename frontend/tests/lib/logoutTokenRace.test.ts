@@ -5,16 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   firebaseAuth: { currentUser: null as { uid: string } | null },
   signOut: vi.fn(),
+  nativeNavigate: vi.fn(),
 }));
 
 vi.mock("@/lib/firebase", () => ({ auth: state.firebaseAuth }));
 vi.mock("firebase/auth", () => ({ signOut: state.signOut }));
-vi.mock("@/lib/nativeNav", () => ({ nativeNavigate: vi.fn() }));
+vi.mock("@/lib/nativeNav", () => ({ nativeNavigate: state.nativeNavigate }));
 vi.mock("@/lib/AuthProvider", () => ({ AUTH_HINT_KEY: "runrace_auth_hint" }));
 vi.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: () => false } }));
 
 import { getAccessToken, isLoggingOut, onLogoutStart, storeAccessToken } from "@/lib/accessToken";
-import { exchangeFirebaseTokenForJwt, publicFetch } from "@/lib/api/client";
+import { apiFetch, exchangeFirebaseTokenForJwt, publicFetch } from "@/lib/api/client";
 import { fetchChallengeWorkouts } from "@/lib/api/challenges";
 import { fetchWorkoutShare } from "@/lib/api/workouts";
 import { logout } from "@/lib/auth";
@@ -37,6 +38,7 @@ beforeEach(() => {
   localStorage.clear();
   state.firebaseAuth.currentUser = null;
   state.signOut.mockReset();
+  state.nativeNavigate.mockReset();
 });
 
 afterEach(() => {
@@ -118,14 +120,31 @@ describe("로그아웃과 토큰 교환 경합", () => {
     off();
   });
 
-  it("signOut이 실패해도 로그아웃 상태를 풀고 토큰을 지운다", async () => {
+  it("signOut이 실패하면 'failed'를 돌려주고 홈으로 가지 않으며, 상태를 풀고 토큰을 지운다(다시 시도 가능)", async () => {
     storeAccessToken("jwt-a", "user-a");
-    state.signOut.mockRejectedValue(new Error("network"));
+    state.signOut.mockRejectedValueOnce(new Error("network"));
 
-    await logout();
+    await expect(logout()).resolves.toBe("failed");
 
     expect(isLoggingOut()).toBe(false);
     expect(getAccessToken()).toBeNull();
+    expect(state.nativeNavigate).not.toHaveBeenCalled();
+
+    state.signOut.mockResolvedValueOnce(undefined);
+    await expect(logout()).resolves.toBe("done");
+    expect(state.nativeNavigate).toHaveBeenCalledWith("/");
+  });
+
+  it("진행 중에 로그아웃을 또 누르면 막는다", async () => {
+    const signOutDone = deferred<void>();
+    state.signOut.mockImplementation(() => signOutDone.promise);
+
+    const first = logout();
+    await expect(logout()).resolves.toBe("busy");
+    signOutDone.resolve();
+
+    await expect(first).resolves.toBe("done");
+    expect(state.signOut).toHaveBeenCalledTimes(1);
   });
 
   it("signOut이 끝난 뒤에도 토큰을 다시 지운다", async () => {
@@ -156,5 +175,66 @@ describe("공개 조회는 항상 익명", () => {
     for (const call of fetchMock.mock.calls as unknown as [string, RequestInit][]) {
       expect((call[1].headers as Record<string, string>).Authorization).toBeUndefined();
     }
+  });
+});
+
+describe("로그아웃 중 이미 진행 중이던 인증 요청", () => {
+  it("Firebase 토큰을 기다리던 요청은 로그아웃이 시작되면 보내지 않는다", async () => {
+    const token = deferred<string>();
+    const slowUser = { uid: "user-a", getIdToken: vi.fn(() => token.promise) } as unknown as User;
+    const fetchMock = vi.fn(async () => okJson([]));
+    vi.stubGlobal("fetch", fetchMock);
+    const signOutDone = deferred<void>();
+    state.signOut.mockImplementation(() => signOutDone.promise);
+
+    const request = apiFetch("/api/challenges/5/pending-approvals", { user: slowUser, redirectOn401: false });
+    const loggingOut = logout();
+    token.resolve("firebase-user-a");
+
+    await expect(request).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    signOutDone.resolve();
+    await loggingOut;
+  });
+
+  it("401 뒤 재시도 직전에 로그아웃이 시작되면 다시 보내지 않는다", async () => {
+    storeAccessToken("jwt-a", "user-a");
+    const first = deferred<Response>();
+    const fetchMock = vi.fn(() => first.promise);
+    vi.stubGlobal("fetch", fetchMock);
+    const signOutDone = deferred<void>();
+    state.signOut.mockImplementation(() => signOutDone.promise);
+
+    const request = apiFetch("/api/challenges/5/pending-approvals", { user: userA, redirectOn401: false });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const loggingOut = logout();
+    first.resolve(new Response("expired", { status: 401 }));
+
+    await expect(request).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    signOutDone.resolve();
+    await loggingOut;
+  });
+
+  it("공개 조회는 헤더를 준비하는 사이 로그아웃이 시작되면 익명으로 보낸다", async () => {
+    const token = deferred<string>();
+    const slowUser = { uid: "user-a", getIdToken: vi.fn(() => token.promise) } as unknown as User;
+    const fetchMock = vi.fn(async () => okJson({}));
+    vi.stubGlobal("fetch", fetchMock);
+    const signOutDone = deferred<void>();
+    state.signOut.mockImplementation(() => signOutDone.promise);
+
+    const request = publicFetch("/api/challenges/5", slowUser);
+    const loggingOut = logout();
+    token.resolve("firebase-user-a");
+    await request;
+
+    const headers = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers as Record<string, string>;
+    expect(headers.Authorization).toBeUndefined();
+
+    signOutDone.resolve();
+    await loggingOut;
   });
 });

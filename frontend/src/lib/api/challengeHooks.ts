@@ -3,8 +3,10 @@
  * stale-while-revalidate — 캐시된 데이터를 즉시 보여주고 백그라운드에서 갱신한다.
  * 쓰기(참여/투표/기록 등) 후에는 각 invalidate* 헬퍼로 즉시 재검증한다.
  */
-import useSWR from "swr";
+import { useCallback, useEffect, useState } from "react";
+import useSWR, { unstable_serialize } from "swr";
 import useSWRInfinite from "swr/infinite";
+import { ApiError } from "./apiError";
 import { appMutate, getAppCacheKeys } from "@/lib/swrMutate";
 import type { User } from "firebase/auth";
 import type { ChallengeDetail } from "./types";
@@ -107,6 +109,9 @@ export function useChallengeDetail(id: number | null, user?: User | null, livePo
     () => fetchChallengeDetail(id!, user),
     {
       ...LIVE_CONFIG,
+      // 계정·레이스가 바뀔 때 이전 상세(isMember 포함)를 들고 있지 않는다 — 승인 카드 조회 여부가
+      // 이전 계정의 구성원 여부로 정해지지 않게.
+      keepPreviousData: false,
       // preload(onPointerDown)로 시작된 in-flight 요청을 재활용할 수 있도록 dedup 허용.
       // LIVE_CONFIG의 0은 매 진입마다 새 요청을 강제하지만 preload와 충돌한다.
       dedupingInterval: 3000,
@@ -249,15 +254,81 @@ export function useHeadToHead(
   return useGatedChallengeResource(challengeId, user, enabled, "head-to-head", fetchHeadToHead);
 }
 
-// ── 실내러닝 승인 (레이스 참여·시작 후에만) ──────────────────────────────────
+// ── 실내러닝·가져온 기록 승인 카드 (레이스 참여·시작 후에만) ─────────────────────
+type ApprovalSegment = "pending-approvals" | "rejected-approvals";
+
+/** 승인 카드 응답은 구성원만 받는다 — 401·403이면 캐시와 화면에서 모두 내린다. */
+function isAccessDenied(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403);
+}
+
+/** 현재 사용자가 아닌 계정의 승인 카드 캐시를 지운다(계정이 바뀔 때). */
+function clearOtherUsersApprovalCaches(currentUid: string | null) {
+  void appMutate(
+    (key) =>
+      Array.isArray(key)
+      && key[0] === "challenge"
+      && (key[2] === "pending-approvals" || key[2] === "rejected-approvals")
+      && key[3] !== currentUid,
+    undefined,
+    { revalidate: false },
+  );
+}
+
+/**
+ * 승인 대기·반려 카드. 가져온(Health Connect) 기록의 거리·시간·출처 앱이 담기므로
+ * - localStorage 지속 캐시에 남기지 않고(swrCacheProvider), 키가 바뀌면 이전 값을 들고 있지 않으며,
+ * - 이번 마운트에서 현재 uid·레이스 키로 서버 조회에 성공한 뒤에만 카드를 돌려준다.
+ * - 401·403이면 이 키의 캐시를 지우고 카드를 내린다. 계정이 바뀌면 다른 계정의 카드 캐시도 지운다.
+ * 투표 직후의 낙관적 갱신(mutate, revalidate:false)은 확인된 현재 키 안에서만 보인다.
+ */
+function useApprovalCards<T>(
+  challengeId: number | null,
+  user: User | null,
+  enabled: boolean,
+  segment: ApprovalSegment,
+  fetcher: (challengeId: number, user: User) => Promise<T[]>,
+) {
+  const uid = user?.uid ?? null;
+  const key = enabled && challengeId != null && user ? (["challenge", challengeId, segment, user.uid] as const) : null;
+  const serialized = key ? unstable_serialize(key) : null;
+  const [confirmedKey, setConfirmedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    clearOtherUsersApprovalCaches(uid);
+  }, [uid]);
+
+  const swr = useSWR(key, () => fetcher(challengeId!, user!), {
+    ...PRIVATE_RESPONSE_CONFIG,
+    // 마운트마다 실제로 다시 받아야 "이번에 서버가 확인했다"를 알 수 있다.
+    dedupingInterval: 0,
+    onSuccess: () => setConfirmedKey(serialized),
+    onError: (error: unknown) => {
+      if (!isAccessDenied(error)) return;
+      setConfirmedKey(null);
+      void appMutate(key, undefined, { revalidate: false });
+    },
+  });
+
+  const confirmed = serialized != null && confirmedKey === serialized;
+  const { mutate } = swr;
+  const mutateCurrent = useCallback<typeof mutate>(
+    (...args) => (confirmed ? mutate(...args) : Promise.resolve(undefined)),
+    [confirmed, mutate],
+  );
+  return {
+    data: confirmed && !isAccessDenied(swr.error) ? swr.data : undefined,
+    error: swr.error,
+    mutate: mutateCurrent,
+  };
+}
+
 export function usePendingApprovals(
   challengeId: number | null,
   user: User | null,
   enabled: boolean,
 ) {
-  return useGatedChallengeResource(
-    challengeId, user, enabled, "pending-approvals", fetchPendingApprovals,
-  );
+  return useApprovalCards(challengeId, user, enabled, "pending-approvals", fetchPendingApprovals);
 }
 
 export function useRejectedApprovals(
@@ -265,9 +336,7 @@ export function useRejectedApprovals(
   user: User | null,
   enabled: boolean,
 ) {
-  return useGatedChallengeResource(
-    challengeId, user, enabled, "rejected-approvals", fetchRejectedApprovals,
-  );
+  return useApprovalCards(challengeId, user, enabled, "rejected-approvals", fetchRejectedApprovals);
 }
 
 // ── 활성 방 개수 ─────────────────────────────────────────────────────────────

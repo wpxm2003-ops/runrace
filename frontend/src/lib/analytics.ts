@@ -83,17 +83,28 @@ function normalizeAnalyticsPath(rawPath: string): string {
   return decoded;
 }
 
-/** GA4로 넘겨도 되는 쿼리 — 유입 측정용 세 개만. 나머지(return·id·inv·utm_content 등)는 버린다. */
-const ALLOWED_QUERY_KEYS = new Set(["utm_source", "utm_medium", "utm_campaign"]);
+/**
+ * GA4로 넘겨도 되는 쿼리와 값 — 우리가 링크에 붙이는 고정 캠페인 코드만 남기고 나머지는 버린다
+ * (return·id·inv·utm_content, 목록에 없는 값, 초대 링크의 `race:<id>` 같은 식별자 포함).
+ * 출처: docs/marketing 초안(blind·dcinside), docs/analytics-events.md 유입 표(community·
+ * runrace_web·home_intro·app_banner·invite), 런칭 글(disquiet·geeknews·launch·show_gn).
+ * 새 캠페인 코드를 쓰려면 여기에 먼저 추가한다(docs/analytics-events.md).
+ */
+const ALLOWED_UTM_VALUES: Readonly<Record<string, ReadonlySet<string>>> = {
+  utm_source: new Set(["blind", "dc", "dcinside", "disquiet", "geeknews", "invite", "runrace_web"]),
+  utm_medium: new Set(["community", "home_intro", "app_banner"]),
+  utm_campaign: new Set(["launch", "show_gn"]),
+};
 
-/** UTM 값은 짧은 소문자 코드만(disquiet·geeknews·launch·show_gn·invite·community 등). 나머지는 버린다. */
-const SAFE_UTM_VALUE = /^[a-z0-9_-]{1,40}$/;
+function isAllowedUtm(key: string, value: string): boolean {
+  return ALLOWED_UTM_VALUES[key]?.has(value) ?? false;
+}
 
 /**
  * GA4 page_location·page_referrer용 주소.
  * - 경로 인코딩을 최대 2겹 풀어 정규화하고, 운동 상세·공유 경로는 `/workouts/_`·`/workouts/_/share`
  *   템플릿으로 바꾼다. 더 깊거나 잘못된 인코딩이면 경로 전체를 버린다("/").
- * - 쿼리는 utm_source·utm_medium·utm_campaign만, 값이 `^[a-z0-9_-]{1,40}$`일 때만 남긴다.
+ * - 쿼리는 utm_source·utm_medium·utm_campaign만, 값이 고정 캠페인 코드 목록에 있을 때만 남긴다.
  *   로그인 복귀 경로(?return=/workouts/123)나 인코딩된 기록 주소가 새지 않게.
  * - 프래그먼트를 지운다.
  * 해석할 수 없는 값은 빈 문자열로 돌려준다(원문을 보내지 않는다).
@@ -105,7 +116,7 @@ export function sanitizeAnalyticsUrl(href: string): string {
     url.pathname = normalizeAnalyticsPath(url.pathname);
     const kept = new URLSearchParams();
     url.searchParams.forEach((value, key) => {
-      if (ALLOWED_QUERY_KEYS.has(key) && SAFE_UTM_VALUE.test(value)) kept.append(key, value);
+      if (isAllowedUtm(key, value)) kept.append(key, value);
     });
     const search = kept.toString();
     url.search = search ? `?${search}` : "";
