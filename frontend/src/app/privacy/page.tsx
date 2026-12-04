@@ -46,6 +46,26 @@ export default function PrivacyPage() {
       </section>
 
       <section className="mt-8">
+        <h2 className="text-base font-semibold">{t.privacy_hc_title}</h2>
+        <p className="mt-2 text-sm leading-relaxed">{t.privacy_hc_body}</p>
+        <ul className="mt-2 list-disc pl-5 text-sm leading-relaxed text-zinc-700">
+          <li>{t.privacy_hc_item1}</li>
+          <li>{t.privacy_hc_item2}</li>
+          <li>{t.privacy_hc_item3}</li>
+        </ul>
+        <p className="mt-2 text-sm leading-relaxed">{t.privacy_hc_not_read}</p>
+        <p className="mt-2 text-sm leading-relaxed">
+          <strong>{t.privacy_hc_purpose_label}</strong>: {t.privacy_hc_purpose}
+        </p>
+        <p className="mt-2 text-sm leading-relaxed">
+          <strong>{t.privacy_hc_stored_label}</strong>: {t.privacy_hc_stored}
+        </p>
+        <p className="mt-2 text-sm leading-relaxed">
+          <strong>{t.privacy_hc_retention_label}</strong>: {t.privacy_hc_retention}
+        </p>
+      </section>
+
+      <section className="mt-8">
         <h2 className="text-base font-semibold">{t.privacy_s6_title}</h2>
         <p className="mt-2 text-sm leading-relaxed">{t.privacy_s6_body}</p>
       </section>
