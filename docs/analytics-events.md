@@ -162,6 +162,8 @@ SPA 안에서 화면을 옮길 때의 `page_view`는 GA4 웹 스트림의 향상
 | `weekly_report_view` | — | `app/records/page.tsx` | 기록 화면에서 주간 통계 열기 |
 | `recap_card_saved` | — | `app/records/_components/MonthlyRecapCard.tsx` | 월간 리캡 카드 저장 |
 
+**Health Connect 가져오기는 GA4 이벤트를 보내지 않는다(2026-12-04).** 후보 수, 가져옴·충돌·건너뜀·교체 건수, 연결·권한 상태처럼 Health Connect에서 나온 값은 GA4에 로그인 UID와 함께 쌓이면 "건강 데이터를 분석에 쓰지 않는다"는 개인정보처리방침·Play 건강 데이터 선언과 어긋난다. 그래서 예전의 `health_connect_banner_open`·`health_connect_import`·`health_connect_connect`·`health_connect_disconnect`는 지웠다. 다시 넣지 말 것. 가져온 기록 수는 서버 `workout_session.external_source = 'HEALTH_CONNECT'`로 센다.
+
 ### 공유
 
 | 이벤트 | 파라미터 | 발생 위치 | 시점 |

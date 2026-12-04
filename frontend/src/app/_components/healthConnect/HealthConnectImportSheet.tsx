@@ -10,7 +10,6 @@ import { SheetHeader } from "@/app/_components/ui/SheetHeader";
 import { importWorkouts } from "@/lib/api";
 import type { WorkoutImportConflictWith, WorkoutImportItem, WorkoutImportResponse } from "@/lib/api/types";
 import { invalidateWorkoutLists } from "@/lib/api/workoutHooks";
-import { track } from "@/lib/analytics";
 import { formatDateTimeMinute } from "@/lib/format";
 import {
   IMPORT_BATCH_SIZE,
@@ -139,12 +138,6 @@ export function HealthConnectImportSheet({
     setLastSyncedAt(user.uid, new Date());
     invalidateImportedYears(user.uid);
     const count = merged.imported.length;
-    void track("health_connect_import", {
-      imported: count,
-      conflicts: merged.conflicts.length,
-      skipped: merged.skipped.length,
-      replaced: toImport.filter((i) => (i.replaceWorkoutIds?.length ?? 0) > 0).length,
-    });
     if (count > 0) toast.success(t.hc_import_done(count));
     else toast(t.hc_import_none);
     setProgress(null);

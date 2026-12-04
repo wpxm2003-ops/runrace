@@ -1,6 +1,7 @@
 package com.runrace.backend.workout.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -17,7 +18,6 @@ import static org.mockito.Mockito.when;
 import com.runrace.backend.auth.AuthPrincipal;
 import com.runrace.backend.challenge.service.IndoorApprovalService;
 import com.runrace.backend.common.ApiException;
-import com.runrace.backend.event.WorkoutEvents;
 import com.runrace.backend.history.domain.ActivityAction;
 import com.runrace.backend.history.domain.ActivityTargetType;
 import com.runrace.backend.history.service.ActivityHistoryService;
@@ -46,7 +46,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
@@ -61,7 +60,6 @@ class WorkoutImportServiceTest {
   @Mock ShoeService shoeService;
   @Mock WorkoutMutationService workoutMutationService;
   @Mock ActivityHistoryService activityHistoryService;
-  @Mock ApplicationEventPublisher eventPublisher;
 
   private WorkoutImportService service;
   private UUID userId;
@@ -74,7 +72,7 @@ class WorkoutImportServiceTest {
   void setUp() {
     service = new WorkoutImportService(
         workoutRepository, userRepository, indoorApprovalService, shoeService,
-        workoutMutationService, activityHistoryService, eventPublisher);
+        workoutMutationService, activityHistoryService);
     userId = UUID.randomUUID();
     principal = new AuthPrincipal(userId, "uid");
     user = AppUser.builder().id(userId).nickname("러너").build();
@@ -151,31 +149,29 @@ class WorkoutImportServiceTest {
     verify(activityHistoryService).recordSelf(
         eq(userId), eq(ActivityAction.WORKOUT_IMPORTED), eq(ActivityTargetType.WORKOUT),
         eq(100L), any());
-    // 방금 끝난 운동은 실외·실내와 같은 "뛰었다" 알림을 보낸다.
-    verify(eventPublisher).publishEvent(new WorkoutEvents.WorkoutSavedEvent(userId, "러너", 10_000));
   }
 
+  /**
+   * 라이벌·레이스 동료의 "방금 뛰었다" 푸시(WorkoutNotifications.onWorkoutSaved)는 WorkoutSavedEvent로만
+   * 나간다. 가져오기 서비스는 이벤트 발행 수단 자체를 갖지 않아, 방금 끝난 운동을 가져와도 그 푸시가 나갈
+   * 길이 없다. 다른 사람에게 보이는 길은 레이스 구성원 승인 요청(IndoorApprovalService)뿐이다.
+   */
   @Test
-  void 지난_운동을_몰아서_가져오면_알림은_보내지_않는다() {
-    service.importWorkouts(principal, req(
-        item(SHEALTH, "old-1", hoursAgo(72), 30, 5_000),
-        item(SHEALTH, "old-2", hoursAgo(48), 30, 5_000),
-        item(SHEALTH, "old-3", hoursAgo(8), 30, 5_000)));
+  void 방금_끝난_운동을_가져와도_라이벌_레이스_푸시_이벤트를_발행하지_않는다() {
+    for (var field : WorkoutImportService.class.getDeclaredFields()) {
+      assertFalse(
+          org.springframework.context.ApplicationEventPublisher.class.isAssignableFrom(field.getType()),
+          "WorkoutImportService가 이벤트를 발행하면 가져온 운동이 라이벌 푸시로 나갈 수 있다: " + field);
+    }
 
-    assertEquals(3, saved.size());
-    verifyNoInteractions(eventPublisher);
-  }
-
-  @Test
-  void 여러_건을_가져와도_알림은_가장_최근_운동으로_한_번만_보낸다() {
     var outcome = service.importWorkouts(principal, req(
-        item(SHEALTH, "a", hoursAgo(3), 30, 7_000),
-        item(SHEALTH, "b", hoursAgo(1), 30, 4_000),
-        item(SHEALTH, "c", hoursAgo(26), 30, 5_000)));
+        item(SHEALTH, "a", hoursAgo(2), 30, 7_000),
+        item(SHEALTH, "b", hoursAgo(1), 30, 4_000)));
 
+    assertEquals(2, saved.size());
     assertEquals("b", outcome.latestImported().getExternalId());
-    verify(eventPublisher, times(1)).publishEvent(any(Object.class));
-    verify(eventPublisher).publishEvent(new WorkoutEvents.WorkoutSavedEvent(userId, "러너", 4_000));
+    // 레이스에는 구성원 승인 요청으로만 간다.
+    verify(indoorApprovalService, times(2)).createPendingImportApprovals(eq(userId), any(), anyInt());
   }
 
   // ── 완전 중복(멱등) ──────────────────────────────────────────────────────
@@ -191,7 +187,7 @@ class WorkoutImportServiceTest {
         outcome.response().skipped());
     assertTrue(saved.isEmpty());
     assertNull(outcome.latestImported());
-    verifyNoInteractions(indoorApprovalService, eventPublisher);
+    verifyNoInteractions(indoorApprovalService);
   }
 
   @Test
@@ -228,7 +224,7 @@ class WorkoutImportServiceTest {
     assertEquals("SAME_WORKOUT", conflict.reason());
     assertEquals(7L, conflict.conflictWith().get(0).recordId());
     assertEquals("GPS", conflict.conflictWith().get(0).workoutType());
-    verifyNoInteractions(indoorApprovalService, workoutMutationService, eventPublisher);
+    verifyNoInteractions(indoorApprovalService, workoutMutationService);
   }
 
   @Test
@@ -307,7 +303,7 @@ class WorkoutImportServiceTest {
         item(STRAVA, "st-1", start.plusMinutes(1), 49, 10_050)));
 
     assertTrue(saved.isEmpty());
-    verifyNoInteractions(userRepository, indoorApprovalService, eventPublisher, workoutMutationService);
+    verifyNoInteractions(userRepository, indoorApprovalService, workoutMutationService);
     assertEquals(1, response.imported().size());
     assertNull(response.imported().get(0).recordId());
     var conflict = response.conflicts().get(0);

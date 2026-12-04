@@ -2,8 +2,8 @@
 <!-- Health Connect 권한 근거 화면(HealthPermissionsRationaleActivity) 문구. -->
 <resources>
     <string name="hc_rationale_title">Health Connectデータの利用について</string>
-    <string name="hc_rationale_heading">RunRaceはHealth Connectからラン記録だけを読み取ります</string>
-    <string name="hc_rationale_body">• 読み取るデータ: エクササイズセッション(ランニング・ランニングマシン)、距離、総消費カロリー\n• 用途: ウォッチやヘルスアプリで記録したランをRunRaceの記録に取り込み、参加中のレースに反映(レースメンバーの承認後)\n• 読み取るタイミング: 連携後、RunRaceのランタブを開いたときや設定で取り込めるランを確認したときに、最近のラン(最大30日分)を読み取ります。バックグラウンドでは読み取りません\n• サーバーでの確認: 読み取ったラン(時刻・運動時間・距離・カロリー・記録したアプリ・レコードID)をRunRaceのサーバーに送り、取り込み済みか、既存の記録と重なっていないかを確認します。この確認ではサーバーに保存しません\n• 保存: 一覧から選んで「取り込む」を押したランだけが記録として保存されます\n• 読み取らないもの: 心拍、睡眠、体重、位置の経路などその他の健康データ\n• Health Connectへの書き込みや削除はしません\n• 広告・販売・第三者提供には使いません\n• 解除: RunRaceの設定またはHealth Connectアプリでいつでも権限をオフにできます。取り込んだ記録は記録詳細から個別に、または退会で削除できます</string>
+    <string name="hc_rationale_heading">RunRaceはHealth Connectのデータをラン記録の取り込みにだけ使います</string>
+    <string name="hc_rationale_body">• 読み取るデータ: エクササイズセッション、距離、総消費カロリー\n• 用途: ウォッチやヘルスアプリで記録したランをRunRaceの記録に取り込み、参加中のレースに反映(レースメンバーの承認後)\n• 読み取るタイミング: 連携後、RunRaceのランタブを開いたときや設定で取り込めるランを確認したときに、直近最大30日分のエクササイズセッションを照会し、端末内でランニング・ランニングマシンだけを選びます。バックグラウンドでは読み取りません\n• サーバーでの確認: 取り込める候補のランだけ(開始・終了時刻、現地の開始時刻、運動時間、距離、カロリー、記録したアプリ、レコードID)をRunRaceのサーバーに送り、取り込み済みか、既存の記録と重なっていないかを確認します。この確認ではサーバーに保存しません\n• 保存: 一覧から選んで「取り込む」を押したランだけが記録として保存されます\n• 読み取らないもの: 心拍、睡眠、体重、位置の経路などその他の健康データ\n• Health Connectへの書き込みや削除はしません\n• 広告・販売・第三者提供には使いません\n• 解除: RunRaceの設定またはHealth Connectアプリでいつでも権限をオフにできます。取り込んだ記録は記録詳細から個別に、または退会で削除できます</string>
     <string name="hc_rationale_privacy">プライバシーポリシーを見る</string>
     <string name="hc_rationale_close">閉じる</string>
     <string name="hc_privacy_url">https://runrace.co.kr/ja/privacy</string>

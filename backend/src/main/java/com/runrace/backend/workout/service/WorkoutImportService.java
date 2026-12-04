@@ -5,7 +5,6 @@ import com.runrace.backend.challenge.service.IndoorApprovalService;
 import com.runrace.backend.common.ApiException;
 import com.runrace.backend.common.Distance;
 import com.runrace.backend.common.IsoTime;
-import com.runrace.backend.event.WorkoutEvents;
 import com.runrace.backend.history.domain.ActivityAction;
 import com.runrace.backend.history.domain.ActivityTargetType;
 import com.runrace.backend.history.service.ActivityHistoryService;
@@ -33,7 +32,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -68,9 +66,6 @@ public class WorkoutImportService {
   /** 시계 오차 허용 — 기기 시계가 조금 빨라도 방금 끝난 운동을 받는다. */
   private static final Duration FUTURE_SKEW = Duration.ofMinutes(10);
 
-  /** 이 안에 끝난 운동이면 라이벌·레이스 동료에게 "방금 뛰었다" 알림을 보낸다. 지난 운동은 알리지 않는다. */
-  static final Duration FRESH_WORKOUT_WINDOW = Duration.ofHours(6);
-
   /** 운동 시간과 시작~종료 구간의 허용 차이(초). GPS 저장 검증과 같다. */
   private static final int TIME_CONSISTENCY_TOLERANCE_SEC = 5;
 
@@ -93,7 +88,6 @@ public class WorkoutImportService {
   private final ShoeService shoeService;
   private final WorkoutMutationService workoutMutationService;
   private final ActivityHistoryService activityHistoryService;
-  private final ApplicationEventPublisher eventPublisher;
 
   /**
    * 가져오기 결과와, 성과 판정에 쓸 이번 요청의 가장 최근 운동(새로 저장한 것이 없으면 null).
@@ -108,22 +102,21 @@ public class WorkoutImportService {
     return classify(userId, null, null, items, OffsetDateTime.now()).response();
   }
 
+  /**
+   * 고른 항목을 저장한다.
+   *
+   * <p>GPS·실내런 저장과 달리 {@code WorkoutSavedEvent}를 발행하지 않는다. 그 이벤트는 라이벌과
+   * 레이스 동료에게 닉네임·거리를 담은 "방금 뛰었다" 푸시를 보내는데, 라이벌 등록은 상대 쪽 동작만으로
+   * 이뤄져 레이스 밖 사람에게도 간다. Health Connect에서 나온 기록은 개인정보처리방침·Play 선언대로
+   * 이용자가 참가한 레이스의 구성원 승인 흐름({@link IndoorApprovalService})으로만 다른 사람에게 보인다.
+   * 성과 판정·신발 누적·활동 이력은 이벤트가 아니라 직접 호출이라 영향이 없다.
+   */
   @Transactional
   public ImportOutcome importWorkouts(AuthPrincipal principal, ImportWorkoutsRequest request) {
     List<ImportWorkoutsRequest.Item> items = requireItems(request);
     // 같은 사용자의 동시 가져오기를 직렬화해 중복 확인과 저장 사이의 경합을 막는다.
     AppUser user = appUserRepository.getRequiredForUpdate(principal.userId());
-    ImportOutcome outcome = classify(principal.userId(), principal, user, items, OffsetDateTime.now());
-
-    WorkoutSession latest = outcome.latestImported();
-    if (latest != null
-        && !latest.getEndedAt().isBefore(OffsetDateTime.now().minus(FRESH_WORKOUT_WINDOW))) {
-      // 방금 끝난 운동만 실외·실내와 같은 "뛰었다" 알림을 보낸다. 지난 운동을 몰아서 가져올 때
-      // 알림이 쏟아지거나 며칠 전 운동을 방금 뛴 것처럼 알리지 않도록, 요청당 한 번만.
-      eventPublisher.publishEvent(new WorkoutEvents.WorkoutSavedEvent(
-          principal.userId(), user.getNickname(), latest.getDistanceM()));
-    }
-    return outcome;
+    return classify(principal.userId(), principal, user, items, OffsetDateTime.now());
   }
 
   private static List<ImportWorkoutsRequest.Item> requireItems(ImportWorkoutsRequest request) {

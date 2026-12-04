@@ -2,8 +2,8 @@
 <!-- Health Connect 권한 근거 화면(HealthPermissionsRationaleActivity) 문구. -->
 <resources>
     <string name="hc_rationale_title">RunRace 如何使用 Health Connect</string>
-    <string name="hc_rationale_heading">RunRace 只从 Health Connect 读取你的跑步记录</string>
-    <string name="hc_rationale_body">• 读取的数据：锻炼记录（跑步、跑步机）、距离、总消耗卡路里\n• 用途：把手表或健康应用记录的跑步导入你的 RunRace 记录，并计入你参加的比赛（经比赛成员审核后）\n• 读取时机：关联后，在你打开 RunRace 的“跑步”页或在设置中查看可导入的跑步时，读取最近的跑步（最多 30 天），不会在后台读取\n• 服务器核对：读取到的跑步（时间、运动时长、距离、卡路里、记录应用和记录 ID）会发送到 RunRace 服务器，核对是否已导入或与已有记录重叠。核对时不会保存到服务器\n• 保存：只有你从列表中选择并导入的跑步才会保存为你的记录\n• 不读取：心率、睡眠、体重、GPS 路线等其他健康数据\n• 不会向 Health Connect 写入或删除数据\n• 不用于广告、不出售、不提供给第三方\n• 随时可在 RunRace 设置或 Health Connect 应用中关闭权限。导入的记录可在记录详情中逐条删除，或注销账号时删除</string>
+    <string name="hc_rationale_heading">RunRace 只将 Health Connect 数据用于导入你的跑步记录</string>
+    <string name="hc_rationale_body">• 读取的数据：锻炼记录、距离、总消耗卡路里\n• 用途：把手表或健康应用记录的跑步导入你的 RunRace 记录，并计入你参加的比赛（经比赛成员审核后）\n• 读取时机：关联后，在你打开 RunRace 的“跑步”页或在设置中查看可导入的跑步时，查询最近最多 30 天的锻炼记录，并在设备上只筛选出跑步和跑步机记录，不会在后台读取\n• 服务器核对：只将可导入的跑步候选（开始和结束时间、当地开始时间、运动时长、距离、卡路里、记录应用和记录 ID）发送到 RunRace 服务器，核对是否已导入或与已有记录重叠。核对时不会保存到服务器\n• 保存：只有你从列表中选择并导入的跑步才会保存为你的记录\n• 不读取：心率、睡眠、体重、GPS 路线等其他健康数据\n• 不会向 Health Connect 写入或删除数据\n• 不用于广告、不出售、不提供给第三方\n• 随时可在 RunRace 设置或 Health Connect 应用中关闭权限。导入的记录可在记录详情中逐条删除，或注销账号时删除</string>
     <string name="hc_rationale_privacy">查看隐私政策</string>
     <string name="hc_rationale_close">关闭</string>
     <string name="hc_privacy_url">https://runrace.co.kr/zh/privacy</string>
