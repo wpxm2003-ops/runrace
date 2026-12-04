@@ -5,14 +5,14 @@ import { AUTH_HINT_KEY } from "./AuthProvider";
 import { beginLogout, endLogout, isLoggingOut } from "./accessToken";
 import { clearSwrCaches } from "./swrCacheProvider";
 import { appMutate } from "./swrMutate";
+import { LOCALE_PARAM, localeEntryConfig, resolveEntryLocale } from "./i18n/localeEntry";
 
 function loginRedirectUrl(returnTo?: string) {
-  const ret =
-    returnTo ??
-    (typeof window !== "undefined"
-      ? window.location.pathname + window.location.search
-      : "/");
-  return `/login?return=${encodeURIComponent(ret)}`;
+  const { pathname, search, hash } = window.location;
+  const ret = returnTo ?? pathname + search + hash;
+  const entry = resolveEntryLocale(pathname, localeEntryConfig, window);
+  const lang = entry.source === "link" ? `&${LOCALE_PARAM}=${entry.locale}` : "";
+  return `/login?return=${encodeURIComponent(ret)}${lang}`;
 }
 
 export function redirectToLogin(returnTo?: string) {

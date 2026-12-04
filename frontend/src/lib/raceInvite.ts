@@ -3,12 +3,13 @@ import { apiFetch } from "./api/client";
 import { parseAcquisition, rememberAcquisitionTouch } from "./acquisition";
 import { track } from "./analytics";
 import { localJson } from "./safeStorage";
+import { LOCALE_PARAM } from "./i18n/localeEntry";
+import type { Locale } from "./i18n/translationTypes";
 
 /**
  * 대결 초대 링크 — 레이스 공유 링크에 보낸 사람(users.id)을 붙여 데려온 사람을 기록한다.
  *
- * 1. 공유: `https://runrace.co.kr/api/share/challenges/<id>?inv=<보낸 사람 id>`
- *    (서버 미리보기 페이지가 inv를 그대로 붙여 `/challenges/<id>?inv=...`로 보낸다).
+ * 1. 공유 미리보기는 검증한 초대자(inv)와 표시 언어(lang)를 레이스 상세로 전달한다.
  * 2. 받은 사람이 링크를 열면 초대를 이 기기에 보관하고, 가입 경로를
  *    `source=invite, campaign=race:<id>`로 남긴다(acquisition, docs/analytics-events.md 2-1절).
  *    카카오톡 인앱 브라우저처럼 로그인을 다른 브라우저에서 이어 가도 잃지 않게, 로그인 화면
@@ -40,16 +41,20 @@ export function isInviterId(value: string | null | undefined): value is string {
   return typeof value === "string" && UUID_RE.test(value);
 }
 
-/** 초대 표시를 붙인 레이스 공유 링크. 보낸 사람을 모르면(비로그인) 표시 없이 만든다. */
-export function raceShareUrl(appUrl: string, challengeId: number, inviterId?: string | null): string {
-  const base = `${appUrl}/api/share/challenges/${challengeId}`;
-  return isInviterId(inviterId) ? `${base}?${INVITE_PARAM}=${inviterId.toLowerCase()}` : base;
+/** 초대 표시와 현재 화면 언어를 담은 레이스 공유 미리보기 링크. */
+export function raceShareUrl(appUrl: string, challengeId: number, inviterId?: string | null, locale?: Locale): string {
+  const path = raceReturnPath(challengeId, inviterId);
+  if (!locale) return `${appUrl}/api/share${path}`;
+  return `${appUrl}/api/share${path}${path.includes("?") ? "&" : "?"}${LOCALE_PARAM}=${locale}`;
 }
 
-/** 로그인 뒤 돌아올 레이스 상세 경로. 초대 표시가 있으면 함께 실어 다른 브라우저에서도 잇는다. */
-export function raceReturnPath(challengeId: number, inviterId?: string | null): string {
-  const path = `/challenges/${challengeId}`;
-  return isInviterId(inviterId) ? `${path}?${INVITE_PARAM}=${inviterId.toLowerCase()}` : path;
+/** 로그인과 앱 링크 변환을 거쳐도 상세 주소의 언어·유입 쿼리와 초대자를 이어 간다. */
+export function raceReturnPath(challengeId: number, inviterId?: string | null, search = "", hash = ""): string {
+  const params = new URLSearchParams(search);
+  if (isInviterId(inviterId)) params.set(INVITE_PARAM, inviterId.toLowerCase());
+  else params.delete(INVITE_PARAM);
+  const query = params.toString();
+  return `/challenges/${challengeId}${query ? `?${query}` : ""}${hash}`;
 }
 
 /**

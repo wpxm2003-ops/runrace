@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { shouldSyncLocaleToServer } from "@/lib/i18n/localeSource";
 
 describe("shouldSyncLocaleToServer", () => {
-  it("does not persist a locale selected only by a localized URL", () => {
-    expect(shouldSyncLocaleToServer("path")).toBe(false);
-  });
+  it.each(["path", "link", "context"] as const)(
+    "does not persist the display language selected by %s",
+    (source) => expect(shouldSyncLocaleToServer(source)).toBe(false),
+  );
 
   it("waits until the client preference source has been resolved", () => {
     expect(shouldSyncLocaleToServer("initial")).toBe(false);

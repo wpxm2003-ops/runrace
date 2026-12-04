@@ -8,6 +8,7 @@ vi.mock("@/lib/analytics", () => ({ track }));
 
 import { rememberAcquisitionTouch, storedAcquisitionTouch } from "@/lib/acquisition";
 import { mapToInternalPath } from "@/lib/deepLink";
+import { buildLoginPageUrl, loginReturnPath, prepareOAuthRedirect, LOGIN_RETURN_KEY } from "@/lib/authLogin";
 import {
   INVITE_TTL_MS,
   captureRaceInvite,
@@ -63,9 +64,26 @@ describe("초대 링크 만들기", () => {
     expect(raceReturnPath(12, undefined)).toBe("/challenges/12");
   });
 
-  it("앱 링크로 들어온 공유 주소는 상세 경로로 바꾸면서 초대 표시만 남긴다", () => {
-    expect(mapToInternalPath("/api/share/challenges/12", `?inv=${INVITER}&x=1`)).toBe(`/challenges/12?inv=${INVITER}`);
+  it("앱 링크의 초대자, 언어, UTM을 실제 상세 주소로 넘긴다", () => {
+    const query = `inv=${INVITER}&lang=ja&utm_source=invite&x=1`;
+    expect(raceShareUrl(APP, 12, INVITER, "ja")).toBe(`${APP}/api/share/challenges/12?inv=${INVITER}&lang=ja`);
+    expect(raceShareUrl(APP, 12, null, "ko")).toBe(`${APP}/api/share/challenges/12?lang=ko`);
+    expect(mapToInternalPath("/api/share/challenges/12", `?${query}`, "#race")).toBe(`/challenges/12?${query}#race`);
+    expect(mapToInternalPath("/api/share/challenges/12", "?inv=bad&lang=en")).toBe("/challenges/12?lang=en");
     expect(mapToInternalPath("/api/share/challenges/12", "")).toBe("/challenges/12");
+  });
+
+  it("외부 브라우저에 초대를 전달하고 OAuth 복귀에도 선택한 언어와 전체 목적지를 남긴다", () => {
+    vi.stubGlobal("window", { location: new URL(APP) });
+    const session = new MemoryStorage();
+    vi.stubGlobal("sessionStorage", session);
+    const path = raceReturnPath(12, INVITER, "?lang=ja&utm_campaign=weekend%20race", "#race");
+    const login = new URL(buildLoginPageUrl(path, "ja"));
+    expect(login.searchParams.get("lang")).toBe("ja");
+    expect(parseRaceInvite(login.href)).toEqual({ inviterId: INVITER, challengeId: 12 });
+    const returnTo = loginReturnPath(login.searchParams.get("return"), "en");
+    prepareOAuthRedirect(returnTo);
+    expect(session.getItem(LOGIN_RETURN_KEY)).toBe(`/challenges/12?lang=en&utm_campaign=weekend+race&inv=${INVITER}#race`);
   });
 });
 
