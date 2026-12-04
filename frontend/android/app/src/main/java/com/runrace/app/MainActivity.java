@@ -1,11 +1,14 @@
 package com.runrace.app;
 
+import android.graphics.Color;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.ViewGroup;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 
+import androidx.activity.EdgeToEdge;
+import androidx.activity.SystemBarStyle;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
@@ -30,8 +33,29 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AppNotificationSettingsPlugin.class);
         registerPlugin(HealthConnectPlugin.class);
         super.onCreate(savedInstanceState);
+        enableEdgeToEdgeOnAllVersions();
         applyLightStatusBar();
         registerRendererRecovery();
+    }
+
+    /**
+     * Android 14 이하에서도 Android 15+(targetSdk 35+ 강제)와 똑같이 edge-to-edge로 그린다.
+     *
+     * <p>시스템 바 영역을 피하는 일은 Capacitor SystemBars 플러그인이 decorView에 인셋만큼
+     * 패딩을 넣어 처리한다(viewport-fit=cover를 쓰지 않으므로 웹은 안전 영역 안에만 그려진다).
+     * Android 15+에서 이미 쓰이고 있는 경로를 구버전에도 그대로 적용하는 것이라 웹 쪽 변경은 없다.
+     *
+     * <p>앱 배경이 항상 흰색이라 다크 모드에서도 상태바 아이콘은 어둡게(light 스타일) 고정한다.
+     * 내비게이션 바 스크림 값은 androidx 기본 light 스타일과 같다 — 다크 아이콘을 못 쓰는
+     * API 26 미만에서만 darkScrim이 쓰인다.
+     */
+    private void enableEdgeToEdgeOnAllVersions() {
+        EdgeToEdge.enable(
+                this,
+                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                SystemBarStyle.light(
+                        Color.argb(0xe6, 0xFF, 0xFF, 0xFF),
+                        Color.argb(0x80, 0x1b, 0x1b, 0x1b)));
     }
 
     /**
