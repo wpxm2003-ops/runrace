@@ -60,6 +60,13 @@ const config: CapacitorConfig = {
       skipNativeAuth: true,
       providers: ['google.com'],
     },
+    // 앱 배경이 항상 흰색이라 다크 모드에서도 시스템 바 아이콘을 어둡게 고정한다.
+    // 기본값(DEFAULT)이면 SystemBars가 다크 모드에서 내비게이션 바 아이콘을 밝게 바꿔
+    // MainActivity가 깔아 둔 흰 스크림 위에서 안 보인다. LIGHT는 상태바·내비게이션 바 모두
+    // 어두운 아이콘이고, 설정 변경(uiMode) 때도 같은 값을 다시 적용한다.
+    SystemBars: {
+      style: 'LIGHT',
+    },
   },
 };
 

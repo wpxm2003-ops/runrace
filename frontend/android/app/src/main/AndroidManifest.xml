@@ -26,7 +26,13 @@
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
             android:exported="true">
+            <!--
+              adjustResize — edge-to-edge에서 키보드 높이는 IME 인셋으로 받아 Capacitor SystemBars가
+              decorView 하단 패딩으로 처리한다. 기본값(unspecified)은 시스템이 pan을 고를 수 있어
+              창 이동과 패딩이 겹치거나, Android 10 이하에서 IME 인셋이 안 올 수 있다.
+            -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
