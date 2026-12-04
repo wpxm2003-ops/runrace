@@ -14,9 +14,9 @@ import {
   isKakaoTalkInAppBrowser,
   isPopupBlockedError,
   isPopupClosedByUser,
+  loginReturnPath,
   openInExternalBrowser,
   prepareOAuthRedirect,
-  safeReturnPath,
 } from "@/lib/authLogin";
 import { nativeNavigate } from "@/lib/nativeNav";
 import { Card } from "@/app/_components/ui/Card";
@@ -24,6 +24,7 @@ import { signInWithGoogleApp } from "@/lib/nativeGoogleSignIn";
 import { track, setAnalyticsUser } from "@/lib/analytics";
 import { markLoggedIn } from "@/lib/AuthProvider";
 import { useLocale } from "@/lib/i18n";
+import { LOCALE_PARAM } from "@/lib/i18n/localeEntry";
 import { startKakaoLogin } from "@/lib/kakaoAuth";
 import { useAuthUser } from "@/lib/useAuthUser";
 
@@ -40,8 +41,11 @@ function toSignInErrorMessage(e: unknown, popupBlockedMsg: string): string | nul
 
 function LoginContent() {
   const searchParams = useSearchParams();
-  const returnTo = safeReturnPath(searchParams.get("return"));
-  const { t } = useLocale();
+  const { locale, localeSource, t } = useLocale();
+  const returnLocale = localeSource === "user" || (localeSource !== "initial" && searchParams.get(LOCALE_PARAM) === locale)
+    ? locale
+    : undefined;
+  const returnTo = loginReturnPath(searchParams.get("return"), returnLocale);
   const [error, setError] = useState<string | null>(null);
   const [inAppHint, setInAppHint] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -78,7 +82,7 @@ function LoginContent() {
   async function handleOpenExternalBrowser() {
     setError(null);
     setInAppHint(null);
-    const method = await openInExternalBrowser(buildLoginPageUrl(returnTo));
+    const method = await openInExternalBrowser(buildLoginPageUrl(returnTo, locale));
     if (method === "copy") setInAppHint(t.login_inapp_url_copied);
   }
 

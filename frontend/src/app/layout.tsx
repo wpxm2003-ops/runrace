@@ -6,6 +6,7 @@ import { AppShell } from "./_components/AppShell";
 import { getAppUrl } from "@/lib/appUrl";
 import { siteJsonLd } from "@/lib/structuredData";
 import { JsonLd } from "./_components/JsonLd";
+import { localeEntryScript } from "@/lib/i18n/localeEntryScript";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -73,6 +74,9 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: localeEntryScript }} />
+      </head>
       <body className="flex min-h-dvh flex-col">
         {/* 운영 주체·사이트(언어 무관). 앱 정보(SoftwareApplication)는 언어별 홈이 그 언어로 굽는다. */}
         <JsonLd data={siteJsonLd()} />

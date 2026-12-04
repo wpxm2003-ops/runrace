@@ -23,18 +23,18 @@ export function processIncomingDeepLink(url: string): boolean {
   if (!APP_HOSTS.has(u.hostname)) return false;
   if (u.pathname.startsWith("/kakao/callback")) return false; // Kakao 핸들러 소관
 
-  nativeNavigate(mapToInternalPath(u.pathname, u.search));
+  nativeNavigate(mapToInternalPath(u.pathname, u.search, u.hash));
   return true;
 }
 
-export function mapToInternalPath(pathname: string, search: string): string {
-  // 공유 링크의 OG 프록시 경로 → 실제 상세 페이지. 대결 초대 표시(?inv=)만 이어 붙인다.
-  const shareChallenge = pathname.match(/^\/api\/share\/challenges\/(\d+)/);
+export function mapToInternalPath(pathname: string, search: string, hash = ""): string {
+  // 공유 링크의 OG 프록시 경로 → 실제 상세 페이지. 초대자 검증과 쿼리 전달은 상세 링크와 공유한다.
+  const shareChallenge = pathname.match(/^\/api\/share\/challenges\/(\d+)\/?$/);
   if (shareChallenge) {
     const inviter = new URLSearchParams(search).get(INVITE_PARAM);
-    return raceReturnPath(Number(shareChallenge[1]), inviter);
+    return raceReturnPath(Number(shareChallenge[1]), inviter, search, hash);
   }
-  return pathname + search;
+  return pathname + search + hash;
 }
 
 /**

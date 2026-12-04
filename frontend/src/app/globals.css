@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+html[data-locale-pending] #runrace-app {
+  visibility: hidden;
+}
+
 :root {
   color-scheme: light;
 

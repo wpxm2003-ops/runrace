@@ -1,4 +1,6 @@
 import { Capacitor } from "@capacitor/core";
+import { LOCALE_PARAM } from "./i18n/localeEntry";
+import type { Locale } from "./i18n/translationTypes";
 
 /** 카카오·네이버·인스타 등 인앱 브라우저 UA (Google OAuth disallowed_useragent) */
 const KNOWN_IN_APP_UA =
@@ -80,11 +82,21 @@ export function canOAuthRedirectFallback(): boolean {
 /** AuthRedirectHandler redirect 복귀 실패 시 로그인 페이지에 표시 */
 export const OAUTH_REDIRECT_FAILED_KEY = "runrace_oauth_redirect_failed";
 
-export function buildLoginPageUrl(returnTo: string): string {
+export function buildLoginPageUrl(returnTo: string, locale: Locale): string {
   if (typeof window === "undefined") return "/login";
-  const base = `${window.location.origin}/login`;
+  const base = `${window.location.origin}/login?${LOCALE_PARAM}=${locale}`;
   if (!returnTo || returnTo === "/") return base;
-  return `${base}?return=${encodeURIComponent(returnTo)}`;
+  return `${base}&return=${encodeURIComponent(returnTo)}`;
+}
+
+/** A language change on login also applies to the invite we return to. */
+export function loginReturnPath(raw: string | null, locale?: Locale): string {
+  const path = safeReturnPath(raw);
+  if (!locale) return path;
+  const url = new URL(path, "https://runrace.co.kr");
+  if (!url.searchParams.has(LOCALE_PARAM) || url.searchParams.get(LOCALE_PARAM) === locale) return path;
+  url.searchParams.set(LOCALE_PARAM, locale);
+  return url.pathname + url.search + url.hash;
 }
 
 /** 인앱 브라우저 → 시스템 브라우저(Chrome/Safari)로 로그인 페이지 열기 */
@@ -139,8 +151,7 @@ export const LOGIN_RETURN_KEY = "runrace_login_return";
 export const LOGIN_PENDING_KEY = "runrace_oauth_pending";
 
 export function safeReturnPath(raw: string | null | undefined): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) {
-    return "/";
-  }
-  return raw;
+  if (!raw?.startsWith("/")) return "/";
+  const prefix = raw.replace(/[\t\n\r]/g, "").slice(0, 2);
+  return prefix === "//" || prefix === "/\\" ? "/" : raw;
 }

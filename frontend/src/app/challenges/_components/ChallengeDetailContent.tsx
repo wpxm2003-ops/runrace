@@ -172,9 +172,6 @@ export default function ChallengeDetailContent() {
     if (!invite || selfInvite || !detail) return null;
     return detail.members.find((m) => m.userId.toLowerCase() === invite.inviterId) ?? null;
   }, [invite, selfInvite, detail]);
-  // 로그인 화면을 거쳐도(다른 브라우저로 이어 가도) 초대를 잃지 않게 돌아올 경로에 싣는다.
-  const returnPath = id == null ? undefined : raceReturnPath(id, invite?.inviterId);
-
   const error = notFound
     ? t.detail_not_found
     : firstErrorMessage(actionError, fetchErrorMessage(fetchError, t.detail_not_found));
@@ -226,11 +223,13 @@ export default function ChallengeDetailContent() {
   }, [user, detail, id, confirm, t]);
 
   async function onJoin() {
+    const { search, hash } = window.location;
+    const returnPath = id == null ? undefined : raceReturnPath(id, invite?.inviterId, search, hash);
     if (!user || !id) { redirectToLogin(returnPath); return; }
     setJoining(true);
     setActionError(null);
     try {
-      await joinChallenge(id, user, `/challenges/${id}`);
+      await joinChallenge(id, user, returnPath);
       invalidateChallengeLists();
       void track("race_joined", {
         challengeId: id,
@@ -242,7 +241,7 @@ export default function ChallengeDetailContent() {
       triggerPushPrompt("race_joined");
       await mutate();
     } catch (e) {
-      if (!handleAuthFailure(e, `/challenges/${id}`)) {
+      if (!handleAuthFailure(e, returnPath)) {
         setActionError(mapErrorMessage(
           e,
           [
@@ -325,19 +324,19 @@ export default function ChallengeDetailContent() {
     const { shareLink } = await import("@/lib/shareCard");
     const text = `🏃 ${formatGoalDistance(detail.goalKm, unit)} · 👥 ${detail.memberCount}명`;
     if (detail.currentUserId) void track("race_invite_shared", { challengeId: id, placement: "header" });
-    return shareLink(raceShareUrl(getAppUrl(), id, detail.currentUserId), detail.title, text);
-  }, [detail, id, unit]);
+    return shareLink(raceShareUrl(getAppUrl(), id, detail.currentUserId, locale), detail.title, text);
+  }, [detail, id, unit, locale]);
 
   const onDuelInvite = useCallback(async () => {
     if (!detail || id == null) return;
     const { shareLink } = await import("@/lib/shareCard");
     const text = t.duel_invite_share_text(detail.title, formatGoalDistance(detail.goalKm, unit));
     void track("race_invite_shared", { challengeId: id, placement: "duel_card" });
-    const result = await shareLink(raceShareUrl(getAppUrl(), id, detail.currentUserId), detail.title, text);
+    const result = await shareLink(raceShareUrl(getAppUrl(), id, detail.currentUserId, locale), detail.title, text);
     // 버튼 문구를 그대로 두는 큰 버튼이라, 공유 시트가 없는 PC 웹의 링크 복사는 토스트로 알린다.
     if (result === "copied") toast.success(t.share_copied);
     return result;
-  }, [detail, id, unit, t]);
+  }, [detail, id, unit, locale, t]);
 
   const pageActions = useMemo(
     () => (

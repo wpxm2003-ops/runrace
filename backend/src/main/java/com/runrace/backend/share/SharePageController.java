@@ -5,19 +5,25 @@ import com.runrace.backend.challenge.service.ChallengeService;
 import com.runrace.backend.challenge.service.ChallengeQueryService;
 import com.runrace.backend.common.ApiException;
 import com.runrace.backend.common.PathPatterns;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
+import java.util.StringJoiner;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.util.HtmlUtils;
+import org.springframework.web.util.UriUtils;
 
 /**
  * 카카오톡 등 링크 미리보기용 HTML.
@@ -32,6 +38,9 @@ public class SharePageController {
   /** 대결 초대 표시(보낸 사람 users.id). 표준 UUID 형식만 이어 붙인다. */
   private static final Pattern INVITER_ID =
       Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
+  private static final Set<String> LOCALES = Set.of("ko", "en", "es", "ja", "zh");
+  private static final List<String> UTM_PARAMS =
+      List.of("utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term");
 
   private final ChallengeQueryService challengeQueryService;
 
@@ -41,7 +50,7 @@ public class SharePageController {
   @GetMapping(value = "/challenges/{id:" + PathPatterns.ID + "}", produces = MediaType.TEXT_HTML_VALUE)
   public ResponseEntity<String> challengeShare(
       @PathVariable("id") Long id,
-      @RequestParam(value = "inv", required = false) String inviterId) {
+      @RequestParam MultiValueMap<String, String> params) {
     // 공개 상세 조회 — 없는 레이스는 미리보기 대신 404
     ChallengeService.ChallengeDetailView detail;
     try {
@@ -55,28 +64,35 @@ public class SharePageController {
 
     // 링크 미리보기용 OG 메타 + 실제 페이지로 즉시 이동시키는 HTML
     return ResponseEntity.ok().contentType(MediaType.TEXT_HTML)
-        .body(renderSharePage(id, detail, inviterId));
+        .body(renderSharePage(id, detail, landingQuery(params)));
   }
 
-  /**
-   * 대결 초대 링크면 실제 페이지 주소에 보낸 사람을 이어 붙인다(받은 사람이 가입하면 클라이언트가
-   * 데려온 사람으로 보고한다). 형식이 아니면 버린다. og:url은 레이스 주소 그대로 둔다.
-   */
-  static String inviteQuery(String inviterId) {
-    if (inviterId == null) return "";
-    String value = inviterId.strip();
-    return INVITER_ID.matcher(value).matches() ? "?inv=" + value.toLowerCase(Locale.ROOT) : "";
+  /** 실제 레이스 상세로 가져갈 초대·언어·유입 정보. 미리보기의 og:url은 공통 주소를 쓴다. */
+  static String landingQuery(MultiValueMap<String, String> params) {
+    StringJoiner query = new StringJoiner("&", "?", "").setEmptyValue("");
+    String inviterId = params.getFirst("inv");
+    if (inviterId != null) {
+      String value = inviterId.strip();
+      if (INVITER_ID.matcher(value).matches()) query.add("inv=" + value.toLowerCase(Locale.ROOT));
+    }
+    String lang = params.getFirst("lang");
+    if (lang != null && LOCALES.contains(lang)) query.add("lang=" + lang);
+    for (String key : UTM_PARAMS) {
+      String value = params.getFirst(key);
+      if (value != null) query.add(key + "=" + UriUtils.encode(value, StandardCharsets.UTF_8));
+    }
+    return query.toString();
   }
 
   private String renderSharePage(
-      Long id, ChallengeService.ChallengeDetailView detail, String inviterId) {
+      Long id, ChallengeService.ChallengeDetailView detail, String landingQuery) {
     Challenge challenge = detail.challenge();
     String title = escape(challenge.getTitle()) + " | RunRace";
     String description =
         "🏃 " + challenge.getGoalKm().stripTrailingZeros().toPlainString()
             + "km · 👥 " + detail.memberCount() + "명";
     String pageUrl = appUrl + "/challenges/" + id;
-    String targetUrl = pageUrl + inviteQuery(inviterId);
+    String targetUrl = escape(pageUrl + landingQuery);
     String ogImage = appUrl + "/og-image.png";
 
     return

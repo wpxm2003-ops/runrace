@@ -11,7 +11,7 @@ export function proxy(request: NextRequest) {
     if (id && NUMERIC_ID.test(id)) {
       const url = request.nextUrl.clone();
       url.pathname = `/challenges/${id}`;
-      url.search = "";
+      url.searchParams.delete("id");
       return NextResponse.redirect(url);
     }
   }
@@ -21,7 +21,7 @@ export function proxy(request: NextRequest) {
     if (id && NUMERIC_ID.test(id)) {
       const url = request.nextUrl.clone();
       url.pathname = `/challenges/${id}/edit`;
-      url.search = "";
+      url.searchParams.delete("id");
       return NextResponse.redirect(url);
     }
   }
