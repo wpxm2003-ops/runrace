@@ -50,7 +50,6 @@ class AdminDashboardControllerTest {
         raceInviteService,
         mock(ObjectMapper.class));
     ReflectionTestUtils.setField(controller, "adminFirebaseUids", adminUids);
-    ReflectionTestUtils.setField(controller, "adminDisplayNames", "운영자");
     return controller;
   }
 
@@ -131,6 +130,37 @@ class AdminDashboardControllerTest {
     var result = controller("admin-uid").invites(new AuthPrincipal(userId, "admin-uid"));
 
     assertSame(totals, result);
+  }
+
+  // ── 관리자 판단: 서버 설정 UID만 ─────────────────────────────────────────────
+
+  /** 표시 이름이 예전 운영자 이름과 같아도 UID가 목록에 없으면 거부한다(이름은 사용자가 바꿀 수 있다). */
+  @Test
+  void displayNameNoLongerGrantsAdmin() {
+    UUID userId = UUID.randomUUID();
+    when(appUserRepository.findById(userId))
+        .thenReturn(Optional.of(AppUser.builder().id(userId).displayName("노광고").build()));
+
+    ApiException e = assertThrows(ApiException.class,
+        () -> controller("admin-uid").dashboard(new AuthPrincipal(userId, "someone-else")));
+
+    assertEquals("admin_access_required", e.code());
+    verifyNoInteractions(workoutSessionRepository, activityRepository, feedbackRepository);
+  }
+
+  @Test
+  void emptyAdminUidListDeniesEveryone() {
+    ApiException e = assertThrows(ApiException.class,
+        () -> controller("").dashboard(new AuthPrincipal(UUID.randomUUID(), "admin-uid")));
+
+    assertEquals("admin_access_required", e.code());
+  }
+
+  @Test
+  void adminUidFromServerConfigIsAllowed() {
+    var result = controller(" other , admin-uid ").dashboard(new AuthPrincipal(UUID.randomUUID(), "admin-uid"));
+
+    assertTrue(result.workouts().isEmpty());
   }
 
   /** 운영 화면의 최근 운동·활동에서 가져온 운동(IMPORTED)과 개인별 가져오기 활동을 뺀다. */

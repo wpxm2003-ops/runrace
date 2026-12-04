@@ -436,7 +436,7 @@ lib에 시간 포맷터가 **둘이고 1시간 미만에서 출력이 다르다*
 
 | 항목 | 이유 |
 |---|---|
-| **관리자 대시보드 `displayName` 인증** | `ensureAdmin`이 UID 외에 `displayName`이 `runrace.admin.display-names`와 같아도 통과시킨다. `displayName`은 매 로그인마다 `token.getName()`(구글 프로필 이름)으로 갱신되고 유니크 제약도 없어 **이름만 바꾸면 남의 피드백 전문·이미지 URL까지 열람 가능**하다. 보고 후 사용자가 "나만 볼 것"이라며 수정하지 않기로 **의도적으로 결정**했다. **2026-12-04 후속 예정:** Codex 재리뷰에서 다시 지적돼 UID 전용 전환 커밋을 만들었으나, 운영 env에 `ADMIN_FIREBASE_UIDS`가 비어 있어(지금은 표시 이름으로만 접근) 배포하면 관리자가 잠기므로 보류했다. 주인이 운영 env에 관리자 UID를 넣은 뒤 브랜치 `feat/admin-uid-only`의 전환 커밋을 적용한다. 같은 변경에서 대시보드 최근 운동·활동의 IMPORTED·WORKOUT_IMPORTED 제외는 이미 반영됐다 |
+| ~~**관리자 대시보드 `displayName` 인증**~~ → **2026-12-04 고침(재조사 금지 목록에서 제외)** | 예전엔 `ensureAdmin`이 UID 외에 `displayName`(구글 프로필 이름, 사용자가 바꿀 수 있음)이 `runrace.admin.display-names`와 같아도 통과시켰고, 사용자가 "나만 볼 것"이라며 남겨 두기로 했었다. Health Connect 가져오기 심사(Limited Use)를 앞두고 주인이 수정을 지시해, 이제 서버 설정 `ADMIN_FIREBASE_UIDS`(`runrace.admin.firebase-uids`)의 UID로만 판단한다. 목록이 비면 아무도 못 들어가므로 배포 전에 운영 env에 관리자 UID가 있는지 확인할 것. 같은 변경에서 대시보드 최근 운동·활동은 가져온 운동(IMPORTED)과 WORKOUT_IMPORTED 활동을 뺀다 |
 | 다중 탭 가드의 읽기-쓰기 원자성 | `localStorage`에 비교·교환(CAS)이 없어 한 틱의 경쟁 구간을 완전히 닫을 수 없다. 코덱스도 "매우 짧다"로 평가 |
 | 앵커 리셋의 루프 코스 한계 | 한 바퀴 돌아 제자리로 온 코스는 변위가 작아 방치로 판정된다. 변위만으로는 원리적으로 구분 불가 — 함수 주석에 명시 |
 | 앱을 다시 열지 않는 경우의 GPS 경로 잔존 | 브라우저 저장소에 만료 개념이 없어 코드로 막을 수 없다. `allowBackup=false`로 유출 경로만 차단 |
