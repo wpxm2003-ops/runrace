@@ -129,6 +129,29 @@ describe("앱 로그아웃을 거치지 않는 계정 변경", () => {
 });
 
 describe("응답을 기다리는 사이 로그아웃", () => {
+  it("본문이 늦게 오는 사이 계정이 바뀌면 apiFetch·업로드 모두 이전 계정 데이터를 돌려주지 않는다", async () => {
+    const m = await load();
+    state.firebaseAuth.currentUser = { uid: "user-a" };
+    m.noteAuthUser("user-a");
+    const bodies = [deferred<string>(), deferred<string>()];
+    let call = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      const body = bodies[call++];
+      return { ok: true, status: 200, text: () => body.promise, json: async () => JSON.parse(await body.promise) } as unknown as Response;
+    }));
+
+    const profile = m.apiFetch("/api/me", { user: user("user-a") });
+    const upload = m.uploadMultipart("/api/uploads/image", new File(["x"], "a.jpg"), user("user-a"), "url", { precompressed: true });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    state.firebaseAuth.currentUser = { uid: "user-b" };
+    m.noteAuthUser("user-b");
+    bodies[0].resolve(JSON.stringify({ nickname: "A" }));
+    bodies[1].resolve(JSON.stringify({ url: "https://cdn/a.jpg" }));
+
+    await expect(profile).rejects.toBeInstanceOf(m.StaleAuthError);
+    await expect(upload).rejects.toBeInstanceOf(m.StaleAuthError);
+  });
+
   it("업로드: 응답 전에 로그아웃하면 받은 URL을 돌려주지 않는다", async () => {
     const m = await load();
     state.firebaseAuth.currentUser = { uid: "user-a" };

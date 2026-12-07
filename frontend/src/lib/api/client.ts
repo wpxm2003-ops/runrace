@@ -231,9 +231,14 @@ export async function uploadMultipart(
   assertAuthCurrent(generation, user);
   if (!res.ok) {
     if (res.status === 413) throw new Error("upload_too_large");
-    throw new Error(await res.text().catch(() => String(res.status)));
+    const text = await res.text().catch(() => String(res.status));
+    // 본문을 읽는 사이 로그아웃·계정 전환이 있었으면 401 본문이 로그인 유도로 이어지지 않게.
+    assertAuthCurrent(generation, user);
+    throw new Error(text);
   }
   const data = await res.json();
+  // 헤더 뒤 본문이 늦게 오는 사이 계정이 바뀌었으면 이전 계정이 올린 URL·키를 돌려주지 않는다.
+  assertAuthCurrent(generation, user);
   const value = data?.[responseField];
   if (typeof value !== "string" || !value) throw new Error("upload_invalid_response");
   return value;
@@ -360,8 +365,14 @@ export async function apiFetch<T>(
       }
       throw new ApiError(401, `API 401: ${cleanErrorText(401, text)} (${apiErrorTexts().loginRequired})`);
     }
+    // 오류 본문을 읽는 사이 로그아웃·계정 전환이 있었으면 이전 계정의 오류를 현재 화면에 넘기지 않는다.
+    assertAuthCurrent(generation, opts.user);
     throw new ApiError(res.status, `API ${res.status}: ${cleanErrorText(res.status, text)}`);
   }
 
-  return parseResponse<T>(res);
+  const data = await parseResponse<T>(res);
+  // 응답 본문을 받는 사이 계정이 바뀌었으면 이전 계정 데이터(프로필·경품 결과 등)를 돌려주지 않는다 —
+  // 호출부가 그 값을 새 계정의 캐시·화면에 쓰지 않게.
+  assertAuthCurrent(generation, opts.user);
+  return data;
 }

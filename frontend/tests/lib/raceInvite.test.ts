@@ -71,6 +71,10 @@ describe("초대 링크 만들기", () => {
     expect(mapToInternalPath("/api/share/challenges/12", `?${query}`, "#race")).toBe(`/challenges/12?${query}#race`);
     expect(mapToInternalPath("/api/share/challenges/12", "?inv=bad&lang=en")).toBe("/challenges/12?lang=en");
     expect(mapToInternalPath("/api/share/challenges/12", "")).toBe("/challenges/12");
+    expect(mapToInternalPath("/api/share/challenges/12/", "")).toBe("/challenges/12");
+    expect(mapToInternalPath("/api/share/challenges/12.html", "")).toBe("/challenges/12");
+    expect(mapToInternalPath("/api/share/challenges/12/og", "")).toBe("/challenges/12");
+    expect(mapToInternalPath("/api/share/challenges/12abc", "")).toBe("/api/share/challenges/12abc");
   });
 
   it("외부 브라우저에 초대를 전달하고 OAuth 복귀에도 선택한 언어와 전체 목적지를 남긴다", () => {

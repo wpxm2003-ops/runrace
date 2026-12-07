@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sanitizeAnalyticsUrl } from "@/lib/analytics";
+import { sanitizeAnalyticsUrl, sanitizeReferrer } from "@/lib/analytics";
 import { pushTypeForAnalytics } from "@/lib/pushAnalytics";
 
 const S = sanitizeAnalyticsUrl;
@@ -127,6 +127,13 @@ describe("sanitizeAnalyticsUrl (GA4 page_location·page_referrer)", () => {
     expect(S("https://runrace.co.kr/workouts")).toBe("https://runrace.co.kr/workouts");
     expect(S("https://runrace.co.kr/workout/indoor")).toBe("https://runrace.co.kr/workout/indoor");
     expect(S("not a url")).toBe("");
+  });
+
+  it("다른 출처의 첫 referrer는 출처만 남기고, 같은 출처는 같은 규칙으로 정제한다", () => {
+    const app = "https://runrace.co.kr";
+    expect(sanitizeReferrer("https://ex.com/members/alice?ref=x#y", app)).toBe("https://ex.com/");
+    expect(sanitizeReferrer("https://runrace.co.kr/challenges/5?inv=x", app)).toBe("https://runrace.co.kr/challenges/_");
+    expect(sanitizeReferrer("", app)).toBe("");
   });
 });
 

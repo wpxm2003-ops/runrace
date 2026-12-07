@@ -48,7 +48,9 @@ export function useWorkoutDetail(workoutId: number | null, user: User | null) {
   return useSWR(
     user && workoutId != null ? (["workout", workoutId, user.uid] as const) : null,
     () => fetchWorkout(workoutId!, user!),
-    BASE_CONFIG,
+    // 개인 운동 상세(가져온 기록 포함) — 키(계정·기록)가 바뀌면 이전 값을 들고 있지 않는다.
+    // 다른 탭에서 계정이 바뀐 뒤 새 계정의 404 아래에 이전 계정 기록이 남던 문제.
+    PRIVATE_RESPONSE_CONFIG,
   );
 }
 

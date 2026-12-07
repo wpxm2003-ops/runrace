@@ -155,6 +155,21 @@ export function sanitizeAnalyticsUrl(href: string): string {
   }
 }
 
+/**
+ * 첫 화면의 document.referrer용. 다른 출처의 주소는 경로에 그쪽 서비스의 식별자(/members/alice 등)가
+ * 있을 수 있고 우리 라우트 규칙으로는 가려낼 수 없으니 출처만 남긴다. 같은 출처면 sanitizeAnalyticsUrl.
+ */
+export function sanitizeReferrer(referrer: string, currentOrigin: string): string {
+  if (!referrer) return "";
+  try {
+    const url = new URL(referrer);
+    if (url.origin === currentOrigin) return sanitizeAnalyticsUrl(referrer);
+    return url.origin === "null" ? "" : `${url.origin}/`;
+  } catch {
+    return "";
+  }
+}
+
 /** 직전 화면의 원본 경로 — 중복 판정용으로 메모리에만 둔다(GA4로 보내지 않는다). */
 let lastRawPath: string | null = null;
 /** 직전 화면의 정제 주소 — 다음 화면의 page_referrer. */
@@ -181,7 +196,7 @@ export async function trackPageView(href: string, referrer: string): Promise<voi
   if (rawPath === lastRawPath) return;
   lastRawPath = rawPath;
   const pageLocation = sanitizeAnalyticsUrl(href);
-  const pageReferrer = lastPageLocation ?? sanitizeAnalyticsUrl(referrer);
+  const pageReferrer = lastPageLocation ?? sanitizeReferrer(referrer, new URL(href).origin);
   lastPageLocation = pageLocation;
   try {
     const analytics = await getAnalyticsInstance();
