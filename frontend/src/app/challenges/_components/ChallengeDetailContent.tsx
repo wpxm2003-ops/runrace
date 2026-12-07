@@ -50,12 +50,14 @@ import { useUnit } from "@/lib/UnitContext";
 import { formatGoalDistance } from "@/lib/units";
 import { useRouteId } from "@/lib/useRouteId";
 import { getStoredAuthUid } from "@/lib/accessToken";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { ACTION_ICON_CLASS, ShareIcon } from "@/app/_components/ShareIcon";
 import {
   captureRaceInviteFromLocation,
   clearRaceInvite,
+  INVITE_PARAM,
   isDuelAwaitingOpponent,
   raceReturnPath,
   raceShareUrl,
@@ -82,6 +84,19 @@ function ApprovalSection({
   );
 }
 
+/**
+ * 주소의 초대(?inv=) 값을 부모에 알린다. 같은 레이스의 다른 초대 링크는 경로가 같아 id가 그대로라
+ * 쿼리만 바뀐 이동을 따로 지켜본다. useSearchParams는 Suspense 안에 둬야 정적 export에서
+ * 상세 화면 전체가 클라이언트 렌더로 밀리지 않는다(LocaleSearchObserver와 같은 방식).
+ */
+function InviteParamObserver({ onChange }: { onChange: (inv: string | null) => void }) {
+  const inv = useSearchParams().get(INVITE_PARAM);
+  useEffect(() => {
+    onChange(inv);
+  }, [inv, onChange]);
+  return null;
+}
+
 export default function ChallengeDetailContent() {
   const { user, loading: authLoading, hint: authHint } = useAuthUser();
   const confirm = useConfirm();
@@ -100,12 +115,15 @@ export default function ChallengeDetailContent() {
 
   // 대결 초대 링크(?inv=)로 들어왔으면 초대를 보관한다(가입 경로·데려온 사람). 앱 안 화면 이동은
   // 페이지를 다시 읽지 않아 부팅 때 캡처로 잡히지 않으므로 상세 진입 때도 읽는다.
+  // 같은 레이스에서 inv만 바뀐 이동(다른 사람 초대 링크)도 다시 읽어야 참가→로그인 복귀 주소에
+  // 이전 초대자가 남지 않는다.
   const [invite, setInvite] = useState<RaceInvite | null>(null);
+  const [inviteParam, setInviteParam] = useState<string | null>(null);
   useEffect(() => {
     if (id == null) return;
     const captured = captureRaceInviteFromLocation();
     setInvite(captured?.challengeId === id ? captured : null);
-  }, [id]);
+  }, [id, inviteParam]);
 
   // fetch는 즉시 시작해 auth와 병렬로 네트워크 응답을 받아 둔다.
   // 단, 직전 로그인 기록(hint)이 있으면 인증 완료 전까지 화면 표시를 보류한다.
@@ -370,6 +388,9 @@ export default function ChallengeDetailContent() {
       title={t.detail_title}
       actions={pageActions}
     >
+      <Suspense fallback={null}>
+        <InviteParamObserver onChange={setInviteParam} />
+      </Suspense>
       {error ? <Alert className="mb-4 whitespace-pre-line">{error}</Alert> : null}
 
       {notFound ? null : isLoading || waitForAuth || !detail ? (

@@ -294,6 +294,8 @@ export type ApprovalKey = readonly ["challenge", number, ApprovalSegment, string
  * - 401·403이면 이 키의 캐시를 지우고 카드를 내린다. 계정이 바뀌면 다른 계정의 카드 캐시도 지운다.
  * 데이터를 쓰는 길은 호출부가 캡처한 키(`key`)로 `appMutate`를 부르는 것뿐이다 — 실행 시점의 최신 키에
  * 쓰는 bound mutate는 돌려주지 않는다. `revalidate()`는 현재 키를 서버에서 다시 받기만 한다.
+ * `activation`은 이 훅 인스턴스의 활성화 세대다. 같은 키로 돌아와도 값이 달라지므로, 호출부는 쓰기 전에
+ * 캡처한 값과 비교해 이전 방문에서 시작한 작업이 새 방문 화면에 쓰지 않게 한다.
  */
 function useApprovalCards<T>(
   challengeId: number | null,
@@ -332,7 +334,11 @@ function useApprovalCards<T>(
       approvalInflight.set(inflightKey, token);
       try {
         const result = await fetcher(challengeId!, user!);
-        if (startedIn === activationRef.current) setConfirmedActivation(startedIn);
+        // SWR은 같은 키에 더 늦게 시작된 요청이 있으면 이 응답을 버린다(캐시에 안 쓴다). 그래도 확인으로 치면
+        // 캐시에 남은 이전 방문 카드가 보이므로, 이 호출이 아직 그 키의 최신 요청일 때만 확인한다.
+        if (startedIn === activationRef.current && approvalInflight.get(inflightKey) === token) {
+          setConfirmedActivation(startedIn);
+        }
         return result;
       } finally {
         if (approvalInflight.get(inflightKey) === token) approvalInflight.delete(inflightKey);
@@ -367,6 +373,7 @@ function useApprovalCards<T>(
     data: confirmed ? swr.data : undefined,
     error: swr.error,
     key,
+    activation,
     confirmed,
     revalidate,
   };

@@ -37,7 +37,8 @@ async function load() {
   const prizes = await import("@/lib/api/prizes");
   const apiError = await import("@/lib/api/apiError");
   const auth = await import("@/lib/auth");
-  return { ...token, ...client, ...prizes, ...apiError, logout: auth.logout };
+  const errors = await import("@/lib/api/errors");
+  return { ...token, ...client, ...prizes, ...apiError, logout: auth.logout, reportClientError: errors.reportClientError };
 }
 
 beforeEach(() => {
@@ -106,6 +107,25 @@ describe("앱 로그아웃을 거치지 않는 계정 변경", () => {
     );
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("오류 보고: 토큰을 받는 사이 currentUser가 바뀌면(세대가 오르기 전이라도) 익명으로 보낸다", async () => {
+    const m = await load();
+    const token = deferred<string>();
+    state.firebaseAuth.currentUser = { uid: "user-a", getIdToken: () => token.promise } as unknown as { uid: string };
+    m.noteAuthUser("user-a");
+    const fetchMock = vi.fn(async () => okJson({}));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const reporting = m.reportClientError({ message: "boom", kind: "error" });
+    // Firebase는 리스너 통지(noteAuthUser → 세대 증가)보다 currentUser를 먼저 바꾼다.
+    state.firebaseAuth.currentUser = { uid: "user-b" };
+    token.resolve("firebase-user-a");
+    await reporting;
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
+  });
 });
 
 describe("응답을 기다리는 사이 로그아웃", () => {
@@ -146,6 +166,22 @@ describe("응답을 기다리는 사이 로그아웃", () => {
 
     const error = await request.catch((e: unknown) => e);
     expect(error).toBeInstanceOf(m.StaleAuthError);
+  });
+
+  it("경품 이미지: 오류 본문을 읽는 사이 계정이 바뀌면 ApiError 401이 아니라 StaleAuthError", async () => {
+    const m = await load();
+    state.firebaseAuth.currentUser = { uid: "user-a" };
+    m.noteAuthUser("user-a");
+    const body = deferred<string>();
+    const text = vi.fn(() => body.promise);
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 401, text }) as unknown as Response));
+
+    const request = m.fetchPrizeImageObjectUrl(5, 1, user("user-a"));
+    await vi.waitFor(() => expect(text).toHaveBeenCalled());
+    state.firebaseAuth.currentUser = { uid: "user-b" };
+    body.resolve("expired");
+
+    await expect(request).rejects.toBeInstanceOf(m.StaleAuthError);
   });
 
   it("apiFetch: 재시도 응답이 401이어도 그 사이 로그아웃했으면 로그인 화면으로 보내지 않는다", async () => {

@@ -223,7 +223,7 @@ public class IndoorApprovalService {
         ws.getDistanceM(),
         ws.getDurationSec(),
         imported ? null : ws.getAvgPaceSecPerKm(),
-        ws.getImageUrl(),
+        imported ? null : ws.getImageUrl(),
         imported ? null : IsoTime.format(ws.getStartedAt()),
         tally.myVote(),
         tally.canVote(),
@@ -279,7 +279,7 @@ public class IndoorApprovalService {
         cw.getUser().getNickname(),
         ws.getDistanceM(),
         imported ? null : ws.getDurationSec(),
-        ws.getImageUrl(),
+        imported ? null : ws.getImageUrl(),
         imported ? null : IsoTime.format(ws.getStartedAt()),
         rejectorNicknames,
         ws.getWorkoutType().name(),
@@ -289,7 +289,8 @@ public class IndoorApprovalService {
   /**
    * 가져온 기록은 개인정보처리방침에 적은 카드 항목만 내려준다 — 대기: 닉네임·거리·운동 시간·앱,
    * 반려: 닉네임·거리·앱·반려한 구성원. 시작 시각·페이스(대기)와 시작 시각·운동 시간(반려)은 화면에
-   * 쓰지 않는데도 응답에 실리면 구성원이 언제 얼마나 뛰었는지 알 수 있어 비운다.
+   * 쓰지 않는데도 응답에 실리면 구성원이 언제 얼마나 뛰었는지 알 수 있어 비운다. 사진도 방침 항목이 아니다 —
+   * 가져온 기록에는 사진을 붙일 수 없지만(WorkoutMutationService) 그 전에 저장된 값이 있을 수 있어 비운다.
    */
   private static boolean isImported(WorkoutSession ws) {
     return ws.getWorkoutType() == com.runrace.backend.workout.domain.WorkoutType.IMPORTED;

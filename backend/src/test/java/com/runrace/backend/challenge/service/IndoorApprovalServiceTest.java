@@ -136,6 +136,7 @@ class IndoorApprovalServiceTest {
     Challenge c = Challenge.builder().id(10L).build();
     ChallengeWorkout pending = pendingWith(c, submitter, com.runrace.backend.workout.domain.WorkoutSession.builder()
         .id(55L).user(submitter).distanceM(8_000).durationSec(2_700)
+        .imageUrl("https://cdn.example/old.jpg")
         .startedAt(OffsetDateTime.parse("2026-12-03T21:00:00Z"))
         .workoutType(com.runrace.backend.workout.domain.WorkoutType.IMPORTED)
         .externalApp("com.sec.android.app.shealth").build());
@@ -154,6 +155,7 @@ class IndoorApprovalServiceTest {
     // 방침에 없는 항목(시작 시각·페이스)은 내려주지 않는다.
     org.junit.jupiter.api.Assertions.assertNull(cards.get(0).startedAt());
     org.junit.jupiter.api.Assertions.assertNull(cards.get(0).avgPaceSecPerKm());
+    org.junit.jupiter.api.Assertions.assertNull(cards.get(0).imageUrl());
   }
 
   /** 반려 카드는 닉네임·거리·앱·반려한 구성원만 — 가져온 기록의 시작 시각·운동 시간은 비운다. */

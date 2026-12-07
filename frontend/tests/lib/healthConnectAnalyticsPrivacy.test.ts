@@ -31,6 +31,12 @@ describe("sanitizeAnalyticsUrl (GA4 page_location·page_referrer)", () => {
       );
     });
 
+    it("인코딩된 역슬래시·탭도 브라우저처럼 풀어서 판정한다", () => {
+      expect(S("https://runrace.co.kr/workouts%5C987654")).toBe("https://runrace.co.kr/workouts/_");
+      expect(S("https://runrace.co.kr/workouts%255C987654/share")).toBe("https://runrace.co.kr/workouts/_/share");
+      expect(S("https://runrace.co.kr/work%09outs/987654")).toBe("https://runrace.co.kr/workouts/_");
+    });
+
     it("3겹 이상이거나 잘못된 인코딩이면 경로 전체를 버린다", () => {
       expect(S("https://runrace.co.kr/workouts%25252F123")).toBe("https://runrace.co.kr/");
       expect(S("https://runrace.co.kr/workouts/%E0%A4%A")).toBe("https://runrace.co.kr/");
@@ -73,7 +79,7 @@ describe("sanitizeAnalyticsUrl (GA4 page_location·page_referrer)", () => {
 
   it("허용하지 않은 쿼리 이름(상속 속성 이름 포함)은 그 이름만 버리고 주소와 캠페인은 남긴다", () => {
     expect(S("https://runrace.co.kr/challenges/5?constructor=x&utm_source=geeknews")).toBe(
-      "https://runrace.co.kr/challenges/5?utm_source=geeknews",
+      "https://runrace.co.kr/challenges/_?utm_source=geeknews",
     );
     expect(S("https://runrace.co.kr/?__proto__=1&toString=2&hasOwnProperty=3&utm_campaign=launch")).toBe(
       "https://runrace.co.kr/?utm_campaign=launch",
@@ -87,7 +93,7 @@ describe("sanitizeAnalyticsUrl (GA4 page_location·page_referrer)", () => {
     expect(S("https://runrace.co.kr/?utm_campaign=123")).toBe("https://runrace.co.kr/");
     // 초대 링크의 레이스 ID 캠페인 — source는 남고 campaign은 버린다.
     expect(S("https://runrace.co.kr/challenges/5?utm_source=invite&utm_campaign=race:5")).toBe(
-      "https://runrace.co.kr/challenges/5?utm_source=invite",
+      "https://runrace.co.kr/challenges/_?utm_source=invite",
     );
     // 다른 키의 값은 그 키에서만 허용된다.
     expect(S("https://runrace.co.kr/?utm_medium=launch")).toBe("https://runrace.co.kr/");
@@ -104,8 +110,20 @@ describe("sanitizeAnalyticsUrl (GA4 page_location·page_referrer)", () => {
     expect(S("")).toBe("");
   });
 
-  it("다른 주소의 경로는 그대로 두고, 해석할 수 없으면 빈 값", () => {
-    expect(S("https://runrace.co.kr/challenges/5")).toBe("https://runrace.co.kr/challenges/5");
+  it("다른 화면의 식별자 세그먼트(숫자 포함·UUID·긴 토큰)도 `_`로 바꾼다", () => {
+    expect(S("https://runrace.co.kr/challenges/5")).toBe("https://runrace.co.kr/challenges/_");
+    expect(S("https://runrace.co.kr/en/challenges/5/edit")).toBe("https://runrace.co.kr/en/challenges/_/edit");
+    expect(S("https://localhost/challenges/5/edit.html")).toBe("https://localhost/challenges/_/edit.html");
+    expect(S("https://localhost/crew/9.html")).toBe("https://localhost/crew/_");
+    expect(S("https://runrace.co.kr/training/report%2F123")).toBe("https://runrace.co.kr/training/report/_");
+    expect(S("https://runrace.co.kr/crew%5C9")).toBe("https://runrace.co.kr/crew/_");
+    expect(S("https://ex.com/u/abcdefab-cdef-abcd-efab-cdefabcdefab")).toBe("https://ex.com/u/_");
+    expect(S("https://ex.com/u/aBcDeFgHiJkLmNoPqRsTuV/x")).toBe("https://ex.com/u/_/x");
+  });
+
+  it("ID 없는 다른 경로는 그대로 두고, 해석할 수 없으면 빈 값", () => {
+    expect(S("https://runrace.co.kr/crew/view")).toBe("https://runrace.co.kr/crew/view");
+    expect(S("https://runrace.co.kr/tools/pace-calculator")).toBe("https://runrace.co.kr/tools/pace-calculator");
     expect(S("https://runrace.co.kr/workouts")).toBe("https://runrace.co.kr/workouts");
     expect(S("https://runrace.co.kr/workout/indoor")).toBe("https://runrace.co.kr/workout/indoor");
     expect(S("not a url")).toBe("");

@@ -255,4 +255,100 @@ describe("투표 롤백·재조회", () => {
     expect(api.pendingApprovals.map((c) => c.workoutId)).toEqual([1]);
     expect(api.rejectedApprovals.map((c) => c.workoutId)).toEqual([2]);
   });
+
+  it("재방문 첫 조회가 투표 뒤 재조회에 밀려 버려지면, 재조회가 끝날 때까지 이전 방문 카드를 보여 주지 않는다", async () => {
+    let api!: Api;
+    const harness = (raceId: number) =>
+      withCache(<Harness user={{ uid: "me" } as User} raceId={raceId} onApi={(a) => (api = a)} onError={vi.fn()} />);
+    mocks.fetchPending.mockResolvedValue([pendingCard(1)]);
+    mocks.fetchRejected.mockResolvedValue([rejectedCard(100)]);
+    mocks.vote.mockResolvedValue(undefined);
+    const view = render(harness(7));
+    await waitFor(() => expect(api.rejectedApprovals.map((r) => r.workoutId)).toEqual([100]));
+
+    view.rerender(harness(8));
+    const revisit = deferred<RejectedApproval[]>();
+    const refetch = deferred<RejectedApproval[]>();
+    mocks.fetchRejected.mockReset();
+    mocks.fetchRejected.mockReturnValueOnce(revisit.promise).mockReturnValueOnce(refetch.promise);
+    view.rerender(harness(7));
+    await waitFor(() => expect(api.pendingApprovals.map((c) => c.workoutId)).toEqual([1]));
+
+    let voting!: Promise<void>;
+    act(() => {
+      voting = api.onVote(1, true);
+    });
+    await waitFor(() => expect(mocks.fetchRejected).toHaveBeenCalledTimes(2));
+
+    // SWR이 버리는 첫 응답으로 확인하면 캐시에 남은 이전 방문 카드(100)가 보인다.
+    await act(async () => revisit.resolve([rejectedCard(200)]));
+    expect(api.rejectedApprovals).toEqual([]);
+
+    await act(async () => {
+      refetch.resolve([rejectedCard(300)]);
+      await voting;
+    });
+    expect(api.rejectedApprovals.map((r) => r.workoutId)).toEqual([300]);
+  });
+
+  it("다른 레이스에 갔다가 돌아온 뒤 늦게 실패한 이전 방문의 투표는 새 방문 카드에 롤백을 쓰지 않는다", async () => {
+    let api!: Api;
+    const onError = vi.fn();
+    const harness = (raceId: number) =>
+      withCache(<Harness user={{ uid: "me" } as User} raceId={raceId} onApi={(a) => (api = a)} onError={onError} />);
+    mocks.fetchPending.mockResolvedValue([pendingCard(1)]);
+    mocks.fetchRejected.mockResolvedValue([]);
+    const vote = deferred<void>();
+    mocks.vote.mockReturnValue(vote.promise);
+    const view = render(harness(9));
+    await waitFor(() => expect(api.pendingApprovals.map((c) => c.workoutId)).toEqual([1]));
+    let voting!: Promise<void>;
+    act(() => {
+      voting = api.onVote(1, true);
+    });
+
+    // 떠난 사이 다른 구성원이 반려해 서버에는 대기 카드가 없다. 롤백 뒤 재조회는 실패한다고 둔다.
+    view.rerender(harness(10));
+    mocks.fetchPending.mockResolvedValue([]);
+    mocks.fetchRejected.mockResolvedValue([rejectedCard(1)]);
+    view.rerender(harness(9));
+    await waitFor(() => expect(api.rejectedApprovals.map((r) => r.workoutId)).toEqual([1]));
+    mocks.fetchPending.mockRejectedValue(new Error("network"));
+
+    await act(async () => {
+      vote.reject(new Error("API 500"));
+      await voting;
+    });
+
+    expect(api.pendingApprovals).toEqual([]);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("다른 레이스에 갔다가 돌아온 뒤 성공한 이전 방문의 투표도 카드를 서버에서 다시 받는다", async () => {
+    let api!: Api;
+    const harness = (raceId: number) =>
+      withCache(<Harness user={{ uid: "me" } as User} raceId={raceId} onApi={(a) => (api = a)} onError={vi.fn()} />);
+    mocks.fetchPending.mockResolvedValue([pendingCard(1)]);
+    mocks.fetchRejected.mockResolvedValue([]);
+    const vote = deferred<void>();
+    mocks.vote.mockReturnValue(vote.promise);
+    const view = render(harness(12));
+    await waitFor(() => expect(api.pendingApprovals.map((c) => c.workoutId)).toEqual([1]));
+    let voting!: Promise<void>;
+    act(() => {
+      voting = api.onVote(1, true);
+    });
+
+    // 재방문 첫 조회는 투표가 서버에 반영되기 전 상태(myVote null)를 받았다.
+    view.rerender(harness(13));
+    view.rerender(harness(12));
+    await waitFor(() => expect(api.pendingApprovals.map((c) => c.myVote)).toEqual([null]));
+
+    mocks.fetchPending.mockResolvedValue([{ ...pendingCard(1), myVote: true, approvedCount: 1 }]);
+    await act(async () => {
+      vote.resolve();
+      await voting;
+    });
+    await waitFor(() => expect(api.pendingApprovals.map((c) => c.myVote)).toEqual([true]));
+  });
 });

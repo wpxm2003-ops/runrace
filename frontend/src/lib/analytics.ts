@@ -73,14 +73,36 @@ function decodePath(raw: string): string | null {
 const WORKOUT_PATH = /\/workouts\/[^/]/i;
 const WORKOUT_SHARE_PATH = /\/share(?:\.html)?\/?$/i;
 
-/** 경로 정규화: 인코딩을 풀고 운동 경로는 템플릿으로. 풀 수 없으면 "/"(경로를 버림). */
+/**
+ * 식별자 세그먼트 — `_`로 바꾼다. 앱 라우트 이름(challenges·crew·report·edit·view·로케일 등)에는 숫자가
+ * 없으므로 숫자가 하나라도 있으면 ID로 본다(/challenges/5, /crew/9.html, /training/report/123, 날짜·코드).
+ * 숫자 없는 UUID와 Firebase UID 같은 긴 대소문자 혼합 토큰도 같은 취급.
+ */
+const DIGIT = /\d/;
+const UUID_SEGMENT = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\.html)?$/i;
+const OPAQUE_TOKEN_SEGMENT = /^(?=[^a-z]*[a-z])(?=[^A-Z]*[A-Z])[\w-]{20,}(?:\.html)?$/;
+
+function isIdentifierSegment(segment: string): boolean {
+  return DIGIT.test(segment) || UUID_SEGMENT.test(segment) || OPAQUE_TOKEN_SEGMENT.test(segment);
+}
+
+/**
+ * 경로 정규화: 인코딩을 풀고 운동 경로는 템플릿으로, 그 밖의 식별자 세그먼트는 `_`로.
+ * 풀 수 없으면 "/"(경로를 버림).
+ */
 function normalizeAnalyticsPath(rawPath: string): string {
   const decoded = decodePath(rawPath);
   if (decoded == null) return "/";
-  if (WORKOUT_PATH.test(decoded)) {
-    return WORKOUT_SHARE_PATH.test(decoded) ? "/workouts/_/share" : "/workouts/_";
+  // 브라우저 URL 파서처럼 탭·줄바꿈은 지우고 역슬래시는 '/'로 본 뒤 판정한다. 판정 뒤 pathname 대입에서야
+  // 바뀌면 `/workouts%5C123`이 템플릿 검사를 비켜 가 /workouts/123으로 나간다.
+  const path = decoded.replace(/[\t\n\r]/g, "").replace(/\\/g, "/");
+  if (WORKOUT_PATH.test(path)) {
+    return WORKOUT_SHARE_PATH.test(path) ? "/workouts/_/share" : "/workouts/_";
   }
-  return decoded;
+  return path
+    .split("/")
+    .map((segment) => (isIdentifierSegment(segment) ? "_" : segment))
+    .join("/");
 }
 
 /**
@@ -104,8 +126,9 @@ function isAllowedUtm(key: string, value: string): boolean {
 
 /**
  * GA4 page_location·page_referrer용 주소.
- * - 경로 인코딩을 최대 2겹 풀어 정규화하고, 운동 상세·공유 경로는 `/workouts/_`·`/workouts/_/share`
- *   템플릿으로 바꾼다. 더 깊거나 잘못된 인코딩이면 경로 전체를 버린다("/").
+ * - 경로 인코딩을 최대 2겹 풀어 정규화하고(역슬래시는 '/'로), 운동 상세·공유 경로는 `/workouts/_`·
+ *   `/workouts/_/share` 템플릿으로, 그 밖의 경로는 식별자 세그먼트(숫자 포함·UUID·긴 토큰)를 `_`로 바꾼다
+ *   (/challenges/5/edit → /challenges/_/edit). 더 깊거나 잘못된 인코딩이면 경로 전체를 버린다("/").
  * - 쿼리는 utm_source·utm_medium·utm_campaign만, 값이 고정 캠페인 코드 목록에 있을 때만 남긴다.
  *   로그인 복귀 경로(?return=/workouts/123)나 인코딩된 기록 주소가 새지 않게.
  * - 프래그먼트를 지운다.
@@ -116,6 +139,9 @@ export function sanitizeAnalyticsUrl(href: string): string {
   try {
     const url = new URL(href);
     url.pathname = normalizeAnalyticsPath(url.pathname);
+    // 대입하며 URL 파서가 경로를 또 바꿨는데(점 세그먼트 등) 다시 정제하면 달라진다면, 또는 경로를 바꿀 수
+    // 없는 주소(mailto: 등)라면 원문이 남은 것이니 통째로 버린다.
+    if (normalizeAnalyticsPath(url.pathname) !== decodePath(url.pathname)) return "";
     const kept = new URLSearchParams();
     url.searchParams.forEach((value, key) => {
       if (isAllowedUtm(key, value)) kept.append(key, value);

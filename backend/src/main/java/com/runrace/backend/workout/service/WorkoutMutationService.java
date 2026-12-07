@@ -9,6 +9,7 @@ import com.runrace.backend.history.domain.ActivityTargetType;
 import com.runrace.backend.history.service.ActivityHistoryService;
 import com.runrace.backend.upload.ImageUploadService;
 import com.runrace.backend.workout.domain.WorkoutSession;
+import com.runrace.backend.workout.domain.WorkoutType;
 import com.runrace.backend.workout.repository.PersonalBestRepository;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
 import java.util.Map;
@@ -47,6 +48,11 @@ public class WorkoutMutationService {
       throw ApiException.badRequest("invalid_image_url");
     }
     WorkoutSession session = workoutSessionRepository.getRequiredForUser(id, principal.userId());
+    // 가져온 기록의 승인 카드는 구성원에게 보이는데 개인정보처리방침의 카드 항목에 사진이 없다.
+    // 화면에서 버튼을 숨기는 것만으로는 API 직접 호출을 못 막으니 서버에서 거부한다(지우기는 허용).
+    if (normalized != null && session.getWorkoutType() == WorkoutType.IMPORTED) {
+      throw ApiException.badRequest("imported_workout_image_not_allowed");
+    }
     String previous = session.getImageUrl();
     session.updateImage(normalized);
     workoutSessionRepository.save(session);

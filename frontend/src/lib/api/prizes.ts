@@ -62,6 +62,8 @@ export async function fetchPrizeImageObjectUrl(
   if (!res.ok) {
     // 상태 코드를 담아 던진다 — 401은 호출부에서 handleAuthFailure로 로그인 유도.
     const text = await res.text().catch(() => "");
+    // 본문을 읽는 사이 로그아웃·계정 전환이 있었으면 401을 로그인 유도로 넘기지 않는다.
+    assertAuthCurrent(generation, user);
     throw new ApiError(res.status, `prize_image ${res.status}: ${text}`);
   }
   const blob = await res.blob();
