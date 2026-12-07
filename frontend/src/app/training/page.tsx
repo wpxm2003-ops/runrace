@@ -1,12 +1,12 @@
 import { JsonLd } from "@/app/_components/JsonLd";
-import TrainingPageContent from "./_components/TrainingPageContent";
-import { KO_CRUMBS } from "@/lib/seoPages";
+import TrainingPageContent from "@/app/training/_components/TrainingPageContent";
+import { trainingCrumbs } from "@/lib/seoPages";
 import { breadcrumbJsonLd } from "@/lib/structuredData";
 
-export default function TrainingPage() {
+export default function Page() {
   return (
     <>
-      <JsonLd data={breadcrumbJsonLd("ko", KO_CRUMBS.training)} />
+      <JsonLd data={breadcrumbJsonLd("ko", trainingCrumbs("ko"))} />
       <TrainingPageContent />
     </>
   );

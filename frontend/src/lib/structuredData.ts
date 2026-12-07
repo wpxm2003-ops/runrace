@@ -128,16 +128,16 @@ export function paceCalculatorJsonLd(locale: Locale) {
   };
 }
 
-/** iPhone 가이드: 홈 화면 추가 절차. 화면의 단계 목록과 같은 문구다(한국어 전용 페이지). */
-export function iosInstallHowToJsonLd() {
-  const t = translations.ko;
+/** iPhone 가이드: 홈 화면 추가 절차. 화면의 단계 목록과 같은 문구다(페이지 언어). */
+export function iosInstallHowToJsonLd(locale: Locale) {
+  const t = translations[locale];
   return {
     "@context": SCHEMA,
     "@type": "HowTo",
     name: t.guide_ios_howto_name,
     description: t.guide_ios_intro,
-    inLanguage: "ko",
-    url: absoluteUrl("/guides/ios"),
+    inLanguage: locale,
+    url: absoluteUrl(localizedPath("guideIos", locale)),
     step: t.guide_ios_install_steps.map((text, i) => ({
       "@type": "HowToStep",
       position: i + 1,

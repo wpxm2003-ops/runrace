@@ -7,6 +7,7 @@ import { Card } from "@/app/_components/ui/Card";
 import { playStoreUrl } from "@/lib/appLinks";
 import { isCrewAvailable } from "@/lib/crewAccess";
 import { useLocale } from "@/lib/i18n";
+import { useSeoHref } from "@/lib/useSeoHref";
 
 /**
  * 비로그인 홈의 "RunRace는 어떤 앱인가요?" 소개.
@@ -21,6 +22,7 @@ import { useLocale } from "@/lib/i18n";
  */
 export function HomeIntroSection() {
   const { t, locale } = useLocale();
+  const seoHref = useSeoHref();
   // 프리렌더(웹 기준)와 첫 렌더를 맞추려고 마운트 후 판정한다. 페이지 맨 아래라 앱에서 한 프레임 보였다가
   // 사라져도 화면에 드러나지 않는다.
   const [nativeApp, setNativeApp] = useState(false);
@@ -65,7 +67,7 @@ export function HomeIntroSection() {
               {t.home_intro_play_cta}
             </a>
             <Link
-              href="/guides/ios"
+              href={seoHref("/guides/ios")}
               className="inline-flex min-h-10 items-center justify-center rounded-control border border-line px-4 text-xs font-semibold text-ink hover:bg-panel-muted"
             >
               {t.home_intro_ios_cta}

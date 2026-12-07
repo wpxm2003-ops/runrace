@@ -1,16 +1,16 @@
 import type { Metadata } from "next";
 import { JsonLd } from "@/app/_components/JsonLd";
-import TreadmillPaceContent from "../_components/TreadmillPaceContent";
-import { koOnlyPageMetadata } from "@/lib/seo";
-import { KO_CRUMBS } from "@/lib/seoPages";
+import TreadmillPaceContent from "@/app/tools/_components/TreadmillPaceContent";
+import { pageMetadata } from "@/lib/seo";
+import { treadmillPaceCrumbs } from "@/lib/seoPages";
 import { breadcrumbJsonLd } from "@/lib/structuredData";
 
-export const metadata: Metadata = koOnlyPageMetadata("treadmillPace");
+export const metadata: Metadata = pageMetadata("treadmillPace", "ko");
 
-export default function TreadmillPacePage() {
+export default function Page() {
   return (
     <>
-      <JsonLd data={breadcrumbJsonLd("ko", KO_CRUMBS.treadmillPace)} />
+      <JsonLd data={breadcrumbJsonLd("ko", treadmillPaceCrumbs("ko"))} />
       <TreadmillPaceContent />
     </>
   );

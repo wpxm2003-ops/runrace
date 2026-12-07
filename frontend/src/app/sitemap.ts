@@ -1,12 +1,6 @@
 import type { MetadataRoute } from "next";
 import { getAppUrl } from "@/lib/appUrl";
-import {
-  KO_ONLY_PAGES,
-  PREFIXED_LOCALES,
-  localizedPath,
-  type KoOnlyPage,
-  type SeoPage,
-} from "@/lib/seo";
+import { PREFIXED_LOCALES, localizedPath, type SeoPage } from "@/lib/seo";
 
 // output: "export"에서는 메타데이터 라우트도 정적 생성임을 명시해야 한다.
 export const dynamic = "force-static";
@@ -18,21 +12,20 @@ export const dynamic = "force-static";
  */
 const UPDATED_AT = "2026-12-03";
 
-/** 언어별 페이지가 존재하는 공개 페이지 — 접두사 URL도 함께 싣는다. */
+/** 언어별 사본을 처음 낸 날 — 계산기 목록·트레드밀·NSM 코치·사용법·iPhone 가이드. */
+const LOCALIZED_AT = "2026-12-07";
+
+/** 공개 페이지 — 모두 언어별 사본이 있어 접두사 URL도 함께 싣는다. */
 const LOCALIZED: { page: SeoPage; priority: number; lastModified: string }[] = [
   { page: "home", priority: 1, lastModified: UPDATED_AT },
   { page: "paceCalculator", priority: 0.9, lastModified: UPDATED_AT },
+  { page: "tools", priority: 0.9, lastModified: LOCALIZED_AT },
+  { page: "treadmillPace", priority: 0.9, lastModified: LOCALIZED_AT },
+  { page: "training", priority: 0.9, lastModified: LOCALIZED_AT },
   { page: "guides", priority: 0.6, lastModified: UPDATED_AT },
-  { page: "privacy", priority: 0.2, lastModified: UPDATED_AT },
-];
-
-/** 한국어만 있는 공개 페이지. */
-const KO_ONLY: { page: KoOnlyPage; priority: number; lastModified: string }[] = [
-  { page: "tools", priority: 0.9, lastModified: UPDATED_AT },
-  { page: "treadmillPace", priority: 0.9, lastModified: UPDATED_AT },
-  { page: "training", priority: 0.9, lastModified: UPDATED_AT },
-  { page: "guideApp", priority: 0.6, lastModified: UPDATED_AT },
-  { page: "guideIos", priority: 0.6, lastModified: UPDATED_AT },
+  { page: "guideApp", priority: 0.6, lastModified: LOCALIZED_AT },
+  { page: "guideIos", priority: 0.6, lastModified: LOCALIZED_AT },
+  { page: "privacy", priority: 0.2, lastModified: "2026-12-07" },
 ];
 
 /** 검색엔진에 노출할 공개 페이지 목록. 로그인 필수 앱 화면은 넣지 않는다. */
@@ -50,10 +43,5 @@ export default function sitemap(): MetadataRoute.Sitemap {
         priority: Math.max(0.1, priority - 0.1),
       })),
     ]),
-    ...KO_ONLY.map(({ page, priority, lastModified }) => ({
-      url: absolute(KO_ONLY_PAGES[page].path),
-      lastModified,
-      priority,
-    })),
   ];
 }

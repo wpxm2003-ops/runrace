@@ -16,7 +16,16 @@ import { LOCALES, type Locale } from "@/lib/i18n/translations";
  * `/records` 같은 기존 경로와 매칭이 모호해지고, 린트의 내부 링크 검사도 모든 경로를 그 세그먼트로
  * 오인한다(실측). 언어가 4개뿐이라 명시적 디렉터리가 더 싸고 안전하다.
  */
-export type SeoPage = "home" | "guides" | "privacy" | "paceCalculator";
+export type SeoPage =
+  | "home"
+  | "guides"
+  | "privacy"
+  | "paceCalculator"
+  | "tools"
+  | "treadmillPace"
+  | "training"
+  | "guideApp"
+  | "guideIos";
 
 /** 접두사 없는 정식 경로. 한국어는 이 경로, 나머지는 `/{locale}` + 이 경로. */
 const PATHS: Record<SeoPage, string> = {
@@ -24,6 +33,11 @@ const PATHS: Record<SeoPage, string> = {
   guides: "/guides",
   privacy: "/privacy",
   paceCalculator: "/tools/pace-calculator",
+  tools: "/tools",
+  treadmillPace: "/tools/treadmill-pace",
+  training: "/training",
+  guideApp: "/guides/app",
+  guideIos: "/guides/ios",
 };
 
 type Copy = { title: string; description: string };
@@ -48,6 +62,31 @@ const COPY: Record<Locale, Record<SeoPage, Copy>> = {
       description:
         "목표 완주 시간을 페이스로, 페이스를 완주 시간으로 바로 변환하세요. 구간 통과 시간과 페이스별 완주 시간표까지 제공하는 무료 러닝 페이스 계산기.",
     },
+    tools: {
+      title: "러닝 계산기 — 페이스 계산·트레드밀 속도 변환",
+      description:
+        "로그인 없이 쓰는 무료 러닝 계산기 모음. 페이스 계산기, 트레드밀 속도-페이스(min/km) 환산표를 제공해요.",
+    },
+    treadmillPace: {
+      title: "트레드밀 속도 변환 — km/h를 페이스(min/km)로",
+      description:
+        "트레드밀 속도 km/h를 러닝 페이스 min/km와 mph로 즉시 변환하세요. 5.0~16.0 km/h 환산표와 5km 예상 시간까지 제공하는 무료 계산기.",
+    },
+    training: {
+      title: "NSM 코치 — 노르웨이식 훈련 페이스·주간 스케줄 계산기",
+      description:
+        "최근 5K·10K·하프 기록으로 역치 페이스를 계산하고, 노르웨이식(NSM) Sub-T 인터벌 주간 훈련 스케줄을 자동으로 만들어 드려요. 로그인 없이 무료로 사용하세요.",
+    },
+    guideApp: {
+      title: "RunRace 사용법 — 기록·레이스·라이벌·크루·NSM 코치",
+      description:
+        "GPS 러닝 기록, 친구와의 거리 레이스, 라이벌 전적, 크루 대항전, NSM 코치 훈련까지 RunRace 기능별 사용법을 한 페이지에 정리했어요.",
+    },
+    guideIos: {
+      title: "iPhone에서 RunRace 쓰기 — 홈 화면 추가 방법",
+      description:
+        "App Store 앱 없이 iPhone Safari에서 RunRace를 홈 화면에 추가해 전체화면으로 쓰는 방법과 달릴 때 주의할 점을 안내해요.",
+    },
   },
   en: {
     home: {
@@ -67,6 +106,31 @@ const COPY: Record<Locale, Record<SeoPage, Copy>> = {
       title: "Running pace calculator — 5K, 10K, half and full marathon",
       description:
         "Convert a target finish time into a pace, or a pace into a finish time. Free running pace calculator with split times and a pace chart.",
+    },
+    tools: {
+      title: "Running calculators — pace and treadmill speed converter",
+      description:
+        "Free running calculators, no sign-in needed: a pace calculator and a treadmill speed-to-pace (min/km) conversion table.",
+    },
+    treadmillPace: {
+      title: "Treadmill speed converter — km/h to pace (min/km)",
+      description:
+        "Convert treadmill speed in km/h to running pace in min/km and mph instantly. Free converter with a 5.0–16.0 km/h table and estimated 5K times.",
+    },
+    training: {
+      title: "NSM Coach — Norwegian-method training paces and weekly plan",
+      description:
+        "Calculate your threshold pace from a recent 5K, 10K or half marathon and get a weekly Norwegian-method (NSM) sub-threshold interval plan automatically. Free, no sign-in needed.",
+    },
+    guideApp: {
+      title: "How to use RunRace — tracking, races, rivals and NSM Coach",
+      description:
+        "A one-page guide to RunRace: GPS run tracking, distance races with friends, rival records and NSM Coach training.",
+    },
+    guideIos: {
+      title: "Using RunRace on iPhone — add it to your home screen",
+      description:
+        "How to add RunRace to your iPhone home screen from Safari and use it full screen without an App Store app, plus what to know before you run.",
     },
   },
   es: {
@@ -88,6 +152,31 @@ const COPY: Record<Locale, Record<SeoPage, Copy>> = {
       description:
         "Convierte un tiempo objetivo en ritmo, o un ritmo en tiempo de meta. Calculadora de ritmo gratuita con tiempos parciales y tabla de ritmos.",
     },
+    tools: {
+      title: "Calculadoras de running — ritmo y velocidad de cinta",
+      description:
+        "Calculadoras de running gratuitas y sin iniciar sesión: calculadora de ritmo y tabla de conversión de velocidad de cinta a ritmo (min/km).",
+    },
+    treadmillPace: {
+      title: "Conversor de velocidad de cinta — de km/h a ritmo (min/km)",
+      description:
+        "Convierte al instante la velocidad de la cinta en km/h a ritmo en min/km y mph. Conversor gratuito con tabla de 5,0 a 16,0 km/h y tiempo estimado en 5 km.",
+    },
+    training: {
+      title: "NSM Coach — ritmos de entrenamiento y plan semanal al estilo noruego",
+      description:
+        "Calcula tu ritmo umbral a partir de un 5K, 10K o media maratón recientes y obtén automáticamente un plan semanal de intervalos sub-umbral al estilo noruego (NSM). Gratis y sin iniciar sesión.",
+    },
+    guideApp: {
+      title: "Cómo usar RunRace — registro, carreras, rivales y NSM Coach",
+      description:
+        "Guía de RunRace en una página: registro de carreras con GPS, competiciones de distancia con amigos, historial con rivales y entrenamiento con NSM Coach.",
+    },
+    guideIos: {
+      title: "RunRace en iPhone — cómo añadirlo a la pantalla de inicio",
+      description:
+        "Cómo añadir RunRace a la pantalla de inicio del iPhone desde Safari y usarlo a pantalla completa sin una app de la App Store, y qué tener en cuenta al correr.",
+    },
   },
   ja: {
     home: {
@@ -108,6 +197,31 @@ const COPY: Record<Locale, Record<SeoPage, Copy>> = {
       description:
         "目標タイムからペースへ、ペースから完走タイムへ即座に変換。スプリットタイムとペース早見表つきの無料ペース計算機。",
     },
+    tools: {
+      title: "ランニング計算機 — ペース計算・トレッドミル速度変換",
+      description:
+        "ログイン不要の無料ランニング計算機。ペース計算機と、トレッドミル速度からペース(min/km)への換算表を用意しています。",
+    },
+    treadmillPace: {
+      title: "トレッドミル速度変換 — km/hをペース(min/km)に",
+      description:
+        "トレッドミルの速度km/hをランニングペースmin/kmとmphに即座に変換。5.0〜16.0 km/hの換算表と5kmの予想タイムつきの無料計算機。",
+    },
+    training: {
+      title: "NSMコーチ — ノルウェー式トレーニングペースと週間スケジュール",
+      description:
+        "最近の5K・10K・ハーフの記録から閾値ペースを計算し、ノルウェー式(NSM)サブスレッショルド・インターバルの週間スケジュールを自動で作成。ログイン不要・無料。",
+    },
+    guideApp: {
+      title: "RunRaceの使い方 — 記録・レース・ライバル・NSMコーチ",
+      description:
+        "GPSでのラン記録、友達との距離レース、ライバルとの戦績、NSMコーチでのトレーニングまで、RunRaceの機能別の使い方を1ページにまとめました。",
+    },
+    guideIos: {
+      title: "iPhoneでRunRaceを使う — ホーム画面への追加方法",
+      description:
+        "App StoreのアプリなしでiPhoneのSafariからRunRaceをホーム画面に追加し、全画面で使う方法と、走るときの注意点をご案内します。",
+    },
   },
   zh: {
     home: {
@@ -127,6 +241,29 @@ const COPY: Record<Locale, Record<SeoPage, Copy>> = {
       title: "跑步配速计算器 — 5公里、10公里、半马与全马",
       description:
         "把目标完赛时间换算成配速，或把配速换算成完赛时间。免费配速计算器，附分段时间与配速对照表。",
+    },
+    tools: {
+      title: "跑步计算器 — 配速计算与跑步机速度换算",
+      description: "无需登录的免费跑步计算器：配速计算器，以及跑步机速度到配速(min/km)的换算表。",
+    },
+    treadmillPace: {
+      title: "跑步机速度换算 — 把 km/h 换算成配速(min/km)",
+      description:
+        "把跑步机速度 km/h 即时换算成跑步配速 min/km 和 mph。免费换算工具，附 5.0–16.0 km/h 对照表和 5 公里预计用时。",
+    },
+    training: {
+      title: "NSM 教练 — 挪威式训练配速与每周计划",
+      description:
+        "根据最近的 5 公里、10 公里或半马成绩计算阈值配速，自动生成挪威式(NSM)阈下间歇的每周训练计划。免费，无需登录。",
+    },
+    guideApp: {
+      title: "RunRace 使用方法 — 记录、比赛、对手与 NSM 教练",
+      description: "一页看懂 RunRace：GPS 跑步记录、与好友的距离比赛、对手战绩，以及 NSM 教练训练。",
+    },
+    guideIos: {
+      title: "在 iPhone 上使用 RunRace — 添加到主屏幕",
+      description:
+        "无需 App Store 应用，通过 iPhone 的 Safari 把 RunRace 添加到主屏幕并全屏使用的方法，以及跑步时的注意事项。",
     },
   },
 };
@@ -195,52 +332,16 @@ export function pageMetadata(page: SeoPage, locale: Locale): Metadata {
 }
 
 /**
- * 한국어로만 있는 공개 페이지. 언어별 URL이 없어 hreflang을 달지 않는다.
- * 페이지마다 제목이 달라야 검색 결과에서 서로 구분된다(/guides/app·/guides/ios가 같은 제목이던 문제).
+ * 언어별 사본이 있는 공개 페이지의 정식 경로 — 화면 안 링크를 지금 언어의 사본으로 보낼 때 쓴다.
+ * (크롤러가 /en/guides에서 한국어 /guides/app으로 빠지지 않게.)
  */
-export type KoOnlyPage = "tools" | "treadmillPace" | "training" | "guideApp" | "guideIos";
+const LOCALIZED_PATHS = new Set(Object.values(PATHS).filter((path) => path !== ""));
 
-export const KO_ONLY_PAGES: Record<KoOnlyPage, Copy & { path: string }> = {
-  tools: {
-    path: "/tools",
-    title: "러닝 계산기 — 페이스 계산·트레드밀 속도 변환",
-    description:
-      "로그인 없이 쓰는 무료 러닝 계산기 모음. 페이스 계산기, 트레드밀 속도-페이스(min/km) 환산표를 제공해요.",
-  },
-  treadmillPace: {
-    path: "/tools/treadmill-pace",
-    title: "트레드밀 속도 변환 — km/h를 페이스(min/km)로",
-    description:
-      "트레드밀 속도 km/h를 러닝 페이스 min/km와 mph로 즉시 변환하세요. 5.0~16.0 km/h 환산표와 5km 예상 시간까지 제공하는 무료 계산기.",
-  },
-  training: {
-    path: "/training",
-    title: "NSM 코치 — 노르웨이식 훈련 페이스·주간 스케줄 계산기",
-    description:
-      "최근 5K·10K·하프 기록으로 역치 페이스를 계산하고, 노르웨이식(NSM) Sub-T 인터벌 주간 훈련 스케줄을 자동으로 만들어 드려요. 로그인 없이 무료로 사용하세요.",
-  },
-  guideApp: {
-    path: "/guides/app",
-    title: "RunRace 사용법 — 기록·레이스·라이벌·크루·NSM 코치",
-    description:
-      "GPS 러닝 기록, 친구와의 거리 레이스, 라이벌 전적, 크루 대항전, NSM 코치 훈련까지 RunRace 기능별 사용법을 한 페이지에 정리했어요.",
-  },
-  guideIos: {
-    path: "/guides/ios",
-    title: "iPhone에서 RunRace 쓰기 — 홈 화면 추가 방법",
-    description:
-      "App Store 앱 없이 iPhone Safari에서 RunRace를 홈 화면에 추가해 전체화면으로 쓰는 방법과 달릴 때 주의할 점을 안내해요.",
-  },
-};
-
-export function koOnlyPageMetadata(page: KoOnlyPage): Metadata {
-  const { path, title, description } = KO_ONLY_PAGES[page];
-  return {
-    title,
-    description,
-    alternates: { canonical: path },
-    ...socialMetadata(title, description, path),
-  };
+/** `path`가 언어별 사본이 있는 공개 페이지면 그 언어의 경로로, 아니면 그대로. */
+export function seoHref(path: string, locale: Locale): string {
+  if (locale === "ko") return path;
+  if (path === "/") return `/${locale}`;
+  return LOCALIZED_PATHS.has(path) ? `/${locale}${path}` : path;
 }
 
 /** 접두사 URL을 갖는 언어들(`app/en`, `app/ja` …). 한국어는 접두사 없는 기존 경로가 담당한다. */

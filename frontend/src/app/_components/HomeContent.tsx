@@ -38,11 +38,14 @@ import { useLocale } from "@/lib/i18n";
 import { useUnit } from "@/lib/UnitContext";
 import { formatDistanceAmount, formatGoalDistance } from "@/lib/units";
 import { useAuthUser } from "@/lib/useAuthUser";
+import { useSeoHref } from "@/lib/useSeoHref";
 
 export default function HomeContent() {
   const { t, locale } = useLocale();
   const { unit } = useUnit();
   const { user, loading: authLoading, hint } = useAuthUser();
+  // /en 같은 언어별 홈에서는 공개 페이지 링크도 같은 언어 사본으로(크롤러가 한국어 페이지로 빠지지 않게).
+  const seoHref = useSeoHref();
   const today = useMemo(() => new Date(), []);
   const currentYear = today.getFullYear();
   const homeWeekKeys = useMemo(() => weekDateKeys(today), [today]);
@@ -89,7 +92,7 @@ export default function HomeContent() {
 
   const quickActions = [
     { href: "/challenges", icon: "race" as const, label: t.home_quick_races },
-    { href: "/training", icon: "training" as const, label: t.home_quick_training },
+    { href: seoHref("/training"), icon: "training" as const, label: t.home_quick_training },
     { href: "/workout/indoor", icon: "indoor" as const, label: t.indoor_title },
     isCrewAvailable(locale)
       ? { href: "/crew", icon: "crew" as const, label: t.home_quick_crew }
@@ -251,8 +254,8 @@ export default function HomeContent() {
       <section className="mt-9">
         <SectionHeader title={t.home_more_title} />
         <div className="mt-3 grid grid-cols-2 gap-3">
-          <HomeToolTile href="/tools" icon="calculator" title={t.home_tools_card_title} />
-          <HomeToolTile href="/guides" icon="guide" title={t.guide_list_title} />
+          <HomeToolTile href={seoHref("/tools")} icon="calculator" title={t.home_tools_card_title} />
+          <HomeToolTile href={seoHref("/guides")} icon="guide" title={t.guide_list_title} />
         </div>
         <Link
           href="/feedback"

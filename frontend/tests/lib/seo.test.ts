@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { KO_ONLY_PAGES, koOnlyPageMetadata, pageMetadata } from "@/lib/seo";
+import { pageMetadata, seoHref, type SeoPage } from "@/lib/seo";
+import { LOCALES } from "@/lib/i18n/translations";
 import {
   breadcrumbJsonLd,
   paceCalculatorJsonLd,
@@ -32,16 +33,29 @@ describe("SEO metadata", () => {
     expect(en.description).not.toBe(pageMetadata("paceCalculator", "ko").description);
   });
 
-  it("gives guide articles their own canonical, Open Graph URL and title", () => {
-    const app = koOnlyPageMetadata("guideApp");
-    expect(app.alternates).toEqual({ canonical: "/guides/app" });
-    expect(app.openGraph).toMatchObject({ url: "/guides/app" });
-    expect(app.title).not.toBe(koOnlyPageMetadata("guideIos").title);
+  it("gives guide articles their own canonical, hreflang and title in every language", () => {
+    const app = pageMetadata("guideApp", "ja");
+    expect(app.alternates).toMatchObject({ canonical: "/ja/guides/app" });
+    expect(app.alternates?.languages).toMatchObject({ ko: "/guides/app", en: "/en/guides/app" });
+    expect(app.openGraph).toMatchObject({ url: "/ja/guides/app" });
+    expect(app.title).not.toBe(pageMetadata("guideIos", "ja").title);
   });
 
-  it("has unique titles across Korean-only pages", () => {
-    const titles = Object.values(KO_ONLY_PAGES).map((p) => p.title);
-    expect(new Set(titles).size).toBe(titles.length);
+  it("has unique titles across pages in each language", () => {
+    const pages: SeoPage[] = [
+      "home", "guides", "privacy", "paceCalculator", "tools", "treadmillPace", "training", "guideApp", "guideIos",
+    ];
+    for (const { code } of LOCALES) {
+      const titles = pages.map((p) => String(pageMetadata(p, code).title));
+      expect(new Set(titles).size, code).toBe(titles.length);
+    }
+  });
+
+  it("links public pages to the same-language copy and leaves app screens alone", () => {
+    expect(seoHref("/guides/app", "en")).toBe("/en/guides/app");
+    expect(seoHref("/", "es")).toBe("/es");
+    expect(seoHref("/challenges", "en")).toBe("/challenges");
+    expect(seoHref("/tools", "ko")).toBe("/tools");
   });
 });
 
