@@ -1,0 +1,175 @@
+// @vitest-environment jsdom
+import type { User } from "firebase/auth";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  firebaseAuth: { currentUser: null as { uid: string } | null },
+  signOut: vi.fn(),
+}));
+
+vi.mock("@/lib/firebase", () => ({ auth: state.firebaseAuth }));
+vi.mock("firebase/auth", () => ({ signOut: state.signOut }));
+vi.mock("@/lib/nativeNav", () => ({ nativeNavigate: vi.fn() }));
+vi.mock("@/lib/AuthProvider", () => ({ AUTH_HINT_KEY: "runrace_auth_hint" }));
+vi.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: () => false } }));
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+function okJson(body: unknown): Response {
+  return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+}
+
+function user(uid: string): User {
+  return { uid, getIdToken: vi.fn(async () => `firebase-${uid}`) } as unknown as User;
+}
+
+/** 인증 세대·관찰 UID는 모듈 상태라 테스트마다 새로 불러온다. */
+async function load() {
+  vi.resetModules();
+  const token = await import("@/lib/accessToken");
+  const client = await import("@/lib/api/client");
+  const prizes = await import("@/lib/api/prizes");
+  const apiError = await import("@/lib/api/apiError");
+  const auth = await import("@/lib/auth");
+  return { ...token, ...client, ...prizes, ...apiError, logout: auth.logout };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  state.firebaseAuth.currentUser = null;
+  state.signOut.mockReset();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("앱 로그아웃을 거치지 않는 계정 변경", () => {
+  it("로그인된 계정이 다른 계정으로 바뀌거나 사라지면 세대를 올리고 이전 계정 JWT를 지운다", async () => {
+    const m = await load();
+    m.noteAuthUser(null);
+    const g0 = m.currentAuthGeneration();
+    m.noteAuthUser("user-a");
+    // 로그인(없음 → A)은 세대를 올리지 않는다 — 진행 중인 로그인 토큰 교환을 버리지 않게.
+    expect(m.currentAuthGeneration()).toBe(g0);
+
+    m.storeAccessToken("jwt-a", "user-a");
+    m.noteAuthUser("user-b");
+    expect(m.currentAuthGeneration()).toBe(g0 + 1);
+    expect(m.getAccessToken()).toBeNull();
+
+    m.noteAuthUser(null);
+    expect(m.currentAuthGeneration()).toBe(g0 + 2);
+  });
+
+  it("다른 탭에서 계정이 바뀐 뒤 이전 User로 시작한 요청은 보내지 않는다(StaleAuthError)", async () => {
+    const m = await load();
+    const fetchMock = vi.fn(async () => okJson({}));
+    vi.stubGlobal("fetch", fetchMock);
+    state.firebaseAuth.currentUser = { uid: "user-b" };
+    m.noteAuthUser("user-a");
+    m.noteAuthUser("user-b");
+
+    await expect(m.apiFetch("/api/me", { user: user("user-a") })).rejects.toBeInstanceOf(m.StaleAuthError);
+    await expect(
+      m.uploadMultipart("/api/uploads/image", new File(["x"], "a.jpg"), user("user-a"), "url", { precompressed: true }),
+    ).rejects.toBeInstanceOf(m.StaleAuthError);
+    await expect(m.fetchPrizeImageObjectUrl(5, 1, user("user-a"))).rejects.toBeInstanceOf(m.StaleAuthError);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // 현재 계정의 요청은 그대로 나간다.
+    await m.apiFetch("/api/me", { user: user("user-b") });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("로그아웃이 끝난 뒤 남은 User 객체로는 요청하지 않는다(캐시 토큰이 살아 있어도)", async () => {
+    const m = await load();
+    const fetchMock = vi.fn(async () => okJson({}));
+    vi.stubGlobal("fetch", fetchMock);
+    const a = user("user-a");
+    state.firebaseAuth.currentUser = { uid: "user-a" };
+    m.noteAuthUser("user-a");
+    state.signOut.mockImplementation(async () => {
+      state.firebaseAuth.currentUser = null;
+    });
+    await m.logout();
+    m.noteAuthUser(null);
+
+    await expect(m.apiFetch("/api/workouts/indoor", { method: "POST", user: a, body: {} })).rejects.toBeInstanceOf(
+      m.StaleAuthError,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("응답을 기다리는 사이 로그아웃", () => {
+  it("업로드: 응답 전에 로그아웃하면 받은 URL을 돌려주지 않는다", async () => {
+    const m = await load();
+    state.firebaseAuth.currentUser = { uid: "user-a" };
+    m.noteAuthUser("user-a");
+    const response = deferred<Response>();
+    vi.stubGlobal("fetch", vi.fn(() => response.promise));
+    state.signOut.mockImplementation(async () => {
+      state.firebaseAuth.currentUser = null;
+    });
+
+    const upload = m.uploadMultipart("/api/uploads/image", new File(["x"], "a.jpg"), user("user-a"), "url", {
+      precompressed: true,
+    });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    await m.logout();
+    response.resolve(okJson({ url: "https://cdn/a.jpg" }));
+
+    await expect(upload).rejects.toBeInstanceOf(m.StaleAuthError);
+  });
+
+  it("경품 이미지: 전송 뒤 로그아웃하고 401이 와도 로그인 유도(ApiError 401)가 아니라 StaleAuthError", async () => {
+    const m = await load();
+    state.firebaseAuth.currentUser = { uid: "user-a" };
+    m.noteAuthUser("user-a");
+    const response = deferred<Response>();
+    vi.stubGlobal("fetch", vi.fn(() => response.promise));
+    state.signOut.mockImplementation(async () => {
+      state.firebaseAuth.currentUser = null;
+    });
+
+    const request = m.fetchPrizeImageObjectUrl(5, 1, user("user-a"));
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    await m.logout();
+    response.resolve(new Response("expired", { status: 401 }));
+
+    const error = await request.catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(m.StaleAuthError);
+  });
+
+  it("apiFetch: 재시도 응답이 401이어도 그 사이 로그아웃했으면 로그인 화면으로 보내지 않는다", async () => {
+    const m = await load();
+    const redirect = vi.spyOn(await import("@/lib/auth"), "redirectToLogin");
+    state.firebaseAuth.currentUser = { uid: "user-a" };
+    m.noteAuthUser("user-a");
+    const retry = deferred<Response>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn()
+        .mockResolvedValueOnce(new Response("", { status: 401 }))
+        .mockReturnValueOnce(retry.promise),
+    );
+    state.signOut.mockImplementation(async () => {
+      state.firebaseAuth.currentUser = null;
+    });
+
+    const request = m.apiFetch("/api/me", { user: user("user-a") });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await m.logout();
+    retry.resolve(new Response("", { status: 401 }));
+
+    await expect(request).rejects.toBeInstanceOf(m.StaleAuthError);
+    expect(redirect).not.toHaveBeenCalled();
+  });
+});

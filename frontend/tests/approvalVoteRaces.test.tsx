@@ -129,6 +129,33 @@ describe("승인 카드 확인 세대", () => {
     await waitFor(() => expect(mocks.fetchPending).toHaveBeenCalledTimes(3));
     expect(log.slice(backTo1).every((v) => v === null)).toBe(true);
   });
+
+  it("첫 조회가 끝나기 전에 떠났다가 돌아오면 새로 조회해 카드를 보여 준다", async () => {
+    const log: (number[] | null)[] = [];
+    const firstRace1 = deferred<PendingApproval[]>();
+    mocks.fetchPending.mockImplementation((raceId: number) =>
+      raceId === 1 ? firstRace1.promise : new Promise(() => {}),
+    );
+    const view = render(withCache(<Probe raceId={1} log={log} />));
+    await waitFor(() => expect(mocks.fetchPending).toHaveBeenCalledTimes(1));
+
+    view.rerender(withCache(<Probe raceId={2} log={log} />));
+    await waitFor(() => expect(mocks.fetchPending).toHaveBeenCalledTimes(2));
+
+    mocks.fetchPending.mockImplementation(async (raceId: number) => [pendingCard(raceId * 10)]);
+    view.rerender(withCache(<Probe raceId={1} log={log} />));
+
+    // 이전 활성화의 레이스 1 요청이 아직 진행 중이어도 이번 활성화에서 새로 받는다.
+    await waitFor(() => expect(mocks.fetchPending).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(log.at(-1)).toEqual([10]));
+
+    // 늦게 끝난 옛 요청은 새 응답을 덮지 않는다.
+    await act(async () => {
+      firstRace1.resolve([pendingCard(1)]);
+      await firstRace1.promise;
+    });
+    expect(log.at(-1)).toEqual([10]);
+  });
 });
 
 describe("투표 롤백·재조회", () => {
@@ -186,5 +213,46 @@ describe("투표 롤백·재조회", () => {
     await act(async () => firstRejected.resolve([]));
     expect(api.rejectedApprovals.map((c) => c.workoutId)).toEqual([1]);
     expect(api.pendingApprovals).toEqual([]);
+  });
+
+  it("한 투표가 실패해도 그 사이 성공한 다른 카드의 반려는 되돌리지 않는다", async () => {
+    let api!: Api;
+    const onError = vi.fn();
+    // 서버 상태: 처음엔 두 장 대기. 2번 반려가 성공하면 대기 [1], 반려 [2].
+    let serverPending = [pendingCard(1), pendingCard(2)];
+    let serverRejected: RejectedApproval[] = [];
+    mocks.fetchPending.mockImplementation(async () => serverPending);
+    mocks.fetchRejected.mockImplementation(async () => serverRejected);
+    const vote1 = deferred<void>();
+    mocks.vote.mockImplementation((workoutId: number) => {
+      if (workoutId === 1) return vote1.promise;
+      serverPending = [pendingCard(1)];
+      serverRejected = [{ ...rejectedCard(2), workoutType: "IMPORTED", externalApp: "com.app" } as RejectedApproval];
+      return Promise.resolve();
+    });
+    render(withCache(<Harness user={{ uid: "me" } as User} raceId={5} onApi={(a) => (api = a)} onError={onError} />));
+    await waitFor(() => expect(api.pendingApprovals.map((c) => c.workoutId)).toEqual([1, 2]));
+
+    let voting1!: Promise<void>;
+    act(() => {
+      voting1 = api.onVote(1, false);
+    });
+    // 낙관적 반려 카드는 출처 앱 표시에 필요한 항목을 그대로 싣고, 가져온 기록의 운동 시간은 싣지 않는다.
+    await waitFor(() => expect(api.rejectedApprovals.map((c) => c.workoutId)).toEqual([1]));
+    expect(api.rejectedApprovals[0]).toMatchObject({ workoutType: "IMPORTED", externalApp: "com.app", durationSec: null });
+
+    await act(async () => {
+      await api.onVote(2, false);
+    });
+    await waitFor(() => expect(api.rejectedApprovals.map((c) => c.workoutId)).toEqual([2]));
+
+    await act(async () => {
+      vote1.reject(new Error("API 500"));
+      await voting1;
+    });
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(api.pendingApprovals.map((c) => c.workoutId)).toEqual([1]);
+    expect(api.rejectedApprovals.map((c) => c.workoutId)).toEqual([2]);
   });
 });

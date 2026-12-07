@@ -9,6 +9,7 @@ import {
   clearAccessToken,
   currentAuthGeneration,
   isAuthStale,
+  isAuthUserObserved,
   isLoggingOut,
 } from "@/lib/accessToken";
 import { compressImageForUpload } from "@/lib/compressImage";
@@ -116,15 +117,19 @@ export async function publicPost<T>(path: string, body: unknown): Promise<T> {
  * 요청을 시작할 때 잡은 인증 세대가 바뀌었거나 로그아웃 중이면 멈춘다. 오래된 작업의 취소라
  * 401·로그인 유도가 아니라 StaleAuthError로 던진다. 직접 토큰을 쓰는 요청(업로드·경품 이미지)도 쓴다.
  */
-export function assertAuthCurrent(generation: number): void {
+export function assertAuthCurrent(generation: number, user?: User): void {
   if (isAuthStale(generation)) throw new StaleAuthError();
+  // 요청에 쓰는 User가 지금 Firebase 사용자가 아니면(로그아웃·계정 전환 뒤 남은 객체) 멈춘다.
+  // signOut은 이전 User 객체의 캐시 토큰을 무효화하지 않으므로 세대만으로는 막지 못한다.
+  // 인증 상태를 받기 전(앱 시작 직후·테스트)에는 대조할 기준이 없어 건너뛴다.
+  if (user && isAuthUserObserved() && auth.currentUser?.uid !== user.uid) throw new StaleAuthError();
 }
 
 async function authHeaders(user: User, forceRefresh = false, signal?: AbortSignal) {
   throwIfAborted(signal);
   // 로그아웃 중에는 이전 계정 인증(저장 JWT·Firebase 토큰)으로 요청하지 않는다.
   const generation = currentAuthGeneration();
-  assertAuthCurrent(generation);
+  assertAuthCurrent(generation, user);
   if (!forceRefresh) {
     const stored = getAccessToken();
     // localStorage JWT는 함께 저장한 Firebase UID가 호출자의 UID와 정확히 같을 때만 쓴다.
@@ -135,7 +140,7 @@ async function authHeaders(user: User, forceRefresh = false, signal?: AbortSigna
   }
   const idToken = await waitForWithSignal(user.getIdToken(forceRefresh), signal);
   // 토큰을 기다리는 사이 로그아웃이 시작됐으면 이전 계정 토큰을 돌려주지 않는다.
-  assertAuthCurrent(generation);
+  assertAuthCurrent(generation, user);
   return { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` };
 }
 
@@ -209,18 +214,21 @@ export async function uploadMultipart(
 ): Promise<string> {
   // 토큰을 받기 전·후와 전송 직전에 인증 세대를 확인한다 — 로그아웃이 시작되면 이전 계정 토큰으로 보내지 않는다.
   const generation = currentAuthGeneration();
-  assertAuthCurrent(generation);
+  assertAuthCurrent(generation, user);
   const token = await user.getIdToken();
-  assertAuthCurrent(generation);
+  assertAuthCurrent(generation, user);
   const uploadFile = opts?.precompressed ? file : await compressImageForUpload(file);
   const formData = new FormData();
   formData.append("file", uploadFile);
-  assertAuthCurrent(generation);
+  assertAuthCurrent(generation, user);
   const res = await fetch(apiUrl(path), {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
     body: formData,
   });
+  // 업로드 중 로그아웃·계정 전환이 있었으면 결과(URL·키)를 돌려주지 않는다 — 호출부가 이어서
+  // 이전 계정의 기록 생성·사진 변경을 하지 않게.
+  assertAuthCurrent(generation, user);
   if (!res.ok) {
     if (res.status === 413) throw new Error("upload_too_large");
     throw new Error(await res.text().catch(() => String(res.status)));
@@ -329,22 +337,24 @@ export async function apiFetch<T>(
 
   // 요청을 시작한 인증 세대. 토큰 준비·전송·재시도 사이에 로그아웃이 시작되면 멈춘다.
   const generation = currentAuthGeneration();
-  assertAuthCurrent(generation);
+  assertAuthCurrent(generation, opts.user);
   let headers = await authHeaders(opts.user, false, opts.signal);
-  assertAuthCurrent(generation);
+  assertAuthCurrent(generation, opts.user);
   let res = await fetch(url, { method, headers, body, cache: "no-store", signal: opts.signal });
 
   if (res.status === 401) {
     // JWT 만료 → Firebase로 새 JWT 발급 후 재시도
-    assertAuthCurrent(generation);
+    assertAuthCurrent(generation, opts.user);
     headers = await refreshAccessToken(opts.user, opts.signal);
-    assertAuthCurrent(generation);
+    assertAuthCurrent(generation, opts.user);
     res = await fetch(url, { method, headers, body, cache: "no-store", signal: opts.signal });
   }
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     if (res.status === 401) {
+      // 재시도 응답을 기다리는 사이 로그아웃·계정 전환이 있었으면 로그인으로 보내지 않는다.
+      assertAuthCurrent(generation, opts.user);
       if (redirectOn401) {
         redirectToLogin(opts.returnTo);
       }

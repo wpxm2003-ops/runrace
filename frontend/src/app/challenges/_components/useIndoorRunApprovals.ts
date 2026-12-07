@@ -113,11 +113,15 @@ export function useIndoorRunApprovals({
       rejectedConfirmed: rejected.confirmed,
     };
     setVotingId(workoutId);
-    const prevPending = pending.confirmed ? (pending.data ?? []) : null;
-    const prevRejected = rejected.confirmed ? (rejected.data ?? []) : null;
+    // 실패하면 이 카드만 되돌린다. 목록 전체를 투표 시작 시점으로 덮으면 그 사이 성공한 다른 투표까지
+    // 화면에서 되돌아간다.
+    const votedItem = pendingApprovals.find((item) => item.workoutId === workoutId);
+    const votedIndex = pendingApprovals.findIndex((item) => item.workoutId === workoutId);
+    const hadRejected = votedItem
+      ? rejectedApprovals.some((r) => r.challengeWorkoutId === votedItem.challengeWorkoutId)
+      : true;
 
     // 버튼 클릭 직후 카드 상태를 먼저 반영 (낙관적 업데이트, 재검증은 투표 성공 후)
-    const votedItem = pendingApprovals.find((item) => item.workoutId === workoutId);
     if (!approved) {
       writePending(ctx, (items = []) => items.filter((item) => item.workoutId !== workoutId));
       const rejectorNickname = myNickname;
@@ -130,10 +134,13 @@ export function useIndoorRunApprovals({
               workoutId: votedItem.workoutId,
               submitterNickname: votedItem.submitterNickname,
               distanceM: votedItem.distanceM,
-              durationSec: votedItem.durationSec,
+              // 서버 반려 응답과 같은 모양: 가져온 기록은 운동 시간·시작 시각을 싣지 않는다.
+              durationSec: votedItem.workoutType === "IMPORTED" ? null : votedItem.durationSec,
               imageUrl: votedItem.imageUrl,
-              startedAt: votedItem.startedAt,
+              startedAt: votedItem.workoutType === "IMPORTED" ? null : votedItem.startedAt,
               rejectorNicknames: [rejectorNickname],
+              workoutType: votedItem.workoutType,
+              externalApp: votedItem.externalApp,
             },
             ...items,
           ];
@@ -161,9 +168,21 @@ export function useIndoorRunApprovals({
     } catch (e) {
       // 계정·레이스·인증이 바뀐 뒤 늦게 온 실패는 현재 화면에 쓰지 않는다.
       if (isStillCurrent(ctx)) {
-        if (prevPending) writePending(ctx, prevPending);
-        if (prevRejected) writeRejected(ctx, prevRejected);
+        if (votedItem) {
+          writePending(ctx, (items = []) => {
+            const rest = items.filter((item) => item.workoutId !== workoutId);
+            const at = Math.min(Math.max(votedIndex, 0), rest.length);
+            return [...rest.slice(0, at), votedItem, ...rest.slice(at)];
+          });
+          if (!hadRejected) {
+            writeRejected(ctx, (items = []) =>
+              items.filter((r) => r.challengeWorkoutId !== votedItem.challengeWorkoutId),
+            );
+          }
+        }
         onError(String(e));
+        // 되돌린 뒤 서버 상태로 맞춘다(다른 구성원의 투표로 바뀌었을 수 있다).
+        void refreshApprovalViews(ctx).catch(() => undefined);
       }
     } finally {
       setVotingId(null);

@@ -93,10 +93,11 @@ export function buildLoginPageUrl(returnTo: string, locale: Locale): string {
 export function loginReturnPath(raw: string | null, locale?: Locale): string {
   const path = safeReturnPath(raw);
   if (!locale) return path;
-  const url = new URL(path, "https://runrace.co.kr");
+  const url = new URL(path, RETURN_PATH_BASE);
   if (!url.searchParams.has(LOCALE_PARAM) || url.searchParams.get(LOCALE_PARAM) === locale) return path;
   url.searchParams.set(LOCALE_PARAM, locale);
-  return url.pathname + url.search + url.hash;
+  // 다시 조립한 경로도 같은 검사를 거친다(정규화된 pathname이 그대로 이동 대상이 된다).
+  return safeReturnPath(url.pathname + url.search + url.hash);
 }
 
 /** 인앱 브라우저 → 시스템 브라우저(Chrome/Safari)로 로그인 페이지 열기 */
@@ -150,8 +151,24 @@ export const LOGIN_RETURN_KEY = "runrace_login_return";
 /** signInWithRedirect 직후 백엔드 동기화 필요 */
 export const LOGIN_PENDING_KEY = "runrace_oauth_pending";
 
+const RETURN_PATH_BASE = "https://runrace.invalid";
+
+/**
+ * 앱 안 경로만 통과시킨다. 앞 두 글자만 보면 `/.//evil.com`·`/%2e//evil.com`처럼
+ * 점 구간이 정규화된 뒤 `//evil.com`(외부 호스트)이 되는 입력을 놓치므로,
+ * 브라우저와 같은 규칙으로 해석한 결과의 출처와 경로도 확인한다.
+ */
 export function safeReturnPath(raw: string | null | undefined): string {
   if (!raw?.startsWith("/")) return "/";
-  const prefix = raw.replace(/[\t\n\r]/g, "").slice(0, 2);
-  return prefix === "//" || prefix === "/\\" ? "/" : raw;
+  const cleaned = raw.replace(/[\t\n\r]/g, "");
+  const prefix = cleaned.slice(0, 2);
+  if (prefix === "//" || prefix === "/\\") return "/";
+  let url: URL;
+  try {
+    url = new URL(cleaned, RETURN_PATH_BASE);
+  } catch {
+    return "/";
+  }
+  if (url.origin !== RETURN_PATH_BASE || url.pathname.startsWith("//")) return "/";
+  return raw;
 }

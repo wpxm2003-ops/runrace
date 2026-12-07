@@ -275,6 +275,14 @@ function clearOtherUsersApprovalCaches(currentUid: string | null) {
   );
 }
 
+/**
+ * 키별로 진행 중인 승인 카드 조회가 어느 훅 인스턴스의 몇 번째 활성화에서 시작됐는지.
+ * SWR은 같은 키의 요청이 진행 중이면 새로 마운트·활성화돼도 요청을 보내지 않는다. 그 요청은 이전
+ * 활성화(또는 이미 사라진 화면)의 것이라 끝나도 이번 활성화의 확인으로 치지 않으므로, 그대로 두면
+ * 카드가 숨은 채로 남는다. 활성화 때 남의 요청이 진행 중이면 새 요청을 강제로 시작한다.
+ */
+const approvalInflight = new Map<string, { owner: object; activation: number }>();
+
 /** 승인 카드 SWR 키 — 투표 콜백이 캡처해 그 키에만 쓴다. */
 export type ApprovalKey = readonly ["challenge", number, ApprovalSegment, string];
 
@@ -308,6 +316,7 @@ function useApprovalCards<T>(
   }
   const activation = activationRef.current;
   const [confirmedActivation, setConfirmedActivation] = useState(0);
+  const ownerRef = useRef({});
 
   useEffect(() => {
     clearOtherUsersApprovalCaches(uid);
@@ -318,9 +327,16 @@ function useApprovalCards<T>(
     async () => {
       // 이 요청이 시작된 활성화. 끝났을 때도 같은 활성화여야 확인으로 친다.
       const startedIn = activationRef.current;
-      const result = await fetcher(challengeId!, user!);
-      if (startedIn === activationRef.current) setConfirmedActivation(startedIn);
-      return result;
+      const token = { owner: ownerRef.current, activation: startedIn };
+      const inflightKey = serialized!;
+      approvalInflight.set(inflightKey, token);
+      try {
+        const result = await fetcher(challengeId!, user!);
+        if (startedIn === activationRef.current) setConfirmedActivation(startedIn);
+        return result;
+      } finally {
+        if (approvalInflight.get(inflightKey) === token) approvalInflight.delete(inflightKey);
+      }
     },
     {
       ...PRIVATE_RESPONSE_CONFIG,
@@ -334,8 +350,18 @@ function useApprovalCards<T>(
     },
   );
 
-  const confirmed = serialized != null && confirmedActivation === activation && !isAccessDenied(swr.error);
   const { mutate } = swr;
+  // SWR의 첫 조회(레이아웃 이펙트) 뒤에 돈다. 이번 활성화의 요청이 아닌 것이 진행 중이면 SWR이 새 요청을
+  // 건너뛴 것이므로, 진행 중 표시를 지우고 새로 받는 mutate()로 이번 활성화에서 다시 시작한다.
+  useEffect(() => {
+    if (!serialized) return;
+    const inflight = approvalInflight.get(serialized);
+    if (inflight && (inflight.owner !== ownerRef.current || inflight.activation !== activation)) {
+      void mutate();
+    }
+  }, [serialized, activation, mutate]);
+
+  const confirmed = serialized != null && confirmedActivation === activation && !isAccessDenied(swr.error);
   const revalidate = useCallback(() => mutate(), [mutate]);
   return {
     data: confirmed ? swr.data : undefined,

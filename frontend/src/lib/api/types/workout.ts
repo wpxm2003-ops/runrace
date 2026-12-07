@@ -96,7 +96,8 @@ export type PendingApproval = {
   durationSec: number;
   avgPaceSecPerKm: number | null;
   imageUrl: string | null;
-  startedAt: string;
+  /** 가져온 기록(IMPORTED)이면 null — 카드에 쓰지 않는 항목은 서버가 비운다. avgPaceSecPerKm도 같다. */
+  startedAt: string | null;
   myVote: boolean | null;
   canVote: boolean;
   totalVoters: number;
@@ -112,9 +113,10 @@ export type RejectedApproval = {
   workoutId: number;
   submitterNickname: string | null;
   distanceM: number;
-  durationSec: number;
+  /** 가져온 기록(IMPORTED)이면 null(startedAt도 같다) — 반려 카드에는 거리·앱·반려자만 보인다. */
+  durationSec: number | null;
   imageUrl: string | null;
-  startedAt: string;
+  startedAt: string | null;
   rejectorNicknames: string[];
   workoutType?: WorkoutType;
   externalApp?: string | null;

@@ -148,6 +148,29 @@ class AdminDashboardControllerTest {
         org.mockito.ArgumentMatchers.any());
   }
 
+  /**
+   * 위 테스트는 리포지토리에 넘기는 인자만 본다. 쿼리가 그 인자를 실제로 조건에 쓰는지는 mock으로
+   * 확인할 수 없어, 두 JPQL에 제외 조건이 남아 있는지 직접 본다(조건을 지우는 회귀 방지).
+   */
+  @Test
+  void recentAdminQueriesActuallyFilterOnTheExcludedValues() throws Exception {
+    String workouts = com.runrace.backend.workout.repository.WorkoutSessionRepository.class
+        .getMethod("findRecentForAdmin", List.class,
+            com.runrace.backend.workout.domain.WorkoutType.class,
+            org.springframework.data.domain.Pageable.class)
+        .getAnnotation(org.springframework.data.jpa.repository.Query.class).value();
+    String activity = com.runrace.backend.history.repository.UserActivityHistoryRepository.class
+        .getMethod("findRecentForAdmin", List.class,
+            com.runrace.backend.history.domain.ActivityAction.class,
+            org.springframework.data.domain.Pageable.class)
+        .getAnnotation(org.springframework.data.jpa.repository.Query.class).value();
+
+    org.junit.jupiter.api.Assertions.assertTrue(
+        workouts.replaceAll("\\s+", " ").contains("and w.workoutType <> :excludedType"), workouts);
+    org.junit.jupiter.api.Assertions.assertTrue(
+        activity.replaceAll("\\s+", " ").contains("and h.actionType <> :excludedAction"), activity);
+  }
+
   @Test
   void recentMemberRowIncludesNickname() {
     OffsetDateTime createdAt = OffsetDateTime.parse("2026-08-09T12:34:56+09:00");

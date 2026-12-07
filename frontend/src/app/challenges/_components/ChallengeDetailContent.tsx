@@ -322,10 +322,10 @@ export default function ChallengeDetailContent() {
   const onShare = useCallback(async () => {
     if (!detail || id == null) return;
     const { shareLink } = await import("@/lib/shareCard");
-    const text = `🏃 ${formatGoalDistance(detail.goalKm, unit)} · 👥 ${detail.memberCount}명`;
+    const text = `🏃 ${formatGoalDistance(detail.goalKm, unit)} · 👥 ${t.home_people_count(detail.memberCount)}`;
     if (detail.currentUserId) void track("race_invite_shared", { challengeId: id, placement: "header" });
     return shareLink(raceShareUrl(getAppUrl(), id, detail.currentUserId, locale), detail.title, text);
-  }, [detail, id, unit, locale]);
+  }, [detail, id, unit, locale, t]);
 
   const onDuelInvite = useCallback(async () => {
     if (!detail || id == null) return;

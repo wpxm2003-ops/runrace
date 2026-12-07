@@ -31,6 +31,8 @@ public class RetentionMetricsRepository {
    * <ul>
    *   <li>VISITS — user_daily_active.local_date(핑 시점 users.time_zone 기준 날짜). 배포 이후부터 쌓인다.
    *   <li>RUNS — workout_session.started_at_local의 날짜(기기 현지 벽시계). 과거 데이터로 바로 계산된다.
+   *       Health Connect에서 가져온 운동(IMPORTED)은 세지 않는다 — 건강 데이터를 분석에 쓰지 않는다는
+   *       방침과 같고, 30일치를 한 번에 가져와도 지난 날짜의 활동·코호트가 소급해 바뀌지 않게 한다.
    * </ul>
    */
   public enum Basis {
@@ -41,7 +43,8 @@ public class RetentionMetricsRepository {
     RUNS(
         "workout_session",
         "(a.started_at_local::date)",
-        "a.started_at_local >= :fromTs and a.started_at_local < :toTsExclusive");
+        "a.started_at_local >= :fromTs and a.started_at_local < :toTsExclusive"
+            + " and a.workout_type <> 'IMPORTED'");
 
     private final String table;
     private final String dayExpr;

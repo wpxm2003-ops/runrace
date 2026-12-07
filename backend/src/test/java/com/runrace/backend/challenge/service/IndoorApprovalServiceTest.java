@@ -151,6 +151,55 @@ class IndoorApprovalServiceTest {
     assertEquals(8_000, cards.get(0).distanceM());
     assertEquals(2_700, cards.get(0).durationSec());
     assertEquals("com.sec.android.app.shealth", cards.get(0).externalApp());
+    // 방침에 없는 항목(시작 시각·페이스)은 내려주지 않는다.
+    org.junit.jupiter.api.Assertions.assertNull(cards.get(0).startedAt());
+    org.junit.jupiter.api.Assertions.assertNull(cards.get(0).avgPaceSecPerKm());
+  }
+
+  /** 반려 카드는 닉네임·거리·앱·반려한 구성원만 — 가져온 기록의 시작 시각·운동 시간은 비운다. */
+  @Test
+  void 반려_카드는_가져온_기록의_시작시각과_운동시간을_내려주지_않는다() {
+    AppUser submitter = user("runner");
+    AppUser viewer = user("member");
+    Challenge c = Challenge.builder().id(10L).build();
+    ChallengeWorkout rejected = pendingWith(c, submitter, com.runrace.backend.workout.domain.WorkoutSession.builder()
+        .id(56L).user(submitter).distanceM(8_000).durationSec(2_700).avgPaceSecPerKm(337)
+        .startedAt(OffsetDateTime.parse("2026-12-03T21:00:00Z"))
+        .workoutType(com.runrace.backend.workout.domain.WorkoutType.IMPORTED)
+        .externalApp("com.sec.android.app.shealth").build());
+    when(challengeMemberRepository.findByChallengeIdAndUserId(10L, viewer.getId()))
+        .thenReturn(Optional.of(ChallengeMember.builder().build()));
+    when(challengeWorkoutRepository.findAllByChallengeIdAndApprovalStatus(10L, ApprovalStatus.REJECTED))
+        .thenReturn(List.of(rejected));
+
+    var cards = service.getRejectedApprovals(10L, viewer.getId());
+
+    assertEquals(1, cards.size());
+    assertEquals(8_000, cards.get(0).distanceM());
+    assertEquals("com.sec.android.app.shealth", cards.get(0).externalApp());
+    org.junit.jupiter.api.Assertions.assertNull(cards.get(0).durationSec());
+    org.junit.jupiter.api.Assertions.assertNull(cards.get(0).startedAt());
+  }
+
+  /** 실내런 카드는 예전과 같은 항목을 내려준다. */
+  @Test
+  void 실내런_승인_카드는_시작시각과_페이스를_그대로_내려준다() {
+    AppUser submitter = user("runner");
+    AppUser viewer = user("member");
+    Challenge c = Challenge.builder().id(10L).build();
+    ChallengeWorkout pending = pendingWith(c, submitter, com.runrace.backend.workout.domain.WorkoutSession.builder()
+        .id(57L).user(submitter).distanceM(5_000).durationSec(1_800).avgPaceSecPerKm(360)
+        .startedAt(OffsetDateTime.parse("2026-12-03T21:00:00Z"))
+        .workoutType(com.runrace.backend.workout.domain.WorkoutType.INDOOR).build());
+    when(challengeMemberRepository.findByChallengeIdAndUserId(10L, viewer.getId()))
+        .thenReturn(Optional.of(ChallengeMember.builder().build()));
+    when(challengeWorkoutRepository.findAllByChallengeIdAndApprovalStatus(10L, ApprovalStatus.PENDING))
+        .thenReturn(List.of(pending));
+
+    var cards = service.getPendingApprovals(10L, viewer.getId());
+
+    assertEquals(Integer.valueOf(360), cards.get(0).avgPaceSecPerKm());
+    org.junit.jupiter.api.Assertions.assertNotNull(cards.get(0).startedAt());
   }
 
   @Test
@@ -256,8 +305,12 @@ class IndoorApprovalServiceTest {
   }
 
   /**
-   * 혼자 남은 레이스(투표자 없음)는 승인 없이 바로 거리까지 반영한다. 예전에는 먼저 APPROVED로 바꾼 뒤
+   * 투표자 없음 안전장치: 승인 없이 바로 거리까지 반영한다. 예전에는 먼저 APPROVED로 바꾼 뒤
    * PENDING만 처리하는 반영 함수를 불러 거리가 빠졌다.
+   *
+   * <p>실제 가져오기에서는 시작된 1인 레이스를 forEachActiveChallengeMember가 먼저 지우므로
+   * (ChallengeProgressServiceTest의 deleteIfSolo 경로) 이 분기는 구성원 수 판정이 어긋날 때만 탄다.
+   * 이 테스트는 그 콜백만 직접 실행해 반영 로직을 확인한다.
    */
   @Test
   void 투표자가_없으면_바로_승인하고_거리까지_반영한다() {

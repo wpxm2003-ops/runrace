@@ -50,17 +50,21 @@ export async function fetchPrizeImageObjectUrl(
 ): Promise<string> {
   // 토큰을 받기 전·후(= 전송 직전)에 인증 세대를 확인한다 — 로그아웃 중이면 이전 계정 토큰으로 보내지 않는다.
   const generation = currentAuthGeneration();
-  assertAuthCurrent(generation);
+  assertAuthCurrent(generation, user);
   const token = await user.getIdToken();
-  assertAuthCurrent(generation);
+  assertAuthCurrent(generation, user);
   const res = await fetch(apiUrl(`/api/challenges/${challengeId}/prizes/${rank}/image`), {
     headers: { Authorization: `Bearer ${token}` },
   });
+  // 응답을 기다리는 사이 로그아웃·계정 전환이 있었으면 이전 계정의 이미지를 띄우거나 401로
+  // 로그인 화면을 열지 않는다(StaleAuthError — 호출부가 조용히 무시한다).
+  assertAuthCurrent(generation, user);
   if (!res.ok) {
     // 상태 코드를 담아 던진다 — 401은 호출부에서 handleAuthFailure로 로그인 유도.
     const text = await res.text().catch(() => "");
     throw new ApiError(res.status, `prize_image ${res.status}: ${text}`);
   }
   const blob = await res.blob();
+  assertAuthCurrent(generation, user);
   return URL.createObjectURL(blob);
 }

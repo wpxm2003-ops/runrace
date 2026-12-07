@@ -90,7 +90,8 @@ public class IndoorApprovalService {
       // 본인을 제외한 구성원에게 투표 행 생성
       List<UUID> voterIds = createApprovalVotes(saved, allMembers, userId, now);
 
-      // 투표자가 없으면(혼자 참가 중) 즉시 승인
+      // 투표자가 없으면 즉시 승인. 시작된 1인 레이스는 forEachActiveChallengeMember가 이 콜백 전에
+      // 지우므로(deleteIfSolo) 정상 흐름에서는 오지 않는다 — 구성원 수 판정이 어긋날 때의 안전장치다.
       if (voterIds.isEmpty()) {
         approveWithoutVote(saved);
       } else {
@@ -133,7 +134,8 @@ public class IndoorApprovalService {
   }
 
   /**
-   * 투표자가 없어 승인 절차를 건너뛰고 바로 거리까지 반영한다. 상태 전이(PENDING → APPROVED)와 거리
+   * 투표자가 없어 승인 절차를 건너뛰고 바로 거리까지 반영한다(안전장치 — 위 호출부 주석 참고).
+   * 상태 전이(PENDING → APPROVED)와 거리
    * 반영은 {@link #applyApprovedIndoorRun}이 한 번에 한다 — 여기서 먼저 APPROVED로 바꾸면 그 메서드가
    * "이미 처리됨"으로 보고 건너뛰어 거리가 반영되지 않는다.
    */
@@ -213,15 +215,16 @@ public class IndoorApprovalService {
       ChallengeWorkout cw, List<IndoorRunApproval> votes, UUID viewerUserId) {
     WorkoutSession ws = cw.getWorkoutSession();
     VoteTally tally = VoteTally.of(votes, viewerUserId);
+    boolean imported = isImported(ws);
     return new PendingApprovalResponse(
         cw.getId(),
         ws.getId(),
         cw.getUser().getNickname(),
         ws.getDistanceM(),
         ws.getDurationSec(),
-        ws.getAvgPaceSecPerKm(),
+        imported ? null : ws.getAvgPaceSecPerKm(),
         ws.getImageUrl(),
-        IsoTime.format(ws.getStartedAt()),
+        imported ? null : IsoTime.format(ws.getStartedAt()),
         tally.myVote(),
         tally.canVote(),
         tally.total(),
@@ -269,17 +272,27 @@ public class IndoorApprovalService {
         .distinct()
         .toList();
 
+    boolean imported = isImported(ws);
     return new RejectedApprovalResponse(
         cw.getId(),
         ws.getId(),
         cw.getUser().getNickname(),
         ws.getDistanceM(),
-        ws.getDurationSec(),
+        imported ? null : ws.getDurationSec(),
         ws.getImageUrl(),
-        IsoTime.format(ws.getStartedAt()),
+        imported ? null : IsoTime.format(ws.getStartedAt()),
         rejectorNicknames,
         ws.getWorkoutType().name(),
         ws.getExternalApp());
+  }
+
+  /**
+   * 가져온 기록은 개인정보처리방침에 적은 카드 항목만 내려준다 — 대기: 닉네임·거리·운동 시간·앱,
+   * 반려: 닉네임·거리·앱·반려한 구성원. 시작 시각·페이스(대기)와 시작 시각·운동 시간(반려)은 화면에
+   * 쓰지 않는데도 응답에 실리면 구성원이 언제 얼마나 뛰었는지 알 수 있어 비운다.
+   */
+  private static boolean isImported(WorkoutSession ws) {
+    return ws.getWorkoutType() == com.runrace.backend.workout.domain.WorkoutType.IMPORTED;
   }
 
   /** 여러 ChallengeWorkout의 투표를 한 번의 쿼리로 조회해 workoutId별로 묶는다(N+1 방지). */
