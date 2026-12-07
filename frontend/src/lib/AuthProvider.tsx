@@ -7,7 +7,7 @@ import {
   useEffect,
   useState,
 } from "react";
-import { clearAccessToken, isLoggingOut, onLogoutFailed, onLogoutStart } from "./accessToken";
+import { clearAccessToken, isLoggingOut, noteAuthUser, onLogoutFailed, onLogoutStart } from "./accessToken";
 import { auth } from "./firebase";
 import { useIsomorphicLayoutEffect } from "./useIsomorphicLayoutEffect";
 
@@ -81,16 +81,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // signOut이 실패하면 남아 있는 Firebase 사용자로 되돌려 다시 로그아웃할 수 있게 한다.
     const unsubLogoutFailed = onLogoutFailed(() => {
       const current = auth.currentUser;
+      noteAuthUser(current?.uid ?? null);
       syncAuthHint(current);
       setState({ user: current, loading: false, hint: false });
     });
 
     void auth.authStateReady().then(() => {
+      noteAuthUser(auth.currentUser?.uid ?? null);
       const current = isLoggingOut() ? null : auth.currentUser;
       syncAuthHint(current);
       setState({ user: current, loading: false, hint: false });
 
       unsub = onAuthStateChanged(auth, (u) => {
+        // 계정이 바뀌거나 사라지면(다른 탭 포함) 인증 세대를 올린다 — Firebase가 알려 준 그대로 기록.
+        noteAuthUser(u?.uid ?? null);
         // 로그아웃 중에 이전 계정으로 다시 알려 와도 무시한다.
         const next = isLoggingOut() ? null : u;
         syncAuthHint(next);

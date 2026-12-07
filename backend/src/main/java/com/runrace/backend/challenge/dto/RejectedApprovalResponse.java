@@ -8,7 +8,8 @@ public record RejectedApprovalResponse(
     Long workoutId,
     String submitterNickname,
     int distanceM,
-    int durationSec,
+    /** 가져온 기록(IMPORTED)이면 null — startedAt도 같다. */
+    Integer durationSec,
     String imageUrl,
     String startedAt,
     List<String> rejectorNicknames,

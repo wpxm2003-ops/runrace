@@ -399,6 +399,23 @@ class RetentionMetricsPostgresTest {
     assertEquals(4, r.visits().avgDauDays());
   }
 
+  /** Health Connect에서 가져온 운동은 RUNS 기준 활동·코호트에 들어가지 않는다. */
+  @Test
+  void importedWorkoutsAreNotCountedAsRuns() {
+    UUID importer = insertUser("importer", "Asia/Seoul", "2026-11-16T01:00:00Z", null);
+    UUID runner = insertUser("runner", "Asia/Seoul", "2026-11-16T01:00:00Z", null);
+    for (int day = 17; day <= 25; day++) importedRun(importer, "2026-11-" + day + "T07:00:00");
+    run(runner, "2026-11-25T07:00:00");
+
+    RetentionMetricsResponse r =
+        new RetentionMetricsService(metricsRepository).compute(EXCLUDED, NOW.toInstant());
+
+    assertEquals(1, r.runs().dau());
+    assertEquals(1, r.runs().wau());
+    assertEquals(1, r.runs().mau());
+    assertEquals(0.0, r.runs().avgDau7d(), 1e-9);
+  }
+
   @Test
   void emptyDatabaseProducesZerosAndNoVisitCollection() {
     RetentionMetricsResponse r =
@@ -446,6 +463,17 @@ class RetentionMetricsPostgresTest {
         "insert into workout_session (user_id, started_at, ended_at, duration_sec, distance_m, "
             + "calories, path_json, started_at_local) values (?, ?, ?, 1800, 5000, 300, '[]'::jsonb, ?)",
         userId, startedAt, startedAt.plusMinutes(30), local);
+  }
+
+  private void importedRun(UUID userId, String startedAtLocal) {
+    LocalDateTime local = LocalDateTime.parse(startedAtLocal);
+    OffsetDateTime startedAt = local.atOffset(java.time.ZoneOffset.ofHours(9));
+    jdbc.update(
+        "insert into workout_session (user_id, started_at, ended_at, duration_sec, distance_m, "
+            + "calories, path_json, started_at_local, workout_type, external_source, external_app, "
+            + "external_id, imported_at) values (?, ?, ?, 1800, 5000, 300, '[]'::jsonb, ?, 'IMPORTED', "
+            + "'HEALTH_CONNECT', 'com.sec.android.app.shealth', ?, ?)",
+        userId, startedAt, startedAt.plusMinutes(30), local, UUID.randomUUID().toString(), startedAt);
   }
 
   private long count(String sql) {

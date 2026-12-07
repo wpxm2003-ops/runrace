@@ -50,7 +50,12 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     const resolved = resolveEntryLocale(window.location.pathname, localeEntryConfig, window);
     if (resolved.source === "path" || resolved.source === "link") {
       try {
-        if (resolved.locale === localeStore.get()) {
+        const preferred = localeStore.get();
+        // 초대 링크의 언어(보낸 사람의 화면 언어)는 그 링크 화면에만 쓴다. 언어를 직접 고른 적이 있는
+        // 사용자라면 탭 문맥에 남기지 않아, 링크를 벗어나면 고른 언어로 돌아간다.
+        const keepsUserChoice =
+          resolved.source === "link" && localeEntryConfig.codes.includes(preferred as Locale);
+        if (resolved.locale === preferred || keepsUserChoice) {
           sessionStorage.removeItem(localeEntryConfig.contextKey);
         } else {
           sessionStorage.setItem(localeEntryConfig.contextKey, resolved.locale);

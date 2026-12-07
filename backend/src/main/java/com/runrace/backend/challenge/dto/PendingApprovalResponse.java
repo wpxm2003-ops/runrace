@@ -9,6 +9,7 @@ public record PendingApprovalResponse(
     int durationSec,
     Integer avgPaceSecPerKm,
     String imageUrl,
+    /** 가져온 기록(IMPORTED)이면 null — avgPaceSecPerKm도 같다. */
     String startedAt,
     Boolean myVote,        // null=아직 미투표, true=승인, false=거부
     boolean canVote,       // 제출자는 false — 본인 기록에 승인/거부 불가

@@ -8,7 +8,7 @@ vi.mock("@/lib/analytics", () => ({ track }));
 
 import { rememberAcquisitionTouch, storedAcquisitionTouch } from "@/lib/acquisition";
 import { mapToInternalPath } from "@/lib/deepLink";
-import { buildLoginPageUrl, loginReturnPath, prepareOAuthRedirect, LOGIN_RETURN_KEY } from "@/lib/authLogin";
+import { buildLoginPageUrl, loginReturnPath, prepareOAuthRedirect, safeReturnPath, LOGIN_RETURN_KEY } from "@/lib/authLogin";
 import {
   INVITE_TTL_MS,
   captureRaceInvite,
@@ -71,6 +71,10 @@ describe("초대 링크 만들기", () => {
     expect(mapToInternalPath("/api/share/challenges/12", `?${query}`, "#race")).toBe(`/challenges/12?${query}#race`);
     expect(mapToInternalPath("/api/share/challenges/12", "?inv=bad&lang=en")).toBe("/challenges/12?lang=en");
     expect(mapToInternalPath("/api/share/challenges/12", "")).toBe("/challenges/12");
+    expect(mapToInternalPath("/api/share/challenges/12/", "")).toBe("/challenges/12");
+    expect(mapToInternalPath("/api/share/challenges/12.html", "")).toBe("/challenges/12");
+    expect(mapToInternalPath("/api/share/challenges/12/og", "")).toBe("/challenges/12");
+    expect(mapToInternalPath("/api/share/challenges/12abc", "")).toBe("/api/share/challenges/12abc");
   });
 
   it("외부 브라우저에 초대를 전달하고 OAuth 복귀에도 선택한 언어와 전체 목적지를 남긴다", () => {
@@ -84,6 +88,33 @@ describe("초대 링크 만들기", () => {
     const returnTo = loginReturnPath(login.searchParams.get("return"), "en");
     prepareOAuthRedirect(returnTo);
     expect(session.getItem(LOGIN_RETURN_KEY)).toBe(`/challenges/12?lang=en&utm_campaign=weekend+race&inv=${INVITER}#race`);
+  });
+
+  it("점 구간·인코딩·역슬래시로 외부 호스트가 되는 복귀 경로는 홈으로 바꾼다", () => {
+    const attacks = [
+      "/.//evil.com?lang=ko",
+      "/..//evil.com?lang=ko",
+      "/%2e//evil.com?lang=ko",
+      "/%2E%2E//evil.com?lang=ko",
+      "/./\\evil.com?lang=ko",
+      "/.\\/evil.com?lang=ko",
+      "/.\\\\evil.com?lang=ko",
+      "/.//evil.com",
+      "//evil.com",
+      "/\\evil.com",
+      "/\t/evil.com",
+    ];
+    for (const raw of attacks) {
+      for (const locale of [undefined, "en", "ko"] as const) {
+        const path = loginReturnPath(raw, locale);
+        const resolved = new URL(path, APP);
+        expect(resolved.origin, `${raw} (${locale})`).toBe(new URL(APP).origin);
+        expect(resolved.pathname.startsWith("//"), `${raw} (${locale})`).toBe(false);
+      }
+      expect(safeReturnPath(raw), raw).toBe("/");
+    }
+    expect(safeReturnPath("/challenges/12?lang=ko#race")).toBe("/challenges/12?lang=ko#race");
+    expect(loginReturnPath("/challenges/12?lang=ko", "en")).toBe("/challenges/12?lang=en");
   });
 });
 

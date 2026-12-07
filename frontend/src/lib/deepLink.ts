@@ -29,7 +29,8 @@ export function processIncomingDeepLink(url: string): boolean {
 
 export function mapToInternalPath(pathname: string, search: string, hash = ""): string {
   // 공유 링크의 OG 프록시 경로 → 실제 상세 페이지. 초대자 검증과 쿼리 전달은 상세 링크와 공유한다.
-  const shareChallenge = pathname.match(/^\/api\/share\/challenges\/(\d+)\/?$/);
+  // 끝에 `.html`·하위 경로가 붙은 링크도 상세로 보낸다(예전 동작). `7abc`처럼 숫자 뒤에 바로 붙은 문자는 거른다.
+  const shareChallenge = pathname.match(/^\/api\/share\/challenges\/(\d+)(?:\.html)?(?:\/|$)/);
   if (shareChallenge) {
     const inviter = new URLSearchParams(search).get(INVITE_PARAM);
     return raceReturnPath(Number(shareChallenge[1]), inviter, search, hash);

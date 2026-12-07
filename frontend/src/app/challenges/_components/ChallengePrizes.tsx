@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import { toast } from "sonner";
 import type { PrizeResult, PrizeRow } from "@/lib/api/types";
@@ -25,16 +25,27 @@ export function ChallengePrizes({
   const { t } = useLocale();
   const { data: prizes } = usePrizes(challengeId, user);
   const [open, setOpen] = useState(false);
-  const [viewerUrl, setViewerUrl] = useState<string | null>(null);
+  // 비공개 경품 이미지는 연 계정의 uid와 함께 들고, 지금 사용자와 같을 때만 보여 준다.
+  const [viewer, setViewer] = useState<{ url: string; uid: string } | null>(null);
   const [loadingRank, setLoadingRank] = useState<number | null>(null);
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<PrizeResult | null>(null);
+  const currentUid = user?.uid ?? null;
+  // 이미지 요청이 끝난 시점의 사용자와 비교하려고 렌더마다 최신 uid를 둔다.
+  const currentUidRef = useRef(currentUid);
+  currentUidRef.current = currentUid;
+  const viewerUrl = viewer && viewer.uid === currentUid ? viewer.url : null;
 
   useEffect(() => {
-    return () => {
-      if (viewerUrl) URL.revokeObjectURL(viewerUrl);
-    };
-  }, [viewerUrl]);
+    if (!viewer) return;
+    return () => URL.revokeObjectURL(viewer.url);
+  }, [viewer]);
+
+  // 다른 탭에서 계정이 바뀌거나 로그아웃해도 이 컴포넌트가 남으면 이전 계정 이미지가 보인다 —
+  // 상태를 비워 위 effect 정리에서 revoke한다(표시는 viewerUrl이 이미 막는다).
+  useEffect(() => {
+    if (viewer && viewer.uid !== currentUid) setViewer(null);
+  }, [viewer, currentUid]);
 
   if (!prizes || prizes.length === 0) return null;
   const awardType = prizes[0].awardType;
@@ -44,7 +55,12 @@ export function ChallengePrizes({
     setLoadingRank(rank);
     try {
       const url = await fetchPrizeImageObjectUrl(challengeId, rank, user);
-      setViewerUrl(url);
+      // 기다리는 사이 계정이 바뀌었거나 로그아웃했으면 이전 계정의 이미지를 띄우지 않고 버린다.
+      if (currentUidRef.current !== user.uid) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      setViewer({ url, uid: user.uid });
       void invalidatePrizes(challengeId);
     } catch (error) {
       // 로그아웃으로 멈춘 오래된 요청은 오류로 알리지 않는다.
@@ -171,7 +187,7 @@ export function ChallengePrizes({
         <ImageLightbox
           imageUrls={[viewerUrl]}
           alt={t.prize_viewer_alt}
-          onClose={() => setViewerUrl(null)}
+          onClose={() => setViewer(null)}
           zIndexClass="z-[120]"
         />
       ) : null}

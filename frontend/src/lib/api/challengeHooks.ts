@@ -275,6 +275,14 @@ function clearOtherUsersApprovalCaches(currentUid: string | null) {
   );
 }
 
+/**
+ * 키별로 진행 중인 승인 카드 조회가 어느 훅 인스턴스의 몇 번째 활성화에서 시작됐는지.
+ * SWR은 같은 키의 요청이 진행 중이면 새로 마운트·활성화돼도 요청을 보내지 않는다. 그 요청은 이전
+ * 활성화(또는 이미 사라진 화면)의 것이라 끝나도 이번 활성화의 확인으로 치지 않으므로, 그대로 두면
+ * 카드가 숨은 채로 남는다. 활성화 때 남의 요청이 진행 중이면 새 요청을 강제로 시작한다.
+ */
+const approvalInflight = new Map<string, { owner: object; activation: number }>();
+
 /** 승인 카드 SWR 키 — 투표 콜백이 캡처해 그 키에만 쓴다. */
 export type ApprovalKey = readonly ["challenge", number, ApprovalSegment, string];
 
@@ -286,6 +294,8 @@ export type ApprovalKey = readonly ["challenge", number, ApprovalSegment, string
  * - 401·403이면 이 키의 캐시를 지우고 카드를 내린다. 계정이 바뀌면 다른 계정의 카드 캐시도 지운다.
  * 데이터를 쓰는 길은 호출부가 캡처한 키(`key`)로 `appMutate`를 부르는 것뿐이다 — 실행 시점의 최신 키에
  * 쓰는 bound mutate는 돌려주지 않는다. `revalidate()`는 현재 키를 서버에서 다시 받기만 한다.
+ * `activation`은 이 훅 인스턴스의 활성화 세대다. 같은 키로 돌아와도 값이 달라지므로, 호출부는 쓰기 전에
+ * 캡처한 값과 비교해 이전 방문에서 시작한 작업이 새 방문 화면에 쓰지 않게 한다.
  */
 function useApprovalCards<T>(
   challengeId: number | null,
@@ -308,6 +318,7 @@ function useApprovalCards<T>(
   }
   const activation = activationRef.current;
   const [confirmedActivation, setConfirmedActivation] = useState(0);
+  const ownerRef = useRef({});
 
   useEffect(() => {
     clearOtherUsersApprovalCaches(uid);
@@ -318,9 +329,20 @@ function useApprovalCards<T>(
     async () => {
       // 이 요청이 시작된 활성화. 끝났을 때도 같은 활성화여야 확인으로 친다.
       const startedIn = activationRef.current;
-      const result = await fetcher(challengeId!, user!);
-      if (startedIn === activationRef.current) setConfirmedActivation(startedIn);
-      return result;
+      const token = { owner: ownerRef.current, activation: startedIn };
+      const inflightKey = serialized!;
+      approvalInflight.set(inflightKey, token);
+      try {
+        const result = await fetcher(challengeId!, user!);
+        // SWR은 같은 키에 더 늦게 시작된 요청이 있으면 이 응답을 버린다(캐시에 안 쓴다). 그래도 확인으로 치면
+        // 캐시에 남은 이전 방문 카드가 보이므로, 이 호출이 아직 그 키의 최신 요청일 때만 확인한다.
+        if (startedIn === activationRef.current && approvalInflight.get(inflightKey) === token) {
+          setConfirmedActivation(startedIn);
+        }
+        return result;
+      } finally {
+        if (approvalInflight.get(inflightKey) === token) approvalInflight.delete(inflightKey);
+      }
     },
     {
       ...PRIVATE_RESPONSE_CONFIG,
@@ -334,13 +356,24 @@ function useApprovalCards<T>(
     },
   );
 
-  const confirmed = serialized != null && confirmedActivation === activation && !isAccessDenied(swr.error);
   const { mutate } = swr;
+  // SWR의 첫 조회(레이아웃 이펙트) 뒤에 돈다. 이번 활성화의 요청이 아닌 것이 진행 중이면 SWR이 새 요청을
+  // 건너뛴 것이므로, 진행 중 표시를 지우고 새로 받는 mutate()로 이번 활성화에서 다시 시작한다.
+  useEffect(() => {
+    if (!serialized) return;
+    const inflight = approvalInflight.get(serialized);
+    if (inflight && (inflight.owner !== ownerRef.current || inflight.activation !== activation)) {
+      void mutate();
+    }
+  }, [serialized, activation, mutate]);
+
+  const confirmed = serialized != null && confirmedActivation === activation && !isAccessDenied(swr.error);
   const revalidate = useCallback(() => mutate(), [mutate]);
   return {
     data: confirmed ? swr.data : undefined,
     error: swr.error,
     key,
+    activation,
     confirmed,
     revalidate,
   };

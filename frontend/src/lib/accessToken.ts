@@ -23,8 +23,8 @@ export function getStoredAuthUid(): string | null {
 }
 
 /**
- * 인증 세대. 로그아웃을 시작할 때 올린다. 그 전에 시작된 토큰 교환이 늦게 끝나도
- * 세대가 다르면 결과를 저장하지 않는다(로그아웃한 계정의 JWT가 되살아나지 않게).
+ * 인증 세대. 로그아웃을 시작할 때와 로그인된 계정이 바뀔 때(noteAuthUser) 올린다.
+ * 그 전에 시작된 토큰 교환이 늦게 끝나도 세대가 다르면 결과를 저장하지 않는다(로그아웃한 계정의 JWT가 되살아나지 않게).
  */
 let authGeneration = 0;
 
@@ -35,6 +35,27 @@ let authGeneration = 0;
 let loggingOut = false;
 const logoutListeners = new Set<() => void>();
 const logoutFailedListeners = new Set<() => void>();
+
+/**
+ * AuthProvider가 마지막으로 받은 Firebase 사용자 UID. undefined면 아직 인증 상태를 받기 전.
+ * 앱 로그아웃(beginLogout)을 거치지 않는 계정 변경 — 다른 탭에서 다른 계정으로 로그인하거나
+ * 로그아웃한 경우 — 도 인증 세대를 올려 이전 계정으로 시작한 작업을 멈추게 한다.
+ */
+let observedUid: string | null | undefined;
+
+/** Firebase 인증 상태를 받을 때마다 부른다. 로그인되어 있던 계정이 바뀌거나 사라지면 세대를 올린다. */
+export function noteAuthUser(uid: string | null): void {
+  if (observedUid != null && observedUid !== uid) {
+    authGeneration += 1;
+    if (getStoredAuthUid() !== uid) clearAccessToken();
+  }
+  observedUid = uid;
+}
+
+/** 인증 상태를 한 번이라도 받았는지 — 받은 뒤에만 요청 사용자와 현재 Firebase 사용자를 대조한다. */
+export function isAuthUserObserved(): boolean {
+  return observedUid !== undefined;
+}
 
 export function currentAuthGeneration(): number {
   return authGeneration;

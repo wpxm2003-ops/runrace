@@ -47,7 +47,11 @@ export async function reportClientError(report: ClientErrorReport): Promise<void
     if (user) {
       try {
         const token = await user.getIdToken();
-        if (!isAuthStale(generation)) headers.Authorization = `Bearer ${token}`;
+        // Firebase는 리스너 통지(세대 증가)보다 currentUser를 먼저 바꾼다 — 세대만 보면 그 사이
+        // 다른 계정으로 바뀐 상태에서 이전 계정 토큰이 붙으므로, 시작한 계정이 그대로일 때만 붙인다.
+        if (!isAuthStale(generation) && auth.currentUser?.uid === user.uid) {
+          headers.Authorization = `Bearer ${token}`;
+        }
       } catch {
         // 토큰 없이 익명으로 보고
       }

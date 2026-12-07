@@ -237,6 +237,29 @@ class ChallengeProgressServiceTest {
     order.verify(challengeMemberRepository).findAllByChallengeIdIn(List.of(2L, 5L));
   }
 
+  /** 시작된 1인 레이스는 지우고 콜백(거리 반영·가져온 기록 승인 대기 생성)을 부르지 않는다. */
+  @Test
+  void 혼자_남은_레이스는_지우고_콜백을_건너뛴다() {
+    AppUser me = user("me");
+    Challenge solo = Challenge.builder().id(7L).goalKm(BigDecimal.valueOf(10)).build();
+    Challenge shared = Challenge.builder().id(8L).goalKm(BigDecimal.valueOf(10)).build();
+    ChallengeMember soloMember = member(me, solo, 0, null);
+    ChallengeMember sharedMember = member(me, shared, 0, null);
+    when(challengeMemberRepository.findAllActiveChallengeIdsForUser(me.getId(), T0))
+        .thenReturn(List.of(7L, 8L));
+    when(challengeMemberRepository.findAllActiveForUser(me.getId(), T0))
+        .thenReturn(List.of(soloMember, sharedMember));
+    when(challengeMemberRepository.findAllByChallengeIdIn(List.of(7L, 8L))).thenReturn(List.of());
+    when(challengeLifecycleService.deleteIfSolo(solo, T0)).thenReturn(true);
+    when(challengeLifecycleService.deleteIfSolo(shared, T0)).thenReturn(false);
+
+    List<Long> visited = new java.util.ArrayList<>();
+    service.forEachActiveChallengeMember(
+        me.getId(), T0, (member, all) -> visited.add(member.getChallenge().getId()));
+
+    assertEquals(List.of(8L), visited);
+  }
+
   @Test
   void 실내런_단건_반영도_레이스_잠금_후_멤버를_조회한다() {
     AppUser me = user("me");
