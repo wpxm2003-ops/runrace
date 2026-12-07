@@ -18,6 +18,7 @@ import { UnitProvider } from "@/lib/UnitContext";
 import { WorkoutSessionProvider } from "@/lib/WorkoutSessionProvider";
 import { isNativeApp } from "@/lib/nativeNav";
 import { FcmBootstrap } from "./FcmBootstrap";
+import { dropDataWithoutKey } from "@/lib/swrNullKeyMiddleware";
 import { LanguageSync } from "./LanguageSync";
 import { NavProgressProvider } from "./NavProgressProvider";
 import { SWRConfig, useSWRConfig } from "swr";
@@ -37,6 +38,9 @@ function SwrMutateBinder() {
   bindAppCache(cache);
   return null;
 }
+
+/** 키가 없으면(로그아웃 등) 이전 데이터를 돌려주지 않는다 — swrNullKeyMiddleware 참고. */
+const SWR_CONFIG = { provider: createSwrCacheProvider, use: [dropDataWithoutKey] };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
@@ -77,7 +81,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <SWRConfig value={{ provider: createSwrCacheProvider }}>
+    <SWRConfig value={SWR_CONFIG}>
     <SwrMutateBinder />
     <AuthProvider>
     <LocaleProvider>
