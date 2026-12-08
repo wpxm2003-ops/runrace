@@ -23,6 +23,7 @@ import {
 } from "@/lib/healthConnectImport";
 import { useLocale } from "@/lib/i18n";
 import { useUnit } from "@/lib/UnitContext";
+import { useNativeBackLock } from "@/lib/useNativeBack";
 import { formatDistance, formatPace } from "@/lib/units";
 import { formatClock } from "@/lib/workoutDisplay";
 import { loadImportRows } from "./loadImportRows";
@@ -99,6 +100,9 @@ export function HealthConnectImportSheet({
   }, [newRows, conflictRows, selected, choices]);
 
   const busy = progress != null;
+  // 가져오는 중엔 시트를 닫지 않는다. 시트의 백 인터셉터는 한 번 쓰면 빠지므로
+  // 닫기 콜백을 비우는 것만으론 두 번째 백에 화면이 떠난다 — 잠금으로 매번 삼킨다.
+  useNativeBackLock(busy);
 
   function toggle(key: string) {
     setSelected((prev) => {

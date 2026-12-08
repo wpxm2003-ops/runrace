@@ -1,0 +1,150 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { User } from "firebase/auth";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WorkoutImportResponse } from "@/lib/api/types";
+import { ko } from "@/lib/i18n/locales/ko";
+
+const mocks = vi.hoisted(() => ({
+  importWorkouts: vi.fn(),
+  exitApp: vi.fn(),
+}));
+
+vi.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: () => true } }));
+vi.mock("@capacitor/app", () => ({ App: { exitApp: mocks.exitApp } }));
+vi.mock("@/lib/i18n", () => ({ useLocale: () => ({ t: ko, locale: "ko" }) }));
+vi.mock("@/lib/UnitContext", () => ({ useUnit: () => ({ unit: "km" }) }));
+vi.mock("@/lib/api", () => ({ importWorkouts: mocks.importWorkouts }));
+vi.mock("@/lib/api/workoutHooks", () => ({ invalidateWorkoutLists: vi.fn() }));
+vi.mock("@/app/_components/healthConnect/loadImportRows", () => ({ loadImportRows: vi.fn() }));
+vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn() }) }));
+
+import { HealthConnectImportSheet } from "@/app/_components/healthConnect/HealthConnectImportSheet";
+import type { ImportRow } from "@/lib/healthConnectImport";
+import { handleNativeBack, nativeNavigate, pushBackInterceptor, registerPush } from "@/lib/nativeNav";
+
+const user = { uid: "u1" } as User;
+
+function row(id: string): ImportRow {
+  return {
+    key: `com.app:${id}`,
+    status: "new",
+    session: {
+      id,
+      packageName: "com.app",
+      appLabel: "App",
+      exerciseType: 56,
+      treadmill: false,
+      title: null,
+      startTime: "2026-12-01T00:00:00Z",
+      endTime: "2026-12-01T00:30:00Z",
+      startZoneOffsetSeconds: 32400,
+      durationSec: 1800,
+      distanceM: 5000,
+    } as ImportRow["session"],
+    item: {
+      externalId: id,
+      externalApp: "com.app",
+      startedAt: "2026-12-01T00:00:00Z",
+      startedAtLocal: "2026-12-01T09:00:00",
+      endedAt: "2026-12-01T00:30:00Z",
+      durationSec: 1800,
+      distanceM: 5000,
+      calories: null,
+    },
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+const push = vi.fn();
+registerPush(push);
+
+beforeEach(() => {
+  mocks.importWorkouts.mockReset();
+  mocks.exitApp.mockReset();
+  push.mockReset();
+  localStorage.clear();
+  // 뒤로가기가 시트를 지나치면 돌아갈 이전 화면을 하나 쌓아 둔다.
+  nativeNavigate("/workout");
+  push.mockReset();
+});
+
+afterEach(() => cleanup());
+
+describe("백 인터셉터", () => {
+  it("기본 인터셉터는 한 번 쓰면 빠지고, persistent는 해제 전까지 매번 가로챈다", () => {
+    const once = vi.fn();
+    const keep = vi.fn();
+    const releaseOnce = pushBackInterceptor(once);
+    const releaseKeep = pushBackInterceptor(keep, { persistent: true });
+
+    handleNativeBack(false);
+    handleNativeBack(false);
+    expect(keep).toHaveBeenCalledTimes(2);
+    expect(once).not.toHaveBeenCalled();
+
+    releaseKeep();
+    handleNativeBack(false);
+    expect(once).toHaveBeenCalledTimes(1);
+    releaseOnce(); // 이미 빠졌어도 안전
+
+    handleNativeBack(false);
+    expect(push).toHaveBeenCalledWith("/", expect.anything());
+  });
+});
+
+describe("Health Connect 가져오기 시트 — 가져오는 중 뒤로가기", () => {
+  it("가져오는 동안엔 백을 몇 번 눌러도 시트가 닫히거나 화면이 떠나지 않는다", async () => {
+    const pending = deferred<WorkoutImportResponse>();
+    mocks.importWorkouts.mockReturnValue(pending.promise);
+    const onClose = vi.fn();
+
+    render(<HealthConnectImportSheet user={user} start={new Date()} initialRows={[row("a")]} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: ko.hc_import_btn(1) }));
+    expect(screen.getByRole("button", { name: ko.hc_importing(0, 1) })).toBeTruthy();
+
+    for (let i = 0; i < 3; i++) handleNativeBack(true);
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(mocks.exitApp).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pending.resolve({
+        imported: [{ externalApp: "com.app", externalId: "a", recordId: 1 }],
+        skipped: [],
+        conflicts: [],
+        achievements: [],
+      });
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("가져오기가 끝나면(실패 포함) 백은 다시 시트를 닫는다", async () => {
+    mocks.importWorkouts.mockRejectedValue(new Error("network"));
+    const onClose = vi.fn();
+
+    render(<HealthConnectImportSheet user={user} start={new Date()} initialRows={[row("a")]} onClose={onClose} />);
+    handleNativeBack(true); // 가져오기 전: 바로 닫힌다
+    expect(onClose).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    const onClose2 = vi.fn();
+    render(<HealthConnectImportSheet user={user} start={new Date()} initialRows={[row("a")]} onClose={onClose2} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: ko.hc_import_btn(1) }));
+    });
+    expect(screen.getByText(ko.hc_import_failed)).toBeTruthy();
+
+    handleNativeBack(true);
+    expect(onClose2).toHaveBeenCalledTimes(1);
+    expect(push).not.toHaveBeenCalled();
+  });
+});
