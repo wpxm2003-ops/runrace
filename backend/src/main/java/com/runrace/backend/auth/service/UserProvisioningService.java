@@ -7,6 +7,7 @@ import com.runrace.backend.user.repository.AppUserRepository;
 import com.runrace.backend.user.service.NicknameGenerator;
 import java.time.OffsetDateTime;
 import java.util.Objects;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -56,6 +57,19 @@ public class UserProvisioningService {
     // 신규 가입
     String lang = SupportedLanguages.normalizeOrDefault(langHint);
     return createNewUser(firebaseUid, email, displayName, provider, lang);
+  }
+
+  /**
+   * 이 uid의 행이 이미 있을 때만 프로필을 갱신해 돌려준다. 없으면 아무것도 만들지 않고 empty.
+   *
+   * <p>Firebase 로그인 경로가 "기존 사용자면 바로 끝, 신규(병합·가입)면 토큰을 한 번 더 검증한 뒤
+   * {@link #upsert}"로 나누려고 쓴다. 기존 사용자 비용은 {@link #upsert}와 같다(잠금 조회 1회).
+   */
+  @Transactional
+  public Optional<AppUser> updateIfPresent(
+      String firebaseUid, String email, String displayName, String provider) {
+    return appUserRepository.findByFirebaseUidForUpdate(firebaseUid)
+        .map(existing -> updateExistingProfile(existing, firebaseUid, email, displayName, provider));
   }
 
   /** 기존 사용자 프로필 갱신 — 실제 변경이 없으면 저장하지 않고 그대로 반환한다. */

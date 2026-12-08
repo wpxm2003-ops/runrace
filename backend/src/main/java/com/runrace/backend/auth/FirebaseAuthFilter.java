@@ -184,8 +184,12 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
     if (FirebaseApp.getApps().isEmpty()) {
       return Optional.of("firebase_admin_not_initialized");
     }
-    FirebaseToken decoded = FirebaseAuth.getInstance().verifyIdToken(token);
-    AuthContext.set(firebaseUserService.upsertAndCreatePrincipal(decoded, langHint));
+    FirebaseAuth firebaseAuth = FirebaseAuth.getInstance();
+    FirebaseToken decoded = firebaseAuth.verifyIdToken(token);
+    // 폐기·삭제 확인(checkRevoked)은 Firebase 사용자 조회라 네트워크를 탄다. 이 uid의 행이 없어
+    // 계정을 새로 만들 때만 부른다 — 탈퇴 직후 남은 ID 토큰이 빈 계정을 다시 만드는 것을 막는다.
+    AuthContext.set(firebaseUserService.upsertAndCreatePrincipal(
+        decoded, langHint, () -> firebaseAuth.verifyIdToken(token, true)));
     return Optional.empty();
   }
 
