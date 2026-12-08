@@ -8,7 +8,10 @@ import com.runrace.backend.support.PostgresJpaTestContext;
 import com.runrace.backend.user.domain.AppUser;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -127,6 +130,23 @@ class AppUserRepositoryPostgresTest {
     assertEquals(new AppUserRepositoryCustom.PushRecipient(false, "en"),
         repository.findPushRecipient(off).orElseThrow());
     assertTrue(repository.findPushRecipient(UUID.randomUUID()).isEmpty());
+  }
+
+  // ── 알림 일일 한도용 시간대 일괄 조회 ───────────────────────────
+
+  /** in 목록 바인딩·별칭 projection(userId·timeZone)이 실제로 매핑되고, 없는 id는 행이 없다. */
+  @Test
+  void timeZonesAreReadForTheGivenUsersOnly() {
+    UUID seoul = insertUser(null, T0, null); // 컬럼 기본값 Asia/Seoul
+    UUID ny = insertUser(null, T0, null);
+    UUID notAsked = insertUser(null, T0, null);
+    jdbc.update("update users set time_zone = 'America/New_York' where id in (?, ?)", ny, notAsked);
+
+    Map<UUID, String> zones = repository.findTimeZonesByIds(Set.of(seoul, ny, UUID.randomUUID())).stream()
+        .collect(Collectors.toMap(
+            AppUserRepository.UserTimeZoneRow::getUserId, AppUserRepository.UserTimeZoneRow::getTimeZone));
+
+    assertEquals(Map.of(seoul, "Asia/Seoul", ny, "America/New_York"), zones);
   }
 
   private UUID insertUser(String email, OffsetDateTime createdAt, OffsetDateTime withdrawnAt) {

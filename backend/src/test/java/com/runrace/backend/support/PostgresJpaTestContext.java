@@ -140,6 +140,21 @@ public final class PostgresJpaTestContext {
     }
   }
 
+  /**
+   * 진행 중인 {@link #inTx} 바깥의 별도 커넥션에서 한 문장을 바로 커밋한다 — "그 사이 다른 요청이
+   * 커밋했다"를 흉내 낸다. {@link #jdbc()}는 트랜잭션 안에서 부르면 그 트랜잭션에 합류하므로 못 쓴다.
+   */
+  public int updateElsewhere(String sql, Object... args) {
+    try (Connection c = bean(DataSource.class).getConnection();
+        PreparedStatement ps = c.prepareStatement(sql)) {
+      c.setAutoCommit(true);
+      for (int i = 0; i < args.length; i++) ps.setObject(i + 1, args[i]);
+      return ps.executeUpdate();
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
   /** 지정 테이블과 이를 참조하는 테이블까지 비운다(cascade). */
   public void truncate(String... tables) {
     jdbc().execute("truncate table " + String.join(", ", tables) + " restart identity cascade");

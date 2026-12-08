@@ -1,0 +1,190 @@
+package com.runrace.backend.auth.service;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.Mockito.mock;
+
+import com.runrace.backend.activity.repository.UserDailyActiveRepository;
+import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
+import com.runrace.backend.challenge.repository.IndoorRunApprovalRepository;
+import com.runrace.backend.crew.repository.CrewJoinRequestRepository;
+import com.runrace.backend.crew.repository.CrewMemberRepository;
+import com.runrace.backend.crew.repository.CrewRepository;
+import com.runrace.backend.crew.service.CrewService;
+import com.runrace.backend.feedback.repository.FeedbackRepository;
+import com.runrace.backend.fitness.repository.DailyDistanceRepository;
+import com.runrace.backend.history.repository.UserActivityHistoryRepository;
+import com.runrace.backend.history.service.ActivityHistoryService;
+import com.runrace.backend.invite.repository.RaceInviteRepository;
+import com.runrace.backend.nudge.repository.NudgeRepository;
+import com.runrace.backend.push.repository.DeviceTokenRepository;
+import com.runrace.backend.rival.repository.RivalRepository;
+import com.runrace.backend.support.PostgresJpaTestContext;
+import com.runrace.backend.user.repository.AppUserRepository;
+import com.runrace.backend.workout.repository.WorkoutSessionRepository;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+
+/**
+ * 탈퇴 익명화 트랜잭션({@link AccountWithdrawalTx#anonymize})을 실제 PostgreSQL에서 통째로 실행한다 —
+ * 안에서 나가는 벌크 JPQL·네이티브 정리 쿼리가 전부 한 번씩 돈다. 특히 피드백 작성자 이름 지우기와
+ * 대기중 크루 가입 신청 취소(잠금 조회 후 상태 변경)가 남의 행을 건드리지 않는지 본다.
+ */
+@EnabledIfEnvironmentVariable(named = "RUNRACE_IT_DB_URL", matches = ".+")
+class AccountWithdrawalPostgresTest {
+  private static final OffsetDateTime T0 = OffsetDateTime.parse("2026-11-01T00:00:00Z");
+
+  private static PostgresJpaTestContext db;
+  private static AccountWithdrawalTx withdrawal;
+  private JdbcTemplate jdbc;
+
+  @BeforeAll
+  static void start() {
+    db = PostgresJpaTestContext.shared();
+    ActivityHistoryService history =
+        new ActivityHistoryService(db.bean(UserActivityHistoryRepository.class));
+    // CrewProfileImages(패키지 전용)는 크루를 지울 때만 쓴다 — 이 테스트의 크루는 승계로 남는다.
+    CrewService crewService = new CrewService(
+        db.bean(CrewRepository.class),
+        db.bean(CrewMemberRepository.class),
+        db.bean(CrewJoinRequestRepository.class),
+        db.bean(AppUserRepository.class),
+        mock(ApplicationEventPublisher.class),
+        null,
+        history);
+    NamedParameterJdbcTemplate named = new NamedParameterJdbcTemplate(db.jdbc());
+    withdrawal = new AccountWithdrawalTx(
+        db.bean(AppUserRepository.class),
+        db.bean(WorkoutSessionRepository.class),
+        db.bean(RivalRepository.class),
+        db.bean(NudgeRepository.class),
+        db.bean(DeviceTokenRepository.class),
+        db.bean(IndoorRunApprovalRepository.class),
+        db.bean(ChallengeMemberRepository.class),
+        db.bean(DailyDistanceRepository.class),
+        new UserDailyActiveRepository(named),
+        new RaceInviteRepository(named),
+        crewService,
+        db.bean(FeedbackRepository.class),
+        history);
+  }
+
+  @BeforeEach
+  void clean() {
+    db.truncate("user_activity_history", "feedback", "crew_join_request", "crew_member", "crew",
+        "device_token", "workout_session", "users");
+    jdbc = db.jdbc();
+  }
+
+  @Test
+  void anonymizeClearsFeedbackNameAndCancelsOnlyMyPendingApplications() {
+    UUID me = insertUser("me@x.com");
+    UUID other = insertUser("other@x.com");
+    UUID leaderA = insertUser(null);
+    UUID leaderB = insertUser(null);
+    long crewA = insertCrew("A", "AAAAAA", leaderA);
+    long crewB = insertCrew("B", "BBBBBB", leaderB);
+    long myPendingA = insertJoinRequest(crewA, me, "PENDING");
+    long myPendingB = insertJoinRequest(crewB, me, "PENDING");
+    long myRejected = insertJoinRequest(crewA, me, "REJECTED");
+    long othersPending = insertJoinRequest(crewA, other, "PENDING");
+    long myFeedback = insertFeedback(me, "나의 이름");
+    long othersFeedback = insertFeedback(other, "남의 이름");
+    jdbc.update("insert into device_token (user_id, platform, fcm_token, updated_at) values (?, 'android', 'fcm-me', ?)",
+        me, T0);
+
+    AccountWithdrawalTx.WithdrawalCleanup cleanup = db.inTx(s -> withdrawal.anonymize(me));
+
+    assertEquals("uid-" + me, cleanup.firebaseUid());
+    // 피드백 — 내 글은 본문을 남기고 이름만 비운다. 남의 글은 그대로.
+    assertNull(jdbc.queryForObject("select user_display_name from feedback where id = ?", String.class, myFeedback));
+    assertEquals("본문", jdbc.queryForObject("select content from feedback where id = ?", String.class, myFeedback));
+    assertEquals("남의 이름", jdbc.queryForObject(
+        "select user_display_name from feedback where id = ?", String.class, othersFeedback));
+    // 가입 신청 — 내 대기중 신청만 취소(결정 시각 기록). 이미 결정된 것·남의 신청은 그대로.
+    assertEquals("CANCELED", status(myPendingA));
+    assertEquals("CANCELED", status(myPendingB));
+    assertNotNull(jdbc.queryForObject(
+        "select decided_at from crew_join_request where id = ?", OffsetDateTime.class, myPendingA));
+    assertEquals("REJECTED", status(myRejected));
+    assertEquals("PENDING", status(othersPending));
+    // 계정 익명화·기기 토큰 삭제·이력 기록.
+    Map<String, Object> user = jdbc.queryForMap(
+        "select email, firebase_uid, withdrawn_at from users where id = ?", me);
+    assertNull(user.get("email"));
+    assertEquals("withdrawn:" + me, user.get("firebase_uid"));
+    assertNotNull(user.get("withdrawn_at"));
+    assertEquals(0, count("select count(*) from device_token where user_id = ?", me));
+    assertEquals(1, count(
+        "select count(*) from user_activity_history where actor_user_id = ? and action_type = 'ACCOUNT_WITHDRAWN'", me));
+  }
+
+  /** 크루 리더가 탈퇴하면 가장 먼저 들어온 멤버가 리더가 되고 내 멤버십만 지워진다. */
+  @Test
+  void leaderWithdrawalHandsTheCrewToTheEarliestMember() {
+    UUID me = insertUser("me@x.com");
+    UUID first = insertUser(null);
+    UUID second = insertUser(null);
+    long crew = insertCrew("C", "CCCCCC", me);
+    insertMember(crew, me, T0);
+    insertMember(crew, second, T0.plusDays(2));
+    insertMember(crew, first, T0.plusDays(1));
+
+    db.inTx(s -> withdrawal.anonymize(me));
+
+    assertEquals(first, jdbc.queryForObject("select leader_user_id from crew where id = ?", UUID.class, crew));
+    List<UUID> members = jdbc.queryForList(
+        "select user_id from crew_member where crew_id = ? order by joined_at", UUID.class, crew);
+    assertEquals(List.of(first, second), members);
+  }
+
+  private UUID insertUser(String email) {
+    UUID id = UUID.randomUUID();
+    jdbc.update("""
+        insert into users (id, firebase_uid, email, display_name, created_at, row_version)
+        values (?, ?, ?, ?, ?, 0)
+        """, id, "uid-" + id, email, email == null ? null : "이름", T0);
+    return id;
+  }
+
+  private long insertCrew(String name, String code, UUID leader) {
+    return jdbc.queryForObject(
+        "insert into crew (name, join_code, leader_user_id) values (?, ?, ?) returning id",
+        Long.class, name, code, leader);
+  }
+
+  private void insertMember(long crew, UUID user, OffsetDateTime joinedAt) {
+    jdbc.update("insert into crew_member (crew_id, user_id, joined_at) values (?, ?, ?)", crew, user, joinedAt);
+  }
+
+  private long insertJoinRequest(long crew, UUID user, String status) {
+    return jdbc.queryForObject(
+        "insert into crew_join_request (crew_id, user_id, status) values (?, ?, ?) returning id",
+        Long.class, crew, user, status);
+  }
+
+  private long insertFeedback(UUID user, String displayName) {
+    return jdbc.queryForObject("""
+        insert into feedback (user_id, user_display_name, type, title, content)
+        values (?, ?, 'IDEA', '제목', '본문') returning id
+        """, Long.class, user, displayName);
+  }
+
+  private String status(long requestId) {
+    return jdbc.queryForObject("select status from crew_join_request where id = ?", String.class, requestId);
+  }
+
+  private int count(String sql, Object... args) {
+    return jdbc.queryForObject(sql, Integer.class, args);
+  }
+}
