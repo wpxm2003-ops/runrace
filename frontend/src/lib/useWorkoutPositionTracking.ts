@@ -2,7 +2,7 @@
 
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import type { GeoCoords } from "./backgroundGeo";
-import { haversineMeters, shouldAppendPoint } from "./workoutPath";
+import { creditedSegmentMeters, isPathBreak, shouldAppendPoint } from "./workoutPath";
 import { computeWorkoutSpeedMps } from "./workoutSessionMath";
 import {
   evaluateVehicleTier,
@@ -116,16 +116,20 @@ export function createWorkoutPositionTracker({
     const elapsedMs = runtime.runStarted.current != null
       ? now - runtime.runStarted.current - runtime.pausedAccum.current
       : undefined;
-    const pointWithTime: LatLng = {
+    const timedPoint: LatLng = {
       ...point,
       ...(elapsedMs != null ? { t: elapsedMs } : {}),
-      ...(reanchor && last ? { breakBefore: true } : {}),
     };
-    if (!reanchor && last && !shouldAppendPoint(last, pointWithTime)) return;
+    if (!reanchor && last && !shouldAppendPoint(last, timedPoint)) return;
 
-    const increment = vehicle.blockDistance || reanchor || !last
-      ? 0
-      : haversineMeters(last, pointWithTime);
+    // 라이브 거리와 경로 기반 계산(km 스플릿·PB 구간·유령·복원 폴백)이 같은 규칙을 쓰게 한다.
+    // 거리를 인정하지 않는 점 — 재정박, 안티치트 거리 차단, 120m 넘는 추적 공백 — 은
+    // breakBefore로 경로에 남기고, 증분은 경로 쪽과 같은 creditedSegmentMeters로 센다.
+    // 그래서 creditedPathDistanceMeters(path)가 언제나 라이브 누적과 같다.
+    const breakBefore = last != null
+      && (reanchor || vehicle.blockDistance || isPathBreak(last, timedPoint));
+    const pointWithTime: LatLng = breakBefore ? { ...timedPoint, breakBefore: true } : timedPoint;
+    const increment = last ? creditedSegmentMeters(last, pointWithTime) : 0;
     runtime.distanceAccum.current += increment;
     runtime.lastPathPoint.current = pointWithTime;
     runtime.lastAppendWallMs.current = now;

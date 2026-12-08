@@ -308,6 +308,22 @@ describe("splitPathAtGaps", () => {
       gapLines: [[path[0], path[1]]],
     });
   });
+
+  it("연달아 끊긴 점(거리 차단 구간)은 점선 하나로 잇는다", () => {
+    const path: LatLng[] = [
+      { lat: 0, lng: 0 },
+      { lat: 0.0001, lng: 0 },
+      { lat: 0.0002, lng: 0, breakBefore: true },
+      { lat: 0.0003, lng: 0, breakBefore: true },
+      { lat: 0.0004, lng: 0, breakBefore: true },
+      { lat: 0.0005, lng: 0 },
+      { lat: 0.0006, lng: 0, breakBefore: true },
+    ];
+    expect(splitPathAtGaps(path)).toEqual({
+      solidLines: [[path[0], path[1]], [path[4], path[5]]],
+      gapLines: [[path[1], path[2], path[3], path[4]], [path[5], path[6]]],
+    });
+  });
 });
 
 describe("pathBoundsKey", () => {
