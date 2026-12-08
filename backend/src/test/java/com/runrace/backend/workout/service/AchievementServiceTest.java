@@ -170,6 +170,79 @@ class AchievementServiceTest {
     }
   }
 
+  /**
+   * "오늘·이번 주"는 사용자 시간대로 정한다 — 운동 날짜(started_at_local)가 기기 벽시계라서다.
+   * 크루 월간 경계만 공동 마감이라 KST를 유지한다.
+   */
+  @Nested class 사용자_시간대 {
+    private static final java.time.ZoneId LA = java.time.ZoneId.of("America/Los_Angeles");
+
+    private WorkoutSession runAtLocal(int distanceM, java.time.LocalDateTime local) {
+      OffsetDateTime startedAt = local.atZone(LA).toOffsetDateTime();
+      return WorkoutSession.builder()
+          .id(1L)
+          .distanceM(distanceM)
+          .durationSec(1800)
+          .startedAt(startedAt)
+          .startedAtLocal(local)
+          .endedAt(startedAt.plusMinutes(30))
+          .build();
+    }
+
+    @BeforeEach void LA_사용자() {
+      when(weeklyGoalRepo.findUserTimeZone(userId)).thenReturn(Optional.of("America/Los_Angeles"));
+    }
+
+    @Test void 해외_사용자도_자기_오늘_뛴_운동이면_연속일_성과를_받는다() {
+      // LA 12/9(수) 08:00에 뛰고 09:00에 저장 — 그 순간 KST는 이미 12/10 02:00이다.
+      java.time.LocalDateTime local = java.time.LocalDateTime.of(2026, 12, 9, 8, 0);
+      java.time.Instant now = local.plusHours(1).atZone(LA).toInstant();
+      stubSummary(10, 50_000);
+      when(weeklyGoalRepo.findLatestStreak(userId)).thenReturn(streak(7));
+
+      var result = codes(service.evaluate(userId, runAtLocal(5_000, local), now));
+
+      assertTrue(result.contains("STREAK"));
+      // "오늘 첫 운동" 판정도 사용자의 오늘 0시(기기 벽시계)부터 센다.
+      verify(workoutRepo).countByUserIdAndStartedAtLocalGreaterThanEqual(
+          userId, java.time.LocalDateTime.of(2026, 12, 9, 0, 0));
+    }
+
+    @Test void 이번_주_최장은_사용자_시간대의_주로_판정한다() {
+      // LA 12/13(일) 19:00 운동, 20:00 저장 — KST로는 이미 12/14(월)이라 KST 주로 보면 지난주 운동이 된다.
+      java.time.LocalDateTime local = java.time.LocalDateTime.of(2026, 12, 13, 19, 0);
+      java.time.Instant now = local.plusHours(1).atZone(LA).toInstant();
+      stubSummary(10, 50_000);
+      // 역대·올해·최근 30일에는 더 긴 기록이 있고, 이번 주(12/7 월요일부터)에는 없다.
+      when(workoutRepo.countRunsAtLeastDistanceSince(
+          eq(userId), any(), anyInt(), eq(java.time.LocalDateTime.of(2026, 12, 7, 0, 0))))
+          .thenReturn(0L);
+
+      var result = codes(service.evaluate(userId, runAtLocal(5_000, local), now));
+
+      assertTrue(result.contains("WEEK_DISTANCE"));
+    }
+
+    @Test void 크루_월간_경계는_KST를_유지한다() {
+      // LA는 아직 11/30이지만 KST는 12/1 — 크루 월간 보드는 KST 12월로 센다.
+      java.time.LocalDateTime local = java.time.LocalDateTime.of(2026, 11, 30, 19, 0);
+      java.time.Instant now = local.plusHours(1).atZone(LA).toInstant();
+      stubSummary(20, 200_000);
+      Crew crew = mock(Crew.class);
+      when(crew.getId()).thenReturn(10L);
+      CrewMember member = mock(CrewMember.class);
+      when(member.getCrew()).thenReturn(crew);
+      when(crewRepo.findByUserId(userId)).thenReturn(Optional.of(member));
+
+      service.evaluate(userId, runAtLocal(5_000, local), now);
+
+      OffsetDateTime kstDecember = java.time.LocalDate.of(2026, 12, 1)
+          .atStartOfDay(KstTime.ZONE).toOffsetDateTime();
+      verify(crewRepo).sumMemberDistanceSince(eq(10L), org.mockito.ArgumentMatchers.argThat(
+          t -> t.isEqual(kstDecember)));
+    }
+  }
+
   @Nested class 누적_마일스톤 {
 
     @Test void 소급_실내런도_누적_성과에는_포함하지만_현재기간_성과는_제외() {

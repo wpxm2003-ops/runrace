@@ -1,5 +1,6 @@
 package com.runrace.backend.workout.service;
 
+import com.runrace.backend.activity.domain.UserTimeZones;
 import com.runrace.backend.common.KstTime;
 import com.runrace.backend.crew.domain.Crew;
 import com.runrace.backend.crew.domain.CrewMember;
@@ -12,6 +13,7 @@ import com.runrace.backend.workout.domain.WorkoutSession;
 import com.runrace.backend.workout.dto.Achievement;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -70,19 +72,28 @@ public class AchievementService {
    */
   @Transactional
   public List<Achievement> evaluate(UUID userId, WorkoutSession saved) {
+    return evaluate(userId, saved, Instant.now());
+  }
+
+  List<Achievement> evaluate(UUID userId, WorkoutSession saved, Instant now) {
     int distanceM = saved.getDistanceM();
     if (distanceM < MIN_MEANINGFUL_DISTANCE_M) return List.of();
 
     List<Scored> out = new ArrayList<>();
 
-    // 현재 기간 성과는 서버 운영 기준(KST)으로 판정한다. 저장된 운동 날짜에서 경계를 만들면
-    // 모든 과거 운동이 자기 날짜의 "오늘/올해"에 포함되는 항진식이 되어 소급 기록도 성과를 만든다.
-    LocalDate today = LocalDate.now(KST);
+    // 현재 기간(오늘·이번 주·최근 30일·올해) 성과는 지금 시각의 "오늘"로 경계를 정한다. 저장된 운동
+    // 날짜에서 경계를 만들면 모든 과거 운동이 자기 날짜의 "오늘/올해"에 포함되는 항진식이 되어 소급
+    // 기록도 성과를 만든다. 그 "오늘"은 사용자 시간대(users.time_zone, 기기에서 동기화)로 정한다 —
+    // 비교 대상인 started_at_local이 기기 벽시계라서다. KST로 정하면 해외 사용자는 오늘 뛴 운동이
+    // "오늘"이 아니게 돼 연속일 성과가 거의 뜨지 않고, 이번 주 경계도 주간 목표(WeeklyGoalService)와
+    // 어긋난다. 시간대가 없거나 잘못됐으면 KST로 본다(주간 목표와 같은 폴백).
+    ZoneId zone = UserTimeZones.resolve(weeklyGoalRepository.findUserTimeZone(userId).orElse(null));
+    LocalDate today = now.atZone(zone).toLocalDate();
     LocalDate refDate = saved.getStartedAtLocal().toLocalDate();
     LocalDateTime todayStart = today.atStartOfDay();
     // 크루 성과는 공동 마감이라 KST 유지 — 크루 월간 보드와 같은 경계를 써야 순위가 맞는다.
-    OffsetDateTime monthStart =
-        today.withDayOfMonth(1).atStartOfDay(KST).toOffsetDateTime();
+    OffsetDateTime monthStart = now.atZone(KST).toLocalDate()
+        .withDayOfMonth(1).atStartOfDay(KST).toOffsetDateTime();
 
     WorkoutSessionRepository.WorkoutSummaryAggregate agg =
         workoutRepository.aggregateForUser(userId);
