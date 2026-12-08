@@ -355,6 +355,88 @@ class ShoeServiceTest {
     }
   }
 
+  // ── 가져오기 귀속(요청 한 번) ─────────────────────────────────────
+
+  /**
+   * 가져오기는 요청 하나에 최대 100건이라 활성 신발 조회·누적 합산을 항목마다 하지 않는다.
+   * 처음 한 번 합산하고 이후로는 귀속한 거리를 더해, 항목마다 합산하던 때와 같은 값으로 알린다.
+   */
+  @Nested class ImportAttribution {
+    private final OffsetDateTime registered = OffsetDateTime.parse("2026-11-01T00:00:00Z");
+
+    private Shoe targetShoe() {
+      Shoe shoe = Shoe.builder().id(1L).user(user(userId)).brand("Nike").model("Pegasus")
+          .active(true).createdAt(registered).build();
+      shoe.edit(shoe.getBrand(), shoe.getModel(), "애정템", 500_000);
+      return shoe;
+    }
+
+    private WorkoutSession run(OffsetDateTime start, int distanceM) {
+      return WorkoutSession.builder().user(user(userId)).startedAt(start)
+          .endedAt(start.plusMinutes(30)).distanceM(distanceM).pathJson("[]").build();
+    }
+
+    private List<String> publishedTotals() {
+      ArgumentCaptor<WorkoutEvents.ShoeReplacementDueEvent> captor =
+          ArgumentCaptor.forClass(WorkoutEvents.ShoeReplacementDueEvent.class);
+      verify(eventPublisher, org.mockito.Mockito.atLeast(0)).publishEvent(captor.capture());
+      return captor.getAllValues().stream().map(WorkoutEvents.ShoeReplacementDueEvent::totalKm).toList();
+    }
+
+    @Test void 활성_신발은_한_번만_찾고_누적은_처음_한_번만_합산한다() {
+      when(shoeRepository.findByUser_IdAndActiveTrue(userId)).thenReturn(Optional.of(targetShoe()));
+      // 첫 귀속 직후 합계(방금 귀속한 6km 포함) 496km → 이후 6km, 5km를 더해 502km, 507km.
+      when(workoutSessionRepository.sumDistanceByShoeId(1L)).thenReturn(496_000L);
+
+      var attribution = service.startImportAttribution(userId);
+      WorkoutSession a = run(registered.plusDays(1), 6_000);
+      WorkoutSession b = run(registered.plusDays(2), 6_000);
+      WorkoutSession c = run(registered.plusDays(3), 5_000);
+      attribution.attribute(a);
+      attribution.attribute(b);
+      attribution.attribute(c);
+
+      assertEquals(1L, c.getShoe().getId());
+      verify(shoeRepository, times(1)).findByUser_IdAndActiveTrue(userId);
+      verify(workoutSessionRepository, times(1)).sumDistanceByShoeId(1L);
+      // 항목마다 합산했다면 496 → 502 → 507: 목표(500km)를 넘은 두 번 알린다.
+      assertEquals(List.of("502", "507"), publishedTotals());
+    }
+
+    @Test void 등록_전에_뛴_운동은_귀속하지_않고_합산도_하지_않는다() {
+      when(shoeRepository.findByUser_IdAndActiveTrue(userId)).thenReturn(Optional.of(targetShoe()));
+
+      WorkoutSession before = run(registered.minusDays(1), 6_000);
+      service.startImportAttribution(userId).attribute(before);
+
+      assertNull(before.getShoe());
+      verify(workoutSessionRepository, never()).sumDistanceByShoeId(any());
+    }
+
+    @Test void 기록을_지운_뒤에는_다음_귀속_때_다시_합산한다() {
+      when(shoeRepository.findByUser_IdAndActiveTrue(userId)).thenReturn(Optional.of(targetShoe()));
+      when(workoutSessionRepository.sumDistanceByShoeId(1L)).thenReturn(498_000L, 497_000L);
+
+      var attribution = service.startImportAttribution(userId);
+      attribution.attribute(run(registered.plusDays(1), 6_000));
+      attribution.recount(); // 바꾸기로 이 신발의 기록을 지웠다
+      attribution.attribute(run(registered.plusDays(2), 2_000));
+
+      verify(workoutSessionRepository, times(2)).sumDistanceByShoeId(1L);
+      assertEquals(List.of(), publishedTotals());
+    }
+
+    @Test void 활성_신발이_없으면_아무것도_하지_않는다() {
+      when(shoeRepository.findByUser_IdAndActiveTrue(userId)).thenReturn(Optional.empty());
+
+      WorkoutSession session = run(registered.plusDays(1), 6_000);
+      service.startImportAttribution(userId).attribute(session);
+
+      assertNull(session.getShoe());
+      verify(workoutSessionRepository, never()).sumDistanceByShoeId(any());
+    }
+  }
+
   // ── reassignWorkoutShoe ──────────────────────────────────────────
 
   @Nested class ReassignWorkoutShoe {

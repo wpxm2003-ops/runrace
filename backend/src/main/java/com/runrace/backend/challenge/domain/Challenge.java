@@ -100,6 +100,14 @@ public class Challenge {
     return userId != null && creator.getId().equals(userId);
   }
 
+  /**
+   * 페이서 봇이 붙은 레이스인지. 붙어 있으면 사람 참가자가 1명뿐이어도 페이서와 겨루는 정상
+   * 레이스라, 시작할 때 1인 레이스로 지우지 않고 공개 목록에서도 숨기지 않는다.
+   */
+  public boolean hasPacer() {
+    return pacerPaceSec != null;
+  }
+
   /** 페이서를 바꾸거나(값) 뗀다(null). 검증은 호출부({@link Pacer#requireValidOrNone})가 한다. */
   public void changePacer(Integer pacerPaceSec) {
     this.pacerPaceSec = pacerPaceSec;

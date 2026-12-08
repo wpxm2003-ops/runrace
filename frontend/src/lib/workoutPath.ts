@@ -27,6 +27,12 @@ export function haversineMeters(a: LatLng, b: LatLng): number {
   return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(h));
 }
 
+/**
+ * 연속한 두 경로 점이 이보다 멀면 추적 공백으로 보고 거리를 인정하지 않는다(지도에선 점선).
+ * GPS는 약 1초마다(네이티브 interval 1s·distanceFilter 5m, 웹 watchPosition) 오고 경로 점은
+ * 4m마다 쌓인다. 거리를 인정하는 최고 속도(약 5.8m/s, 넘으면 안티치트 차단)로도 120m를 벌리려면
+ * 20초 넘게 위치가 끊겨야 하므로, 정상 러닝의 연속 점은 이 값에 닿지 않는다.
+ */
 const MAP_GAP_THRESHOLD_M = 120;
 
 export function isPathBreak(previous: LatLng, current: LatLng, threshold = MAP_GAP_THRESHOLD_M) {
@@ -60,7 +66,10 @@ export function splitPathAtGaps(path: LatLng[], threshold = MAP_GAP_THRESHOLD_M)
     if (i === 0) { run = [path[0]]; continue; }
     if (isPathBreak(path[i - 1], path[i], threshold)) {
       if (run.length >= 2) solidLines.push(run);
-      gapLines.push([path[i - 1], path[i]]);
+      // 단절이 이어지면(안티치트 차단 점이 연달아 쌓인 구간) 점마다 선을 만들지 않고 점선 하나로 잇는다.
+      const lastGap = gapLines[gapLines.length - 1];
+      if (lastGap && lastGap[lastGap.length - 1] === path[i - 1]) lastGap.push(path[i]);
+      else gapLines.push([path[i - 1], path[i]]);
       run = [path[i]];
     } else run.push(path[i]);
   }

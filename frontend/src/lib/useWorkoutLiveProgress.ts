@@ -6,26 +6,14 @@ import type { LiveRivalGap } from "@/lib/api/types";
 import { clearLiveProgress, pauseLiveProgress, postLiveProgress } from "@/lib/api/challenges";
 import { isLatestLiveProgressResponse } from "./liveProgressFreshness";
 import { computeWorkoutElapsedSec } from "./workoutSessionMath";
-import type { VehicleDetectState, WorkoutStatus } from "./workoutTrack";
+import type { WorkoutRuntimeRef } from "./workoutSessionRuntime";
+import type { WorkoutStatus } from "./workoutTrack";
 
 const LIVE_PING_INTERVAL_MS = 60_000;
 
 type MutableRef<T> = { current: T };
 
 export type LiveRivalGapEntry = LiveRivalGap & { challengeId: number };
-
-type WorkoutLiveProgressRefs = {
-  authUserRef: MutableRef<User | null>;
-  statusRef: MutableRef<WorkoutStatus>;
-  sessionOwnerUidRef: MutableRef<string | null>;
-  clientWorkoutIdRef: MutableRef<string | null>;
-  vehicleStateRef: MutableRef<VehicleDetectState>;
-  autoPausedRef: MutableRef<boolean>;
-  runStartedRef: MutableRef<number | null>;
-  pausedAccumRef: MutableRef<number>;
-  pauseStartedRef: MutableRef<number | null>;
-  distanceAccumRef: MutableRef<number>;
-};
 
 /**
  * 서버의 실시간 레이스 진행률만 담당한다.
@@ -34,7 +22,8 @@ type WorkoutLiveProgressRefs = {
  */
 export function useWorkoutLiveProgress(
   status: WorkoutStatus,
-  refs: WorkoutLiveProgressRefs,
+  authUserRef: MutableRef<User | null>,
+  runtimeRef: WorkoutRuntimeRef,
 ) {
   const [liveRivalGaps, setLiveRivalGaps] = useState<LiveRivalGapEntry[]>([]);
   const pendingRef = useRef(0);
@@ -50,17 +39,18 @@ export function useWorkoutLiveProgress(
     if (!opts?.force && pendingRef.current > 0) return;
     pendingRef.current++;
     void (async () => {
-      const ownerUid = refs.sessionOwnerUidRef.current;
-      const clientWorkoutId = refs.clientWorkoutIdRef.current;
-      const user = refs.authUserRef.current;
+      const rt = runtimeRef.current;
+      const ownerUid = rt.sessionOwnerUid;
+      const clientWorkoutId = rt.clientWorkoutId;
+      const user = authUserRef.current;
       if (
-        refs.statusRef.current !== "running"
+        rt.status !== "running"
         || ownerUid == null
         || clientWorkoutId == null
         || user == null
         || user.uid !== ownerUid
-        || refs.vehicleStateRef.current.tier !== "normal"
-        || refs.autoPausedRef.current
+        || rt.vehicleState.tier !== "normal"
+        || rt.autoPaused
       ) {
         return;
       }
@@ -68,26 +58,27 @@ export function useWorkoutLiveProgress(
       const elapsedSec = Math.max(
         1,
         computeWorkoutElapsedSec(
-          refs.runStartedRef.current ?? Date.now(),
-          refs.pausedAccumRef.current,
-          refs.pauseStartedRef.current,
+          rt.runStarted ?? Date.now(),
+          rt.pausedAccum,
+          rt.pauseStarted,
         ),
       );
       const sentAt = nextSentAt();
       const response = await postLiveProgress(
-        Math.round(refs.distanceAccumRef.current),
+        Math.round(rt.distanceAccum),
         elapsedSec,
         sentAt,
         clientWorkoutId,
         user,
       );
+      // 응답을 기다리는 사이 바뀌었을 수 있으니 런타임을 다시 읽는다.
       if (
-        refs.sessionOwnerUidRef.current !== ownerUid
-        || refs.statusRef.current !== "running"
+        runtimeRef.current.sessionOwnerUid !== ownerUid
+        || runtimeRef.current.status !== "running"
         || !isLatestLiveProgressResponse(
           clientWorkoutId,
           sentAt,
-          refs.clientWorkoutIdRef.current,
+          runtimeRef.current.clientWorkoutId,
           sentAtRef.current,
         )
       ) return;
@@ -100,20 +91,20 @@ export function useWorkoutLiveProgress(
     })().catch(() => {}).finally(() => {
       pendingRef.current--;
     });
-  }, [nextSentAt, refs]);
+  }, [authUserRef, nextSentAt, runtimeRef]);
 
   const pauseLiveRun = useCallback((expectedUid: string) => {
-    const user = refs.authUserRef.current;
+    const user = authUserRef.current;
     if (user == null || user.uid !== expectedUid) return;
     void pauseLiveProgress(user, nextSentAt()).catch(() => {});
-  }, [nextSentAt, refs]);
+  }, [authUserRef, nextSentAt]);
 
   const discardLiveRun = useCallback((expectedUid: string) => {
-    const user = refs.authUserRef.current;
+    const user = authUserRef.current;
     if (user == null || user.uid !== expectedUid) return;
     setLiveRivalGaps([]);
     void clearLiveProgress(user, nextSentAt()).catch(() => {});
-  }, [nextSentAt, refs]);
+  }, [authUserRef, nextSentAt]);
 
   const clearLiveRivalGaps = useCallback(() => setLiveRivalGaps([]), []);
 

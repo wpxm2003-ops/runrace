@@ -5,14 +5,21 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.auth.oauth2.AccessToken;
 import com.google.auth.oauth2.GoogleCredentials;
+import com.google.firebase.ErrorCode;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
+import com.google.firebase.auth.AuthErrorCode;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseAuthException;
+import com.google.firebase.auth.FirebaseToken;
 import com.runrace.backend.auth.service.FirebaseUserService;
 import com.runrace.backend.observability.service.ErrorLogService;
 import com.runrace.backend.user.repository.AppUserRepository;
@@ -27,6 +34,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
@@ -44,8 +52,8 @@ import org.springframework.mock.web.MockHttpServletResponse;
  * <p>필터는 `FirebaseApp.getApps()`가 비어 있으면 토큰을 보기도 전에 401을 낸다.
  * 그래서 토큰 분기를 태우려면 앱이 하나는 등록돼 있어야 한다 — {@link #withFirebaseApp}가
  * 네트워크 없이 가짜 자격증명으로 이름 있는 앱을 잠깐 띄우고 반드시 지운다(전역 상태라
- * 다른 테스트로 새면 안 된다). `FirebaseAuth.getInstance()` 폴백은 기본 앱이 필요해
- * 커버하지 않는다 — 그 경로는 예외로 떨어져 auth_failed가 되는 것까지만 확인한다.
+ * 다른 테스트로 새면 안 된다). `FirebaseAuth.getInstance()` 폴백은 기본 앱이 필요해서,
+ * 그 경로는 정적 목으로 FirebaseAuth를 바꿔 끼워 확인한다({@link FirebaseIdTokenFallback}).
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -333,7 +341,7 @@ class FirebaseAuthFilterTest {
 
         assertEquals(200, res.getStatus());
         verify(chain).doFilter(any(), any());
-        verify(firebaseUserService, never()).upsertAndCreatePrincipal(any(), anyString());
+        verify(firebaseUserService, never()).upsertAndCreatePrincipal(any(), anyString(), any());
       });
     }
 
@@ -353,7 +361,7 @@ class FirebaseAuthFilterTest {
       assertEquals(401, res.getStatus());
       assertTrue(res.getContentAsString().contains("account_inactive"));
       verify(chain, never()).doFilter(any(), any());
-      verify(firebaseUserService, never()).upsertAndCreatePrincipal(any(), anyString());
+      verify(firebaseUserService, never()).upsertAndCreatePrincipal(any(), anyString(), any());
     }
 
     /**
@@ -431,6 +439,109 @@ class FirebaseAuthFilterTest {
         assertEquals(
             "{\"error\":\"unauthorized\",\"code\":\"missing_bearer_token\"}",
             res.getContentAsString());
+      });
+    }
+  }
+
+  /**
+   * Firebase ID 토큰 폴백. 서명 검증({@code verifyIdToken(token)})은 로컬이고, 폐기·삭제 확인
+   * ({@code verifyIdToken(token, true)})은 Firebase 사용자 조회라 신규 계정을 만들 때만 해야 한다.
+   * 탈퇴하면 Firebase 계정이 지워지므로, 탈퇴 직전에 받은 ID 토큰은 그 확인에서 걸려 401이 된다.
+   */
+  @Nested
+  class FirebaseIdTokenFallback {
+
+    private final FirebaseAuth firebaseAuth = org.mockito.Mockito.mock(FirebaseAuth.class);
+    private final FirebaseToken decoded = org.mockito.Mockito.mock(FirebaseToken.class);
+    private final AuthPrincipal principal = new AuthPrincipal(UUID.randomUUID(), "fb-uid");
+
+    /** 기본 앱이 없는 테스트 환경에서 FirebaseAuth.getInstance()만 가짜로 돌려준다. */
+    private void withMockedFirebaseAuth(Body body) throws Exception {
+      withFirebaseApp(() -> {
+        try (MockedStatic<FirebaseAuth> statics = mockStatic(FirebaseAuth.class)) {
+          statics.when(FirebaseAuth::getInstance).thenReturn(firebaseAuth);
+          when(jwtService.verify(anyString())).thenReturn(Optional.empty());
+          when(firebaseAuth.verifyIdToken("fb-token")).thenReturn(decoded);
+          body.run();
+        }
+      });
+    }
+
+    /** 이 uid의 행이 이미 있으면(서비스가 검증 콜백을 부르지 않으면) 네트워크 확인이 없다. */
+    @Test
+    void existingUserIsNotRecheckedAgainstFirebase() throws Exception {
+      withMockedFirebaseAuth(() -> {
+        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), any()))
+            .thenReturn(principal);
+        MockHttpServletResponse res = new MockHttpServletResponse();
+
+        filter().doFilterInternal(bearer("GET", "/api/workouts", "Bearer fb-token"), res, chain);
+
+        assertEquals(200, res.getStatus());
+        verify(chain).doFilter(any(), any());
+        verify(firebaseAuth, never()).verifyIdToken("fb-token", true);
+      });
+    }
+
+    /** 신규 계정 경로에서 부르는 검증 콜백은 같은 토큰을 checkRevoked=true로 다시 검증한다. */
+    @Test
+    void newAccountCheckVerifiesTheSameTokenWithRevocation() throws Exception {
+      withMockedFirebaseAuth(() -> {
+        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), any()))
+            .thenAnswer(inv -> {
+              inv.getArgument(2, FirebaseUserService.NewAccountTokenCheck.class).verify();
+              return principal;
+            });
+        MockHttpServletResponse res = new MockHttpServletResponse();
+
+        filter().doFilterInternal(bearer("GET", "/api/workouts", "Bearer fb-token"), res, chain);
+
+        assertEquals(200, res.getStatus());
+        verify(firebaseAuth).verifyIdToken("fb-token", true);
+      });
+    }
+
+    /** 탈퇴로 지워진 Firebase 계정의 토큰 — 계정을 만들지 않고 invalid_token 401. */
+    @Test
+    void deletedAccountTokenIsRejected() throws Exception {
+      withMockedFirebaseAuth(() -> {
+        when(firebaseAuth.verifyIdToken("fb-token", true)).thenThrow(new FirebaseAuthException(
+            ErrorCode.NOT_FOUND, "no user record", null, null, AuthErrorCode.USER_NOT_FOUND));
+        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), any()))
+            .thenAnswer(inv -> {
+              inv.getArgument(2, FirebaseUserService.NewAccountTokenCheck.class).verify();
+              return principal;
+            });
+        MockHttpServletResponse res = new MockHttpServletResponse();
+
+        filter().doFilterInternal(bearer("GET", "/api/workouts", "Bearer fb-token"), res, chain);
+
+        assertEquals(401, res.getStatus());
+        assertTrue(res.getContentAsString().contains("invalid_token"));
+        verify(chain, never()).doFilter(any(), any());
+        // 토큰 자체 문제(재로그인하면 끝)라 장애 로그로 남기지 않는다.
+        verify(errorLogService, never()).recordServiceError(any(), any(), any(), any(), any());
+      });
+    }
+
+    /** 공개 조회는 같은 상황에서도 익명으로 통과해야 한다(인증만 붙지 않는다). */
+    @Test
+    void deletedAccountTokenFallsBackToAnonymousOnPublicRead() throws Exception {
+      withMockedFirebaseAuth(() -> {
+        when(firebaseAuth.verifyIdToken("fb-token", true)).thenThrow(new FirebaseAuthException(
+            ErrorCode.NOT_FOUND, "no user record", null, null, AuthErrorCode.USER_NOT_FOUND));
+        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), any()))
+            .thenAnswer(inv -> {
+              inv.getArgument(2, FirebaseUserService.NewAccountTokenCheck.class).verify();
+              return principal;
+            });
+        FilterChain anonymous = (req, res) -> assertTrue(AuthContext.getOptional().isEmpty());
+        MockHttpServletResponse res = new MockHttpServletResponse();
+
+        filter().doFilterInternal(
+            bearer("GET", "/api/challenges/5", "Bearer fb-token"), res, anonymous);
+
+        assertEquals(200, res.getStatus());
       });
     }
   }

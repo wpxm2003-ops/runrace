@@ -3,6 +3,7 @@
 import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { Capacitor } from "@capacitor/core";
 import { waitForNativePermissions } from "./nativePermissions";
+import type { WorkoutRuntime } from "./workoutSessionRuntime";
 import {
   geolocationBlockedCode,
   geolocationErrorCode,
@@ -25,7 +26,7 @@ type WorkoutGpsWarmupInput = {
   status: WorkoutStatus;
   pathname: string;
   currentUidRef: MutableRef<string | null>;
-  statusRef: MutableRef<WorkoutStatus>;
+  runtimeRef: MutableRef<Pick<WorkoutRuntime, "status">>;
   setPosition: Dispatch<SetStateAction<LatLng | null>>;
   setGeoErrorState: Dispatch<SetStateAction<GeoErrorState | null>>;
 };
@@ -37,7 +38,7 @@ export function useWorkoutGpsWarmup({
   status,
   pathname,
   currentUidRef,
-  statusRef,
+  runtimeRef,
   setPosition,
   setGeoErrorState,
 }: WorkoutGpsWarmupInput) {
@@ -66,7 +67,7 @@ export function useWorkoutGpsWarmup({
           if (
             cancelled
             || currentUidRef.current !== warmupUid
-            || statusRef.current !== "idle"
+            || runtimeRef.current.status !== "idle"
           ) return;
 
           const receivedAtMs = Date.now();
@@ -88,7 +89,7 @@ export function useWorkoutGpsWarmup({
           if (
             !cancelled
             && currentUidRef.current === warmupUid
-            && statusRef.current === "idle"
+            && runtimeRef.current.status === "idle"
           ) setGeoErrorState({ code: geolocationErrorCode(error) });
         },
         { enableHighAccuracy: true, maximumAge: 1_000, timeout: 30_000 },
@@ -108,10 +109,10 @@ export function useWorkoutGpsWarmup({
     currentUid,
     currentUidRef,
     pathname,
+    runtimeRef,
     setGeoErrorState,
     setPosition,
     status,
-    statusRef,
   ]);
 
   return warmupFixesRef;

@@ -24,8 +24,17 @@ public class ChallengeLifecycleService {
   private final ApplicationEventPublisher eventPublisher;
   private final RaceFinalizationService raceFinalization;
 
+  /**
+   * 시작했는데 겨룰 상대가 없는 레이스(참가자 1명 이하)를 지운다. 지웠으면 true.
+   *
+   * <p>페이서가 붙은 레이스는 지우지 않는다 — 페이서는 "친구가 없어도 혼자 대결할 수 있는 가상
+   * 러너"라, 사람 1명과 페이서의 레이스가 이 기능의 본래 쓰임이다. 참가자 행이 없는 페이서는
+   * 아래 인원수에 잡히지 않으므로 인원수보다 먼저 본다. 그런 레이스는 다른 레이스처럼 기간 만료나
+   * 완주로 끝나고, 사람 참가자는 최종 순위를 받는다(우승자는 {@link RaceFinalizationService#resolveWinner}).
+   */
   public boolean deleteIfSolo(Challenge challenge, OffsetDateTime now) {
     if (challenge.isEnded() || !ChallengeService.hasStarted(challenge, now)) return false;
+    if (challenge.hasPacer()) return false;
     if (challengeMemberRepository.countByChallengeId(challenge.getId()) > 1) return false;
     Long challengeId = challenge.getId();
     UUID creatorId = challenge.getCreator().getId();

@@ -6,6 +6,7 @@ import com.runrace.backend.workout.domain.WorkoutType;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -57,13 +58,23 @@ public interface WorkoutSessionRepository extends JpaRepository<WorkoutSession, 
 
   Optional<WorkoutSession> findByUserIdAndClientWorkoutId(UUID userId, UUID clientWorkoutId);
 
-  /** 외부 허브에서 이미 가져온 기록 — (사용자, 외부 앱, 외부 ID)는 부분 유니크 인덱스로 하나뿐이다. */
-  @Query("select w.id from WorkoutSession w where w.user.id = :userId "
-      + "and w.externalApp = :externalApp and w.externalId = :externalId")
-  Optional<Long> findIdByUserIdAndExternalKey(
+  /**
+   * 외부 허브에서 이미 가져온 기록 중 외부 ID가 {@code externalIds}에 드는 것 — 가져오기 요청 한 번의
+   * 중복 확인을 항목마다가 아니라 한 번에 한다. (사용자, 외부 앱, 외부 ID)는 부분 유니크 인덱스로
+   * 하나뿐이고, 외부 앱까지 맞는지는 호출자가 본다.
+   */
+  @Query("select w.id as id, w.externalApp as externalApp, w.externalId as externalId "
+      + "from WorkoutSession w where w.user.id = :userId and w.externalId in :externalIds")
+  List<ExternalKeyView> findExternalKeys(
       @Param("userId") UUID userId,
-      @Param("externalApp") String externalApp,
-      @Param("externalId") String externalId);
+      @Param("externalIds") Collection<String> externalIds);
+
+  /** {@link #findExternalKeys} 결과 투영. */
+  interface ExternalKeyView {
+    Long getId();
+    String getExternalApp();
+    String getExternalId();
+  }
 
   /**
    * 가져오기 충돌 판정 후보 — [from, to)와 시간이 닿는 사용자의 운동(경로 JSON 제외).

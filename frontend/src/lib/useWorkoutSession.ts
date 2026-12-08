@@ -9,7 +9,6 @@ import {
   idleAutoPauseAt,
   type IdleAnchor,
   type LatLng,
-  type VehicleDetectState,
   type VehicleTier,
   geolocationBlockedCode,
   type GeoErrorCode,
@@ -17,10 +16,7 @@ import {
   foregroundGapLooksLikeMovement,
   type WorkoutStatus,
 } from "./workoutTrack";
-import {
-  computeWorkoutElapsedSec,
-  initialVehicleDetectState,
-} from "./workoutSessionMath";
+import { computeWorkoutElapsedSec } from "./workoutSessionMath";
 import { useWorkoutPersistenceFlush } from "./useWorkoutPersistenceFlush";
 import { useUnit } from "./UnitContext";
 import { formatPace } from "./units";
@@ -33,7 +29,12 @@ import {
 import { isWorkoutSessionVisible, resolveWorkoutGeoError } from "./workoutSessionPresentation";
 import { useWorkoutRuntimeEffects } from "./useWorkoutRuntimeEffects";
 import { useWorkoutSessionRestore } from "./useWorkoutSessionRestore";
-import { clearWorkoutWatch, resetWorkoutRuntimeRefs } from "./workoutSessionRuntime";
+import {
+  clearWorkoutWatch,
+  createWorkoutRuntime,
+  resetWorkoutRuntime,
+  type WorkoutRuntime,
+} from "./workoutSessionRuntime";
 import { startWorkoutGpsWatch } from "./workoutGpsWatch";
 import { createWorkoutPositionTracker } from "./useWorkoutPositionTracking";
 import { useWorkoutSessionControls } from "./useWorkoutSessionControls";
@@ -85,83 +86,31 @@ export function useWorkoutSession(
   const [vehicleTier, setVehicleTier] = useState<VehicleTier>("normal");
   const [autoPaused, setAutoPaused] = useState(false);
 
-  // ── 타이밍 레프 ───────────────────────────────────────────────────────────
+  // ── 런타임 ────────────────────────────────────────────────────────────────
+  /**
+   * 한 세션의 가변 값(상태 사본·경로·거리·시간·방치 기준점·탈것 감지·워처 시각)을 한 객체로 둔다.
+   * 하위 훅에는 이 ref 하나만 넘기고, 리셋은 객체를 제자리에서 초기값으로 덮어쓴다.
+   */
+  const runtimeRef = useRef<WorkoutRuntime>(createWorkoutRuntime());
+  // 아래는 세션 리셋을 넘어 살아남아야 해서 런타임 밖에 둔다.
   const stopWatchRef = useRef<(() => void) | null>(null);
-  const watchStartedAtRef = useRef<number | null>(null);
-  const lastGpsFixAtRef = useRef<number | null>(null);
-  const lastWatchRestartAtRef = useRef<number | null>(null);
-  const statusRef = useRef(status);
-  const pathRef = useRef(path);
-  const pausedAccumRef = useRef(0);
-  const pauseStartedRef = useRef<number | null>(null);
-  const runStartedRef = useRef<number | null>(null);
-  /** 시작부터 라이브 핑·최종 저장까지 유지하는 런 식별자. */
-  const clientWorkoutIdRef = useRef<string | null>(null);
-  const autoPausedRef = useRef(false);
-  /** 시작 시 고정한 Firebase UID. 현재 인증 UID와 다르면 모든 액션·GPS 반영을 차단한다. */
-  const sessionOwnerUidRef = useRef<string | null>(null);
   const restoreAttemptedUidRef = useRef<string | null>(null);
-  /** 방치 자동 일시정지 기준점 — 마지막으로 충분한 전진(100m)이 확인된 시각·누적 거리. */
-  const idleAnchorRef = useRef<IdleAnchor | null>(null);
-  /** 공백 원인을 확인하는 동안 방치 판정을 미루는 시한(epoch ms). 0이면 미루지 않는다. */
-  const idleCheckDeferredUntilRef = useRef(0);
   /** 확인 요청 세대 — 늦게 도착한 응답이 최신 판단을 덮어쓰지 않게 한다. */
   const gapVerifySeqRef = useRef(0);
-  // ── 탈것 Tiered 감지 레프 ─────────────────────────────────────────────────
-  const vehicleStateRef = useRef<VehicleDetectState>(initialVehicleDetectState());
-  const lastPosTimeRef = useRef<number | null>(null);
-  const lastRawPosRef = useRef<LatLng | null>(null);
-  const distanceAccumRef = useRef(0);
-  /** 경로에 마지막으로 추가된 점 — 증분 거리 계산용(setState 업데이터 밖에서 유지). */
-  const lastPathPointRef = useRef<LatLng | null>(null);
-  /**
-   * 마지막 포인트가 기록된 벽시계 시각. 방치 일시정지의 소급 하한 — 이보다 과거로
-   * 소급하면 재개 후 t(경과시간)가 이미 기록된 포인트보다 뒤로 돌아가(비내림차순 위반)
-   * 서버가 저장을 거부한다.
-   */
-  const lastAppendWallMsRef = useRef<number | null>(null);
-  /**
-   * 다음 GPS 포인트를 재정박(거리 0으로 추가)할지.
-   * 일시정지·앱 종료 중 이동을 직선으로 이어 거리에 합산하는 것을 막는다.
-   */
-  const reanchorNextRef = useRef(false);
 
-  // ── ref 동기화 ────────────────────────────────────────────────────────────
-  useEffect(() => { statusRef.current = status; }, [status]);
-  useEffect(() => { pathRef.current = path; }, [path]);
+  // ── 런타임 상태 사본 동기화 ───────────────────────────────────────────────
+  useEffect(() => { runtimeRef.current.status = status; }, [status]);
+  useEffect(() => { runtimeRef.current.path = path; }, [path]);
 
-  useWorkoutPersistenceFlush(status, autoPaused, {
-    sessionOwnerUidRef,
-    clientWorkoutIdRef,
-    statusRef,
-    pathRef,
-    distanceAccumRef,
-    runStartedRef,
-    pausedAccumRef,
-    pauseStartedRef,
-    idleAnchorRef,
-    autoPausedRef,
-  });
+  useWorkoutPersistenceFlush(status, autoPaused, runtimeRef);
 
-  const liveProgressRefs = useMemo(() => ({
-    authUserRef,
-    statusRef,
-    sessionOwnerUidRef,
-    clientWorkoutIdRef,
-    vehicleStateRef,
-    autoPausedRef,
-    runStartedRef,
-    pausedAccumRef,
-    pauseStartedRef,
-    distanceAccumRef,
-  }), []);
   const {
     liveRivalGaps,
     sendLivePing,
     pauseLiveRun,
     discardLiveRun,
     clearLiveRivalGaps,
-  } = useWorkoutLiveProgress(status, liveProgressRefs);
+  } = useWorkoutLiveProgress(status, authUserRef, runtimeRef);
 
   const warmupFixesRef = useWorkoutGpsWarmup({
     authLoading: authState.loading,
@@ -169,7 +118,7 @@ export function useWorkoutSession(
     status,
     pathname,
     currentUidRef,
-    statusRef,
+    runtimeRef,
     setPosition,
     setGeoErrorState,
   });
@@ -183,11 +132,7 @@ export function useWorkoutSession(
    */
   const watchSeqRef = useRef(0);
   const clearWatch = useCallback(() => {
-    clearWorkoutWatch({
-      watchSeq: watchSeqRef,
-      watchStartedAt: watchStartedAtRef,
-      stopWatch: stopWatchRef,
-    });
+    clearWorkoutWatch({ watchSeq: watchSeqRef, stopWatch: stopWatchRef, runtimeRef });
   }, []);
 
   /** 현재 확정 인증 사용자가 이 라이브 세션의 소유자인지 원자적으로 확인한다. */
@@ -196,7 +141,7 @@ export function useWorkoutSession(
     return (
       !authLoadingRef.current
       && currentUid != null
-      && sessionOwnerUidRef.current === currentUid
+      && runtimeRef.current.sessionOwnerUid === currentUid
       && (expectedUid == null || expectedUid === currentUid)
     );
   }, []);
@@ -207,18 +152,8 @@ export function useWorkoutSession(
    */
   const resetRuntime = useCallback(() => {
     gapVerifySeqRef.current++;
-    idleCheckDeferredUntilRef.current = 0;
-    resetWorkoutRuntimeRefs({
-      status: statusRef, path: pathRef, sessionOwnerUid: sessionOwnerUidRef,
-      clientWorkoutId: clientWorkoutIdRef, pauseStarted: pauseStartedRef,
-      pausedAccum: pausedAccumRef, runStarted: runStartedRef, autoPaused: autoPausedRef,
-      idleAnchor: idleAnchorRef, warmupFixes: warmupFixesRef,
-      vehicleState: vehicleStateRef, distanceAccum: distanceAccumRef,
-      lastPathPoint: lastPathPointRef, lastAppendWallMs: lastAppendWallMsRef,
-      lastRawPos: lastRawPosRef, lastPosTime: lastPosTimeRef,
-      watchStartedAt: watchStartedAtRef, lastGpsFixAt: lastGpsFixAtRef,
-      lastWatchRestartAt: lastWatchRestartAtRef, reanchorNext: reanchorNextRef,
-    });
+    resetWorkoutRuntime(runtimeRef.current);
+    warmupFixesRef.current = [];
 
     setStatus("idle");
     setPath([]);
@@ -240,60 +175,44 @@ export function useWorkoutSession(
    */
   /** 소급 하한 적용 — 마지막 기록 포인트보다 과거로는 일시정지를 소급하지 않는다(t 역행 방지). */
   const clampIdlePauseAt = useCallback((pausedAt: number): number => {
-    const lastWall = lastAppendWallMsRef.current;
+    const lastWall = runtimeRef.current.lastAppendWallMs;
     return lastWall != null && lastWall > pausedAt ? lastWall : pausedAt;
   }, []);
 
   const autoPauseIfIdle = useCallback((nowMs: number): boolean => {
+    const rt = runtimeRef.current;
     if (
       !isCurrentSessionOwner()
-      || statusRef.current !== "running"
-      || idleAnchorRef.current == null
+      || rt.status !== "running"
+      || rt.idleAnchor == null
     ) {
       return false;
     }
     // 포그라운드 복귀 직후 공백 원인을 확인하는 중이면 판정을 미룬다 — 확인해 보기도 전에
     // 1초 타이머가 먼저 돌아 실제 러닝을 잘라내는 것을 막는다.
-    if (nowMs < idleCheckDeferredUntilRef.current) return false;
-    const pausedAt = inferIdlePauseAt(idleAnchorRef.current, nowMs, clampIdlePauseAt);
+    if (nowMs < rt.idleCheckDeferredUntil) return false;
+    const pausedAt = inferIdlePauseAt(rt.idleAnchor, nowMs, clampIdlePauseAt);
     if (pausedAt == null) return false;
 
-    pauseStartedRef.current = pausedAt;
-    autoPausedRef.current = true;
+    rt.pauseStarted = pausedAt;
+    rt.autoPaused = true;
     setAutoPaused(true);
     setStatus("paused");
-    statusRef.current = "paused";
+    rt.status = "paused";
     clearWatch();
     // 방치 자동 일시정지 = 종료를 잊은 채 30분 넘게 안 움직인 상태. 라이브 값을 그대로 두면
     // 이 사람이 계속 "러닝 중"으로 보인다 — 가장 오래 남는 경우라 여기서 반드시 해제한다.
-    const ownerUid = sessionOwnerUidRef.current;
+    const ownerUid = rt.sessionOwnerUid;
     if (ownerUid != null) pauseLiveRun(ownerUid);
-    if (runStartedRef.current != null) {
-      setElapsedSec(
-        computeWorkoutElapsedSec(runStartedRef.current, pausedAccumRef.current, pausedAt),
-      );
+    if (rt.runStarted != null) {
+      setElapsedSec(computeWorkoutElapsedSec(rt.runStarted, rt.pausedAccum, pausedAt));
     }
     void track("running_auto_pause");
     return true;
   }, [clearWatch, clampIdlePauseAt, isCurrentSessionOwner, pauseLiveRun]);
 
-  const positionRuntime = useMemo(() => ({
-    status: statusRef,
-    sessionOwnerUid: sessionOwnerUidRef,
-    vehicleState: vehicleStateRef,
-    lastRawPosition: lastRawPosRef,
-    lastPositionTime: lastPosTimeRef,
-    lastPathPoint: lastPathPointRef,
-    lastAppendWallMs: lastAppendWallMsRef,
-    lastGpsFixAt: lastGpsFixAtRef,
-    distanceAccum: distanceAccumRef,
-    runStarted: runStartedRef,
-    pausedAccum: pausedAccumRef,
-    idleAnchor: idleAnchorRef,
-    reanchorNext: reanchorNextRef,
-  }), []);
   const appendPosition = useMemo(() => createWorkoutPositionTracker({
-      runtime: positionRuntime,
+      runtimeRef,
       isCurrentSessionOwner,
       autoPauseIfIdle,
       pauseLiveRun,
@@ -307,7 +226,6 @@ export function useWorkoutSession(
       autoPauseIfIdle,
       isCurrentSessionOwner,
       pauseLiveRun,
-      positionRuntime,
       sendLivePing,
     ]);
 
@@ -315,7 +233,7 @@ export function useWorkoutSession(
   const notificationTitle = bgNotification?.title;
   const notificationMessage = bgNotification?.message;
   const startWatch = useCallback(() => {
-    const watchOwnerUid = sessionOwnerUidRef.current;
+    const watchOwnerUid = runtimeRef.current.sessionOwnerUid;
     if (watchOwnerUid == null || !isCurrentSessionOwner(watchOwnerUid)) return;
     const blocked = geolocationBlockedCode();
     if (blocked) {
@@ -325,9 +243,8 @@ export function useWorkoutSession(
     startWorkoutGpsWatch({
       ownerUid: watchOwnerUid,
       watchSequence: watchSeqRef,
-      status: statusRef,
       stopWatch: stopWatchRef,
-      watchStartedAt: watchStartedAtRef,
+      runtimeRef,
       isCurrentSessionOwner,
       clearWatch,
       appendPosition,
@@ -345,8 +262,9 @@ export function useWorkoutSession(
   ]);
 
   const resetIdleAnchor = useCallback((nowMs: number) => {
-    if (statusRef.current !== "running") return;
-    idleAnchorRef.current = { timeMs: nowMs, distanceM: distanceAccumRef.current };
+    const rt = runtimeRef.current;
+    if (rt.status !== "running") return;
+    rt.idleAnchor = { timeMs: nowMs, distanceM: rt.distanceAccum };
   }, []);
 
   /**
@@ -357,7 +275,7 @@ export function useWorkoutSession(
    * 자르는 실패가 더 나쁘다). 늦게 도착한 응답은 세대 토큰으로 버린다.
    */
   const verifyForegroundGap = useCallback((anchor: IdleAnchor) => {
-    const reference = anchor.position ?? lastPathPointRef.current;
+    const reference = anchor.position ?? runtimeRef.current.lastPathPoint;
     if (
       reference == null
       || typeof navigator === "undefined"
@@ -367,18 +285,18 @@ export function useWorkoutSession(
       return;
     }
     const seq = ++gapVerifySeqRef.current;
-    const ownerUid = sessionOwnerUidRef.current;
-    const workoutId = clientWorkoutIdRef.current;
-    idleCheckDeferredUntilRef.current = Date.now() + IDLE_GAP_VERIFY_TIMEOUT_MS;
+    const ownerUid = runtimeRef.current.sessionOwnerUid;
+    const workoutId = runtimeRef.current.clientWorkoutId;
+    runtimeRef.current.idleCheckDeferredUntil = Date.now() + IDLE_GAP_VERIFY_TIMEOUT_MS;
 
     const settle = (moved: boolean) => {
       if (
         seq !== gapVerifySeqRef.current
         || ownerUid == null
         || !isCurrentSessionOwner(ownerUid)
-        || workoutId !== clientWorkoutIdRef.current
+        || workoutId !== runtimeRef.current.clientWorkoutId
       ) return;
-      idleCheckDeferredUntilRef.current = 0;
+      runtimeRef.current.idleCheckDeferredUntil = 0;
       if (moved) resetIdleAnchor(Date.now());
     };
 
@@ -393,15 +311,16 @@ export function useWorkoutSession(
   }, [isCurrentSessionOwner, resetIdleAnchor]);
 
   const restartWatch = useCallback((reason: "foreground" | "stale") => {
-    if (statusRef.current !== "running" || !isCurrentSessionOwner()) return;
+    const rt = runtimeRef.current;
+    if (rt.status !== "running" || !isCurrentSessionOwner()) return;
     const now = Date.now();
     if (
-      lastWatchRestartAtRef.current != null
-      && now - lastWatchRestartAtRef.current < GPS_RESTART_DEBOUNCE_MS
+      rt.lastWatchRestartAt != null
+      && now - rt.lastWatchRestartAt < GPS_RESTART_DEBOUNCE_MS
     ) {
       return;
     }
-    lastWatchRestartAtRef.current = now;
+    rt.lastWatchRestartAt = now;
     // If the WebView bridge was asleep while locked, its last callback looks
     // identical to a long rest. Reset the idle window on foreground return so
     // the first recovered GPS fix does not falsely auto-pause the workout.
@@ -409,9 +328,9 @@ export function useWorkoutSession(
     // only applied after a real callback gap.
     if (
       reason === "foreground"
-      && shouldResetIdleAnchorAfterForegroundGap(now, lastGpsFixAtRef.current)
+      && shouldResetIdleAnchorAfterForegroundGap(now, rt.lastGpsFixAt)
     ) {
-      const anchor = idleAnchorRef.current;
+      const anchor = rt.idleAnchor;
       // 앵커가 아직 방치 판정에 못 미치면 리셋해도 잃는 게 없다 — 위치 확인 없이 즉시 간다.
       // 이미 판정선을 넘긴 경우에만, 그 공백이 실제 이동이었는지 확인하고 결정한다.
       // 무조건 리셋하면 30분+ 쉬었다 돌아온 세션이 방치 판정을 통째로 건너뛰어
@@ -423,9 +342,9 @@ export function useWorkoutSession(
       }
     }
     // Never join the last pre-suspension point to the first recovered fix.
-    reanchorNextRef.current = true;
-    lastRawPosRef.current = null;
-    lastPosTimeRef.current = null;
+    rt.reanchorNext = true;
+    rt.lastRawPos = null;
+    rt.lastPosTime = null;
     startWatch();
     // 백그라운드에서 WebView가 잠들면 주기 타이머도 함께 멈춘다(이 함수의 존재 이유이기도
     // 하다). 신선도 윈도를 넘겼으면 서버는 이미 이 사람을 "안 뛰는 사람"으로 보고 있고,
@@ -436,12 +355,7 @@ export function useWorkoutSession(
 
   useWorkoutRuntimeEffects({
     status,
-    statusRef,
-    watchStartedAtRef,
-    lastGpsFixAtRef,
-    runStartedRef,
-    pausedAccumRef,
-    pauseStartedRef,
+    runtimeRef,
     restartWatch,
     autoPauseIfIdle,
     setElapsedSec,
@@ -450,20 +364,8 @@ export function useWorkoutSession(
   useWorkoutSessionRestore({
     currentUid: authState.currentUid,
     authLoading: authState.loading,
-    statusRef,
-    runStartedRef,
-    idleAnchorRef,
-    pauseStartedRef,
-    autoPausedRef,
-    clientWorkoutIdRef,
-    pathRef,
-    distanceAccumRef,
-    pausedAccumRef,
-    sessionOwnerUidRef,
+    runtimeRef,
     restoreAttemptedUidRef,
-    lastPathPointRef,
-    reanchorNextRef,
-    lastAppendWallMsRef,
     clampIdlePauseAt,
     clearWatch,
     resetRuntime,
@@ -479,24 +381,9 @@ export function useWorkoutSession(
   const { start, pause, resume, stop } = useWorkoutSessionControls({
     authLoadingRef,
     currentUidRef,
-    statusRef,
-    sessionOwnerUidRef,
-    clientWorkoutIdRef,
+    runtimeRef,
     restoreAttemptedUidRef,
     warmupFixesRef,
-    pathRef,
-    distanceAccumRef,
-    lastPathPointRef,
-    lastAppendWallMsRef,
-    reanchorNextRef,
-    vehicleStateRef,
-    pausedAccumRef,
-    pauseStartedRef,
-    runStartedRef,
-    autoPausedRef,
-    idleAnchorRef,
-    lastRawPosRef,
-    lastPosTimeRef,
     watchSeqRef,
     currentPosition: position,
     isCurrentSessionOwner,
@@ -524,7 +411,7 @@ export function useWorkoutSession(
     authState.loading,
     authState.currentUid,
     status,
-    sessionOwnerUidRef.current,
+    runtimeRef.current.sessionOwnerUid,
   );
   const visibleStatus = sessionVisible ? status : "idle";
   const visiblePath = sessionVisible ? path : [];

@@ -3,6 +3,7 @@ package com.runrace.backend.auth.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -114,13 +115,39 @@ class UserProvisioningServiceTest {
     }
   }
 
+  // ── 기존 행만 갱신(updateIfPresent) ─────────────────────────────
+
+  @Nested class UpdateIfPresent {
+    @Test void 기존uid면_갱신해서_반환() {
+      AppUser user = existing("old@x.com", "Old", "google");
+      when(appUserRepository.findByFirebaseUidForUpdate(firebaseUid)).thenReturn(Optional.of(user));
+      when(appUserRepository.save(user)).thenReturn(user);
+
+      Optional<AppUser> result = service.updateIfPresent(firebaseUid, "new@x.com", "New", "google");
+
+      assertSame(user, result.orElseThrow());
+      assertEquals("new@x.com", user.getEmail());
+    }
+
+    /** 행이 없으면 병합·가입 어느 쪽도 하지 않는다 — 호출 측이 토큰을 다시 검증한 뒤 upsert한다. */
+    @Test void 기존uid없으면_아무것도만들지않고_empty() {
+      when(appUserRepository.findByFirebaseUidForUpdate(firebaseUid)).thenReturn(Optional.empty());
+
+      Optional<AppUser> result = service.updateIfPresent(firebaseUid, "e@x.com", "이름", "google");
+
+      assertTrue(result.isEmpty());
+      verify(appUserRepository, never()).findMergeTargetByEmailForUpdate(any());
+      verify(userInsertTx, never()).insert(any());
+    }
+  }
+
   // ── 신규/병합 ────────────────────────────────────────────────────
 
   @Nested class NewUserOrMerge {
     @Test void 검증된이메일로_기존계정있으면_병합() {
       when(appUserRepository.findByFirebaseUidForUpdate(firebaseUid)).thenReturn(Optional.empty());
       AppUser byEmail = existing("shared@x.com", "기존", "google");
-      when(appUserRepository.findByEmailForUpdate("shared@x.com")).thenReturn(Optional.of(byEmail));
+      when(appUserRepository.findMergeTargetByEmailForUpdate("shared@x.com")).thenReturn(Optional.of(byEmail));
       when(appUserRepository.save(byEmail)).thenReturn(byEmail);
 
       AppUser result = service.upsert(firebaseUid, "shared@x.com", "새이름", "google", true, "ko");
@@ -138,7 +165,7 @@ class UserProvisioningServiceTest {
 
       service.upsert(firebaseUid, "shared@x.com", "새이름", "google", false, "ko");
 
-      verify(appUserRepository, never()).findByEmailForUpdate(any());
+      verify(appUserRepository, never()).findMergeTargetByEmailForUpdate(any());
       verify(userInsertTx).insert(any());
     }
 
@@ -151,7 +178,7 @@ class UserProvisioningServiceTest {
       AppUser result = service.upsert(firebaseUid, null, "새이름", "google", false, "ko");
 
       assertSame(created, result);
-      verify(appUserRepository, never()).findByEmailForUpdate(any());
+      verify(appUserRepository, never()).findMergeTargetByEmailForUpdate(any());
     }
   }
 

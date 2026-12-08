@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { logout } from "@/lib/auth";
 import { useAuthUser } from "@/lib/useAuthUser";
 import { LOCALES, type Locale, useLocale } from "@/lib/i18n";
+import { useSeoHref } from "@/lib/useSeoHref";
 import { useWorkoutSessionContext } from "@/lib/WorkoutSessionProvider";
 import { BrandMark } from "@/app/_components/ui/BrandMark";
 
@@ -85,6 +86,8 @@ export function AppHeader() {
   const { user, loading, hint } = useAuthUser();
   const { locale, t, setLocale } = useLocale();
   const session = useWorkoutSessionContext();
+  // /en 같은 언어별 페이지에서 로고는 같은 언어의 홈으로(크롤러가 한국어 홈으로 빠지지 않게).
+  const seoHref = useSeoHref();
 
   /**
    * 진행 중인 운동이 있으면 실수로 세션을 중단하지 않도록 UX 단계에서 로그아웃을 막는다.
@@ -103,7 +106,7 @@ export function AppHeader() {
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-white/95 backdrop-blur-xl">
       <div className="mx-auto flex h-14 max-w-2xl items-center justify-between px-5 sm:px-6">
-        <Link href="/" className="flex min-h-11 items-center" aria-label={t.header_home_aria}>
+        <Link href={seoHref("/")} className="flex min-h-11 items-center" aria-label={t.header_home_aria}>
           <BrandMark />
         </Link>
         <div className="flex items-center gap-1.5 text-sm">

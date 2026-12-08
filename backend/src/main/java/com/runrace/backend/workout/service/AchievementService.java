@@ -1,5 +1,6 @@
 package com.runrace.backend.workout.service;
 
+import com.runrace.backend.activity.domain.UserTimeZones;
 import com.runrace.backend.common.KstTime;
 import com.runrace.backend.crew.domain.Crew;
 import com.runrace.backend.crew.domain.CrewMember;
@@ -12,6 +13,7 @@ import com.runrace.backend.workout.domain.WorkoutSession;
 import com.runrace.backend.workout.dto.Achievement;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -65,24 +67,62 @@ public class AchievementService {
   private record Scored(int tier, Achievement achievement) {}
 
   /**
+   * 이번 저장으로 누적 기록(총 거리·총 횟수)이 늘어난 양 — 누적 마일스톤을 이번에 넘었는지 가른다.
+   * 단건 저장은 그 운동 하나({@link #of}). 가져오기는 한 요청에서 새로 저장한 기록 전체에서
+   * "가져온 기록으로 바꾸기"로 지운 기록을 뺀 순증가분이다 — 바꾼 기록까지 새로 더한 것으로 보면
+   * 이미 넘은 마일스톤이 다시 뜬다. 음수일 수도 있다(그러면 넘은 마일스톤이 없다).
+   */
+  public record Added(long distanceM, long runs) {
+    public static Added of(WorkoutSession saved) {
+      return new Added(saved.getDistanceM(), 1);
+    }
+  }
+
+  /**
    * 읽기 전용이 아니다: 주간 목표 달성은 "이번 주에 이미 축하했는지"를 기록해야 주당 1회가 지켜진다.
    * 그 기록은 이 트랜잭션에 함께 묶여, 판정이 중간에 실패하면 같이 되돌아간다(다음 저장에서 다시 판정).
    */
   @Transactional
   public List<Achievement> evaluate(UUID userId, WorkoutSession saved) {
+    return evaluate(userId, saved, Added.of(saved), Instant.now());
+  }
+
+  /**
+   * 여러 운동을 한 번에 저장한 뒤(가져오기) 한 번만 판정한다. {@code saved}는 그중 가장 최근 운동으로,
+   * 기간 성과(최장 거리·연속일·크루·주간 목표)의 기준이다. 누적 거리·횟수 마일스톤은 {@code added}로
+   * 묶음 전체를 보고 판정해, 묶음 중간 운동이 넘긴 마일스톤도 한 번 뜬다.
+   */
+  @Transactional
+  public List<Achievement> evaluate(UUID userId, WorkoutSession saved, Added added) {
+    return evaluate(userId, saved, added, Instant.now());
+  }
+
+  List<Achievement> evaluate(UUID userId, WorkoutSession saved, Instant now) {
+    return evaluate(userId, saved, Added.of(saved), now);
+  }
+
+  List<Achievement> evaluate(UUID userId, WorkoutSession saved, Added added, Instant now) {
     int distanceM = saved.getDistanceM();
-    if (distanceM < MIN_MEANINGFUL_DISTANCE_M) return List.of();
+    // 묶음이면 기준 운동이 짧아도 묶음 전체가 의미 있으면 판정한다(단건은 둘이 같다).
+    if (distanceM < MIN_MEANINGFUL_DISTANCE_M && added.distanceM() < MIN_MEANINGFUL_DISTANCE_M) {
+      return List.of();
+    }
 
     List<Scored> out = new ArrayList<>();
 
-    // 현재 기간 성과는 서버 운영 기준(KST)으로 판정한다. 저장된 운동 날짜에서 경계를 만들면
-    // 모든 과거 운동이 자기 날짜의 "오늘/올해"에 포함되는 항진식이 되어 소급 기록도 성과를 만든다.
-    LocalDate today = LocalDate.now(KST);
+    // 현재 기간(오늘·이번 주·최근 30일·올해) 성과는 지금 시각의 "오늘"로 경계를 정한다. 저장된 운동
+    // 날짜에서 경계를 만들면 모든 과거 운동이 자기 날짜의 "오늘/올해"에 포함되는 항진식이 되어 소급
+    // 기록도 성과를 만든다. 그 "오늘"은 사용자 시간대(users.time_zone, 기기에서 동기화)로 정한다 —
+    // 비교 대상인 started_at_local이 기기 벽시계라서다. KST로 정하면 해외 사용자는 오늘 뛴 운동이
+    // "오늘"이 아니게 돼 연속일 성과가 거의 뜨지 않고, 이번 주 경계도 주간 목표(WeeklyGoalService)와
+    // 어긋난다. 시간대가 없거나 잘못됐으면 KST로 본다(주간 목표와 같은 폴백).
+    ZoneId zone = UserTimeZones.resolve(weeklyGoalRepository.findUserTimeZone(userId).orElse(null));
+    LocalDate today = now.atZone(zone).toLocalDate();
     LocalDate refDate = saved.getStartedAtLocal().toLocalDate();
     LocalDateTime todayStart = today.atStartOfDay();
     // 크루 성과는 공동 마감이라 KST 유지 — 크루 월간 보드와 같은 경계를 써야 순위가 맞는다.
-    OffsetDateTime monthStart =
-        today.withDayOfMonth(1).atStartOfDay(KST).toOffsetDateTime();
+    OffsetDateTime monthStart = now.atZone(KST).toLocalDate()
+        .withDayOfMonth(1).atStartOfDay(KST).toOffsetDateTime();
 
     WorkoutSessionRepository.WorkoutSummaryAggregate agg =
         workoutRepository.aggregateForUser(userId);
@@ -97,8 +137,8 @@ public class AchievementService {
       if (refDate.equals(today)) {
         addStreak(out, userId, todayStart);
       }
-      addTotalDistanceMilestone(out, distanceM, totalDistanceM);
-      addTotalRunsMilestone(out, totalRuns);
+      addTotalDistanceMilestone(out, added.distanceM(), totalDistanceM);
+      addTotalRunsMilestone(out, added.runs(), totalRuns);
     }
 
     if (!saved.getStartedAt().isBefore(monthStart)) {
@@ -175,22 +215,31 @@ public class AchievementService {
     }
   }
 
-  /** 이 운동으로 누적 거리가 마일스톤(km)을 넘어섰으면 성과. */
-  private void addTotalDistanceMilestone(List<Scored> out, int distanceM, long totalDistanceM) {
-    long prev = totalDistanceM - distanceM;
-    for (long km : DISTANCE_MILESTONES_KM) {
-      long thresholdM = km * 1000;
-      if (prev < thresholdM && totalDistanceM >= thresholdM) {
-        out.add(new Scored(75, Achievement.of("TOTAL_DISTANCE", km)));
-        return; // 한 운동으로 여러 마일스톤을 넘는 일은 사실상 없으니 가장 낮은 하나만
-      }
-    }
+  /** 이번 저장으로 누적 거리가 마일스톤(km)을 넘어섰으면 성과. */
+  private void addTotalDistanceMilestone(List<Scored> out, long addedM, long totalDistanceM) {
+    long km = highestCrossed(DISTANCE_MILESTONES_KM, totalDistanceM - addedM, totalDistanceM, 1000);
+    if (km > 0) out.add(new Scored(75, Achievement.of("TOTAL_DISTANCE", km)));
   }
 
-  private void addTotalRunsMilestone(List<Scored> out, long totalRuns) {
-    if (contains(RUN_COUNT_MILESTONES, totalRuns)) {
-      out.add(new Scored(65, Achievement.of("TOTAL_RUNS", totalRuns)));
+  /** 이번 저장으로 통산 횟수가 마일스톤을 넘어섰으면 성과(단건 저장은 정확히 도달한 경우와 같다). */
+  private void addTotalRunsMilestone(List<Scored> out, long addedRuns, long totalRuns) {
+    long runs = highestCrossed(RUN_COUNT_MILESTONES, totalRuns - addedRuns, totalRuns, 1);
+    if (runs > 0) out.add(new Scored(65, Achievement.of("TOTAL_RUNS", runs)));
+  }
+
+  /**
+   * (prev, current] 구간에서 넘어선 가장 높은 마일스톤, 없으면 0. {@code unit}은 마일스톤 값을
+   * prev·current 단위로 바꾸는 배수다. 가져오기 묶음은 한 번에 여러 마일스톤을 넘을 수 있는데,
+   * 가장 높은 하나만 보여 준다(아래 마일스톤은 그 안에 든다). 다음 판정은 이번 current부터라 같은
+   * 마일스톤이 다시 뜨지 않는다.
+   */
+  private static long highestCrossed(long[] milestones, long prev, long current, long unit) {
+    long found = 0;
+    for (long m : milestones) {
+      long threshold = m * unit;
+      if (prev < threshold && current >= threshold) found = m;
     }
+    return found;
   }
 
   /** 크루 소속이면: 이번 달 공통 개인 목표 달성/진행 + 이번 달 크루 내 순위. */

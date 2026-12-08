@@ -2,14 +2,13 @@ import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { startBackgroundWatch, type GeoCoords } from "./backgroundGeo";
 import { waitForNativePermissions } from "./nativePermissions";
 import type { GeoErrorState } from "./useWorkoutGpsWarmup";
-import type { WorkoutStatus } from "./workoutTrack";
+import type { WorkoutRuntimeRef } from "./workoutSessionRuntime";
 
 type StartWorkoutGpsWatchOptions = {
   ownerUid: string;
   watchSequence: MutableRefObject<number>;
-  status: MutableRefObject<WorkoutStatus>;
   stopWatch: MutableRefObject<(() => void) | null>;
-  watchStartedAt: MutableRefObject<number | null>;
+  runtimeRef: WorkoutRuntimeRef;
   isCurrentSessionOwner: (expectedUid?: string) => boolean;
   clearWatch: () => void;
   appendPosition: (coords: GeoCoords) => void;
@@ -21,9 +20,8 @@ type StartWorkoutGpsWatchOptions = {
 export function startWorkoutGpsWatch({
   ownerUid,
   watchSequence,
-  status,
   stopWatch,
-  watchStartedAt,
+  runtimeRef,
   isCurrentSessionOwner,
   clearWatch,
   appendPosition,
@@ -32,10 +30,10 @@ export function startWorkoutGpsWatch({
 }: StartWorkoutGpsWatchOptions): void {
   setGeoErrorState(null);
   clearWatch();
-  watchStartedAt.current = Date.now();
+  runtimeRef.current.watchStartedAt = Date.now();
   const sequence = watchSequence.current;
   const isLiveWatch = () => watchSequence.current === sequence
-    && status.current === "running"
+    && runtimeRef.current.status === "running"
     && isCurrentSessionOwner(ownerUid);
 
   void waitForNativePermissions().then(() => {

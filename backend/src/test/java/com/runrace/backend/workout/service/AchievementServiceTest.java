@@ -170,6 +170,79 @@ class AchievementServiceTest {
     }
   }
 
+  /**
+   * "오늘·이번 주"는 사용자 시간대로 정한다 — 운동 날짜(started_at_local)가 기기 벽시계라서다.
+   * 크루 월간 경계만 공동 마감이라 KST를 유지한다.
+   */
+  @Nested class 사용자_시간대 {
+    private static final java.time.ZoneId LA = java.time.ZoneId.of("America/Los_Angeles");
+
+    private WorkoutSession runAtLocal(int distanceM, java.time.LocalDateTime local) {
+      OffsetDateTime startedAt = local.atZone(LA).toOffsetDateTime();
+      return WorkoutSession.builder()
+          .id(1L)
+          .distanceM(distanceM)
+          .durationSec(1800)
+          .startedAt(startedAt)
+          .startedAtLocal(local)
+          .endedAt(startedAt.plusMinutes(30))
+          .build();
+    }
+
+    @BeforeEach void LA_사용자() {
+      when(weeklyGoalRepo.findUserTimeZone(userId)).thenReturn(Optional.of("America/Los_Angeles"));
+    }
+
+    @Test void 해외_사용자도_자기_오늘_뛴_운동이면_연속일_성과를_받는다() {
+      // LA 12/9(수) 08:00에 뛰고 09:00에 저장 — 그 순간 KST는 이미 12/10 02:00이다.
+      java.time.LocalDateTime local = java.time.LocalDateTime.of(2026, 12, 9, 8, 0);
+      java.time.Instant now = local.plusHours(1).atZone(LA).toInstant();
+      stubSummary(10, 50_000);
+      when(weeklyGoalRepo.findLatestStreak(userId)).thenReturn(streak(7));
+
+      var result = codes(service.evaluate(userId, runAtLocal(5_000, local), now));
+
+      assertTrue(result.contains("STREAK"));
+      // "오늘 첫 운동" 판정도 사용자의 오늘 0시(기기 벽시계)부터 센다.
+      verify(workoutRepo).countByUserIdAndStartedAtLocalGreaterThanEqual(
+          userId, java.time.LocalDateTime.of(2026, 12, 9, 0, 0));
+    }
+
+    @Test void 이번_주_최장은_사용자_시간대의_주로_판정한다() {
+      // LA 12/13(일) 19:00 운동, 20:00 저장 — KST로는 이미 12/14(월)이라 KST 주로 보면 지난주 운동이 된다.
+      java.time.LocalDateTime local = java.time.LocalDateTime.of(2026, 12, 13, 19, 0);
+      java.time.Instant now = local.plusHours(1).atZone(LA).toInstant();
+      stubSummary(10, 50_000);
+      // 역대·올해·최근 30일에는 더 긴 기록이 있고, 이번 주(12/7 월요일부터)에는 없다.
+      when(workoutRepo.countRunsAtLeastDistanceSince(
+          eq(userId), any(), anyInt(), eq(java.time.LocalDateTime.of(2026, 12, 7, 0, 0))))
+          .thenReturn(0L);
+
+      var result = codes(service.evaluate(userId, runAtLocal(5_000, local), now));
+
+      assertTrue(result.contains("WEEK_DISTANCE"));
+    }
+
+    @Test void 크루_월간_경계는_KST를_유지한다() {
+      // LA는 아직 11/30이지만 KST는 12/1 — 크루 월간 보드는 KST 12월로 센다.
+      java.time.LocalDateTime local = java.time.LocalDateTime.of(2026, 11, 30, 19, 0);
+      java.time.Instant now = local.plusHours(1).atZone(LA).toInstant();
+      stubSummary(20, 200_000);
+      Crew crew = mock(Crew.class);
+      when(crew.getId()).thenReturn(10L);
+      CrewMember member = mock(CrewMember.class);
+      when(member.getCrew()).thenReturn(crew);
+      when(crewRepo.findByUserId(userId)).thenReturn(Optional.of(member));
+
+      service.evaluate(userId, runAtLocal(5_000, local), now);
+
+      OffsetDateTime kstDecember = java.time.LocalDate.of(2026, 12, 1)
+          .atStartOfDay(KstTime.ZONE).toOffsetDateTime();
+      verify(crewRepo).sumMemberDistanceSince(eq(10L), org.mockito.ArgumentMatchers.argThat(
+          t -> t.isEqual(kstDecember)));
+    }
+  }
+
   @Nested class 누적_마일스톤 {
 
     @Test void 소급_실내런도_누적_성과에는_포함하지만_현재기간_성과는_제외() {
@@ -206,6 +279,60 @@ class AchievementServiceTest {
     @Test void 통산_횟수_마일스톤이면_TOTAL_RUNS() {
       stubSummary(50, 300_000);
       assertTrue(codes(service.evaluate(userId, run(5_000))).contains("TOTAL_RUNS"));
+    }
+  }
+
+  /**
+   * 가져오기는 여러 운동을 저장한 뒤 가장 최근 운동으로 한 번만 판정한다. 누적 마일스톤은 묶음 전체의
+   * 순증가분으로 봐야 묶음 중간 운동이 넘긴 100km·10회가 영영 사라지지 않는다.
+   */
+  @Nested class 가져오기_묶음 {
+
+    private Long valueOf(List<Achievement> list, String code) {
+      return list.stream().filter(a -> a.code().equals(code)).findFirst()
+          .map(Achievement::value).orElse(null);
+    }
+
+    @Test void 묶음_중간에_100km를_넘겨도_TOTAL_DISTANCE() {
+      // 92km → (9km, 3km 두 건 가져옴) → 104km. 마지막 운동만 보면 직전이 101km라 놓친다.
+      stubSummary(30, 104_000);
+      var result = service.evaluate(userId, run(3_000), new AchievementService.Added(12_000, 2));
+      assertEquals(100L, valueOf(result, "TOTAL_DISTANCE"));
+    }
+
+    @Test void 묶음이_10회를_건너뛰어도_TOTAL_RUNS() {
+      // 9회 → 3건 가져옴 → 12회. 정확히 10회인 순간의 판정이 없다.
+      stubSummary(12, 80_000);
+      var result = service.evaluate(userId, run(5_000), new AchievementService.Added(15_000, 3));
+      assertEquals(10L, valueOf(result, "TOTAL_RUNS"));
+    }
+
+    @Test void 한_번에_여러_마일스톤을_넘으면_가장_높은_하나만() {
+      // 70km·5회 → 30일치 백필 → 320km·55회
+      stubSummary(55, 320_000);
+      var result = service.evaluate(userId, run(5_000), new AchievementService.Added(250_000, 50));
+      assertEquals(300L, valueOf(result, "TOTAL_DISTANCE"));
+      assertEquals(50L, valueOf(result, "TOTAL_RUNS"));
+    }
+
+    @Test void 바꾸기로_지운_기록은_빼고_봐서_이미_넘은_마일스톤을_다시_띄우지_않는다() {
+      // 100.5km(10km GPS 포함)에서 그 10km를 가져온 10.2km로 바꿨다 → 100.7km. 순증가는 0.2km·0회.
+      stubSummary(30, 100_700);
+      var result = service.evaluate(userId, run(10_200), new AchievementService.Added(200, 0));
+      assertFalse(codes(result).contains("TOTAL_DISTANCE"));
+      assertFalse(codes(result).contains("TOTAL_RUNS"));
+    }
+
+    @Test void 기준_운동이_짧아도_묶음이_의미_있으면_판정한다() {
+      stubSummary(30, 101_000);
+      var result = service.evaluate(userId, run(200), new AchievementService.Added(12_000, 3));
+      assertEquals(100L, valueOf(result, "TOTAL_DISTANCE"));
+    }
+
+    @Test void 단건_저장은_그_운동_하나만큼_더한_것으로_본다() {
+      // 기존 판정과 같다 — 직전 96km에서 5km로 101km.
+      stubSummary(30, 101_000);
+      assertEquals(100L, valueOf(service.evaluate(userId, run(5_000)), "TOTAL_DISTANCE"));
     }
   }
 

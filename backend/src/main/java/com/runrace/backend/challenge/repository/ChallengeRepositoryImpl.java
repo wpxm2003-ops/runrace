@@ -146,13 +146,20 @@ public class ChallengeRepositoryImpl implements ChallengeRepositoryCustom {
     };
   }
 
-  /** 참여자 1명 이하인 종료방 숨김 = NOT(종료됨 AND 멤버수<=1). */
+  /**
+   * 참여자 1명 이하인 종료방 숨김 = NOT(종료됨 AND 페이서 없음 AND 멤버수<=1).
+   * 페이서가 붙은 1인 레이스는 시작해도 지우지 않는 정상 레이스라(ChallengeLifecycleService.deleteIfSolo)
+   * 끝난 뒤에도 숨기지 않는다.
+   */
   private static BooleanExpression notSoloEnded(OffsetDateTime now) {
     NumberExpression<Long> memberCount = Expressions.asNumber(
         JPAExpressions.select(member.count())
             .from(member)
             .where(member.challenge.id.eq(challenge.id)));
-    return endedCond(now).and(memberCount.loe(1L)).not();
+    return endedCond(now)
+        .and(challenge.pacerPaceSec.isNull())
+        .and(memberCount.loe(1L))
+        .not();
   }
 
   /**

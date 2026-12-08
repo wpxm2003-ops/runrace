@@ -2,10 +2,12 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { User } from "firebase/auth";
+import type { GeoCoords } from "@/lib/backgroundGeo";
 import type { WorkoutStartFix } from "@/lib/workoutTrack";
 import { useWorkoutSession } from "@/lib/useWorkoutSession";
 
 const mocks = vi.hoisted(() => ({
+  native: true,
   startWatch: vi.fn(),
   stopWatch: vi.fn(),
   addListener: vi.fn(),
@@ -19,7 +21,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({ usePathname: () => "/workout" }));
 vi.mock("@/lib/UnitContext", () => ({ useUnit: () => ({ unit: "km" }) }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
-vi.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: () => true } }));
+vi.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: () => mocks.native } }));
 vi.mock("@capacitor/app", () => ({ App: { addListener: mocks.addListener } }));
 vi.mock("@/lib/nativePermissions", () => ({ waitForNativePermissions: () => Promise.resolve() }));
 vi.mock("@/lib/backgroundGeo", () => ({ startBackgroundWatch: mocks.startWatch }));
@@ -35,6 +37,21 @@ function seed() {
     fixAtMs: Date.now(), receivedAtMs: Date.now(),
   }];
 }
+function setVisibility(state: DocumentVisibilityState) {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+  Object.defineProperty(document, "hidden", { configurable: true, value: state === "hidden" });
+}
+function changeVisibility(state: DocumentVisibilityState) {
+  setVisibility(state);
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+type PositionListener = (coords: GeoCoords) => void;
+function latestPositionListener(): PositionListener {
+  return mocks.startWatch.mock.lastCall![0] as PositionListener;
+}
+function fix(latitude: number, longitude: number, speed = 3): GeoCoords {
+  return { latitude, longitude, accuracy: 5, speed };
+}
 function renderSession() {
   return renderHook(({ title }) => useWorkoutSession(
     { title, message: "Tracking" }, auth,
@@ -45,12 +62,13 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-10-08T00:00:00Z"));
   vi.clearAllMocks();
+  mocks.native = true;
   localStorage.clear();
   vi.stubGlobal("isSecureContext", true);
   Object.defineProperty(navigator, "geolocation", {
     configurable: true, value: { getCurrentPosition: vi.fn() },
   });
-  Object.defineProperty(document, "hidden", { configurable: true, value: false });
+  setVisibility("visible");
   mocks.startWatch.mockResolvedValue(mocks.stopWatch);
   mocks.addListener.mockResolvedValue({ remove: mocks.removeListener });
   seed();
@@ -109,5 +127,53 @@ describe("workout session runtime", () => {
     // 예전 응답이 새 앵커를 10초 늦췄다면 여기서 아직 running이 된다.
     expect(result.current.status).toBe("paused");
     expect(result.current.autoPaused).toBe(true);
+  });
+});
+
+describe("web foreground recovery", () => {
+  it("does not join the pre-lock point to the first fix after a screen lock", async () => {
+    mocks.native = false;
+    const { result } = renderSession();
+    await act(async () => { result.current.start(user.uid); });
+    expect(mocks.addListener).not.toHaveBeenCalled();
+    act(() => latestPositionListener()(fix(37.5001, 127)));
+    const beforeLock = result.current.distanceM;
+    expect(beforeLock).toBeGreaterThan(10);
+
+    // 화면이 잠긴 10분 동안 브라우저는 위치도 타이머도 주지 않는다. 그동안 약 2km를 달렸다.
+    act(() => changeVisibility("hidden"));
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    await act(async () => { changeVisibility("visible"); });
+    expect(mocks.startWatch).toHaveBeenCalledTimes(2);
+    expect(mocks.live.sendLivePing).toHaveBeenLastCalledWith({ force: true });
+
+    act(() => latestPositionListener()(fix(37.518, 127, 3.3)));
+    expect(result.current.distanceM).toBe(beforeLock);
+    expect(result.current.path.at(-1)).toMatchObject({ lat: 37.518, breakBefore: true });
+
+    // 복귀 뒤의 이동은 평소처럼 더한다.
+    act(() => latestPositionListener()(fix(37.5181, 127)));
+    expect(result.current.distanceM).toBeGreaterThan(beforeLock + 10);
+  });
+
+  it("does not restart the watch while paused", async () => {
+    mocks.native = false;
+    const { result } = renderSession();
+    await act(async () => { result.current.start(user.uid); });
+    act(() => result.current.pause(user.uid));
+    await act(async () => { changeVisibility("visible"); });
+    expect(mocks.startWatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves native foreground recovery to appStateChange", async () => {
+    const { result } = renderSession();
+    await act(async () => { result.current.start(user.uid); });
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    await act(async () => { changeVisibility("visible"); });
+    expect(mocks.startWatch).toHaveBeenCalledTimes(1);
+
+    const foreground = mocks.addListener.mock.lastCall![1];
+    await act(async () => { foreground({ isActive: true }); });
+    expect(mocks.startWatch).toHaveBeenCalledTimes(2);
   });
 });

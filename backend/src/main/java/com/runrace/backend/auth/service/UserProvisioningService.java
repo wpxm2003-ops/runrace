@@ -7,6 +7,7 @@ import com.runrace.backend.user.repository.AppUserRepository;
 import com.runrace.backend.user.service.NicknameGenerator;
 import java.time.OffsetDateTime;
 import java.util.Objects;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,6 +59,19 @@ public class UserProvisioningService {
     return createNewUser(firebaseUid, email, displayName, provider, lang);
   }
 
+  /**
+   * 이 uid의 행이 이미 있을 때만 프로필을 갱신해 돌려준다. 없으면 아무것도 만들지 않고 empty.
+   *
+   * <p>Firebase 로그인 경로가 "기존 사용자면 바로 끝, 신규(병합·가입)면 토큰을 한 번 더 검증한 뒤
+   * {@link #upsert}"로 나누려고 쓴다. 기존 사용자 비용은 {@link #upsert}와 같다(잠금 조회 1회).
+   */
+  @Transactional
+  public Optional<AppUser> updateIfPresent(
+      String firebaseUid, String email, String displayName, String provider) {
+    return appUserRepository.findByFirebaseUidForUpdate(firebaseUid)
+        .map(existing -> updateExistingProfile(existing, firebaseUid, email, displayName, provider));
+  }
+
   /** 기존 사용자 프로필 갱신 — 실제 변경이 없으면 저장하지 않고 그대로 반환한다. */
   private AppUser updateExistingProfile(
       AppUser existing, String firebaseUid, String email, String displayName, String provider) {
@@ -81,6 +95,7 @@ public class UserProvisioningService {
   /**
    * 동일 이메일로 다른 provider 계정이 있으면 해당 계정의 firebaseUid를 새 provider로 업데이트 (계정 병합).
    * 단, 검증된 이메일일 때만 — 미검증 이메일로 남의 계정을 탈취하는 것을 막는다(미검증이면 별도 계정 생성).
+   * 그래서 같은 이메일 행이 여럿일 수 있고, 그중 가장 먼저 가입한 활성 계정에 병합한다.
    *
    * <p>병합 전략 주의: 여기서는 '들어온 uid로 덮어쓰기' — 이 경로(Firebase 로그인)는 들어온 uid가
    * 실제 인증 주체이기 때문이다. 카카오 경로(KakaoAuthService)는 반대로 '기존 uid 유지' 전략을 쓰며,
@@ -91,7 +106,7 @@ public class UserProvisioningService {
   private AppUser mergeByVerifiedEmail(
       String firebaseUid, String email, String displayName, String provider, boolean emailVerified) {
     if (email == null || !emailVerified) return null;
-    AppUser byEmail = appUserRepository.findByEmailForUpdate(email).orElse(null);
+    AppUser byEmail = appUserRepository.findMergeTargetByEmailForUpdate(email).orElse(null);
     if (byEmail == null) return null;
 
     log.info("Merging account [{}] into existing [{}] by email", firebaseUid, byEmail.getFirebaseUid());

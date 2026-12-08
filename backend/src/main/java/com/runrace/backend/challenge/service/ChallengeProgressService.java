@@ -16,6 +16,7 @@ import com.runrace.backend.workout.repository.WorkoutSessionRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +50,24 @@ public class ChallengeProgressService {
   private final RaceFinalizationService raceFinalization;
 
   /**
+   * 사용자가 참여 중인 진행 레이스의 내 멤버 행과, 그 레이스의 전체 멤버(사전 로드).
+   * {@link #resolveActiveChallengeMembers}가 만든다.
+   */
+  public record ActiveMembership(ChallengeMember member, List<ChallengeMember> allMembers) {
+    /**
+     * 지금도 진행 중·미완주인지 — 활성 조회(findAllActiveForUser)의 조건을 메모리 상태로 다시 본다.
+     * 같은 트랜잭션에서 거리가 반영돼 완주하거나 레이스가 끝났으면 같은 엔티티에 이미 반영돼 있어,
+     * 목록을 한 번 풀어 두고 여러 번 쓰는 호출자가 다시 조회하지 않고도 같은 판정을 얻는다.
+     */
+    public boolean isActive(OffsetDateTime now) {
+      Challenge challenge = member.getChallenge();
+      return member.getFinishedAt() == null
+          && ChallengeService.hasStarted(challenge, now)
+          && !ChallengeService.isEnded(challenge, now);
+    }
+  }
+
+  /**
    * 운동 기록 저장 시 호출. 사용자가 현재 참여 중인 진행 레이스의 total_km을 distanceM만큼 증가시킨다.
    * - 레이스 기간(startAt ~ endAt) 안에 있고 아직 승자가 없는 레이스만 대상으로 한다.
    * - 목표 달성 시 완주 처리 및 승자 확정까지 함께 수행한다.
@@ -68,7 +87,8 @@ public class ChallengeProgressService {
   /**
    * 사용자가 현재 참여 중(진행 중·미완주)인 모든 레이스 멤버를 순회하며 {@code body}를 실행한다.
    * - 관련 레이스의 전체 멤버를 단일 쿼리로 사전 로드해 루프 내 N+1을 방지하고, {@code body}에 함께 넘긴다.
-   * - 방장 혼자인 레이스는 삭제({@link ChallengeLifecycleService#deleteIfSolo})하고 건너뛴다.
+   * - 페이서 없이 방장 혼자인 레이스는 삭제({@link ChallengeLifecycleService#deleteIfSolo})하고 건너뛴다.
+   *   페이서가 붙은 1인 레이스는 그대로 진행한다.
    * GPS 운동 반영·실내러닝 승인 생성이 공통으로 사용한다(헬스 동기화 경로는 현재 휴면 —
    * FitnessController가 비활성이라 도달하지 않는다).
    * 호출 측의 (읽기 전용이 아닌) 트랜잭션 안에서 실행되는 것을 전제로 한다.
@@ -76,6 +96,18 @@ public class ChallengeProgressService {
   public void forEachActiveChallengeMember(
       UUID userId, OffsetDateTime now,
       BiConsumer<ChallengeMember, List<ChallengeMember>> body) {
+    for (ActiveMembership active : resolveActiveChallengeMembers(userId, now)) {
+      body.accept(active.member(), active.allMembers());
+    }
+  }
+
+  /**
+   * {@link #forEachActiveChallengeMember}의 대상 목록만 푼다 — 레이스 잠금, 멤버 로드, 1인 레이스 정리까지.
+   * 한 요청에서 여러 운동을 처리하는 호출자(가져오기)가 항목마다 다시 풀지 않고 재사용한다. 재사용할 때는
+   * {@link ActiveMembership#isActive}로 그 사이 완주·종료를 거른다. 반환 순서는 멤버 id 순(잠금 순서 계약).
+   * 호출 측의 (읽기 전용이 아닌) 트랜잭션 안에서 실행되는 것을 전제로 한다.
+   */
+  public List<ActiveMembership> resolveActiveChallengeMembers(UUID userId, OffsetDateTime now) {
     // 엔티티가 잠금 전에 영속성 컨텍스트에 선적재되지 않도록 스칼라 id만 먼저 조회한다
     // (선적재된 엔티티는 잠금 재조회로도 필드가 갱신되지 않는다). 정렬은 잠금 순서
     // 계약(교착 방지)이라 쿼리의 orderBy와 별개로 여기서도 보장한다.
@@ -83,7 +115,7 @@ public class ChallengeProgressService {
         .findAllActiveChallengeIdsForUser(userId, now).stream()
         .sorted()
         .toList();
-    if (challengeIds.isEmpty()) return;
+    if (challengeIds.isEmpty()) return List.of();
 
     // 동시 완주 시 승자·완주 판정이 레이스 조건에 빠지지 않도록, 관련 레이스 행을 정렬된
     // 순서로 미리 잠근다(교착 방지 — 크루 대항전 잠금과 동일 패턴). 이 잠금은 트랜잭션이
@@ -94,19 +126,22 @@ public class ChallengeProgressService {
     // 이 활성 조회가 자연스럽게 걸러낸다.
     List<ChallengeMember> activeMembers =
         challengeMemberRepository.findAllActiveForUser(userId, now);
-    if (activeMembers.isEmpty()) return;
+    if (activeMembers.isEmpty()) return List.of();
 
     // N+1 방지: 관련 챌린지 전체 멤버를 단일 쿼리로 사전 로드
     Map<Long, List<ChallengeMember>> membersByChallenge =
         challengeMemberRepository.findAllByChallengeIdIn(challengeIds).stream()
             .collect(Collectors.groupingBy(m -> m.getChallenge().getId()));
 
+    List<ActiveMembership> out = new ArrayList<>(activeMembers.size());
     for (ChallengeMember member : activeMembers) {
       Challenge challenge = member.getChallenge();
-      // 방장 혼자인 레이스는 삭제하고 거리 반영하지 않는다.
+      // 페이서 없이 방장 혼자인 레이스는 삭제하고 거리 반영하지 않는다.
       if (challengeLifecycleService.deleteIfSolo(challenge, now)) continue;
-      body.accept(member, membersByChallenge.getOrDefault(challenge.getId(), List.of()));
+      out.add(new ActiveMembership(
+          member, membersByChallenge.getOrDefault(challenge.getId(), List.of())));
     }
+    return out;
   }
 
   /**

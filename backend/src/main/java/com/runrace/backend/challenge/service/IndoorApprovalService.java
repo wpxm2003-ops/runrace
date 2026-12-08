@@ -14,6 +14,7 @@ import com.runrace.backend.common.Distance;
 import com.runrace.backend.common.IsoTime;
 import com.runrace.backend.challenge.dto.PendingApprovalResponse;
 import com.runrace.backend.challenge.dto.RejectedApprovalResponse;
+import com.runrace.backend.challenge.service.ChallengeProgressService.ActiveMembership;
 import com.runrace.backend.event.WorkoutEvents;
 import com.runrace.backend.workout.domain.WorkoutSession;
 import java.math.BigDecimal;
@@ -46,7 +47,19 @@ public class IndoorApprovalService {
   /** 실내러닝 — 레이스별 PENDING ChallengeWorkout + 개별 승인 행 생성. */
   @Transactional
   public void createPendingIndoorApprovals(UUID userId, WorkoutSession session, int distanceM) {
-    createPendingApprovals(userId, session, distanceM, false);
+    if (distanceM <= 0) return;
+    OffsetDateTime now = OffsetDateTime.now();
+    challengeProgressService.forEachActiveChallengeMember(userId, now, (member, allMembers) ->
+        createPendingApproval(userId, session, distanceM, false, member, allMembers, now));
+  }
+
+  /**
+   * 가져오기 요청 한 번 동안 쓸 진행 중 레이스 — 레이스 잠금·멤버 로드·1인 레이스 정리를 항목마다
+   * 하지 않고 한 번만 한다. 결과를 {@link #createPendingImportApprovals}에 넘긴다.
+   * 호출 측의 (읽기 전용이 아닌) 트랜잭션 안에서 실행되는 것을 전제로 한다.
+   */
+  public List<ActiveMembership> activeRacesForImport(UUID userId, OffsetDateTime now) {
+    return challengeProgressService.resolveActiveChallengeMembers(userId, now);
   }
 
   /**
@@ -56,10 +69,21 @@ public class IndoorApprovalService {
    * <p>실내런과 달리 가져온 기록은 며칠 전 운동일 수 있다. 진행 중인 레이스라도 이 운동이 그 레이스
    * 기간 안에, 그리고 내가 참가한 뒤에 시작한 경우에만 승인 대기를 만든다 — 그렇지 않으면 참가 전
    * 운동을 끌어와 순위를 바꿀 수 있다.
+   *
+   * <p>{@code activeRaces}는 같은 요청에서 {@link #activeRacesForImport}로 푼 목록이다. 앞 항목이 투표
+   * 없이 바로 반영돼(페이서 1인 레이스) 완주했거나 레이스가 끝났을 수 있어 항목마다
+   * {@link ActiveMembership#isActive}로 다시 거른다 — 항목마다 새로 조회하던 때와 같은 판정이다.
+   * 기존 기록을 지워(바꾸기) 끝난 완주가 풀릴 수 있는 경우는 호출자가 목록을 다시 푼다.
    */
   @Transactional
-  public void createPendingImportApprovals(UUID userId, WorkoutSession session, int distanceM) {
-    createPendingApprovals(userId, session, distanceM, true);
+  public void createPendingImportApprovals(
+      UUID userId, WorkoutSession session, int distanceM, List<ActiveMembership> activeRaces) {
+    if (distanceM <= 0) return;
+    OffsetDateTime now = OffsetDateTime.now();
+    for (ActiveMembership race : activeRaces) {
+      if (!race.isActive(now)) continue;
+      createPendingApproval(userId, session, distanceM, true, race.member(), race.allMembers(), now);
+    }
   }
 
   /** 가져온 운동이 이 레이스(이 참가자)의 반영 구간 안에서 시작했는지. */
@@ -72,34 +96,31 @@ public class IndoorApprovalService {
     return joinedAt == null || !started.isBefore(joinedAt);
   }
 
-  private void createPendingApprovals(
-      UUID userId, WorkoutSession session, int distanceM, boolean imported) {
-    if (distanceM <= 0) return;
-    OffsetDateTime now = OffsetDateTime.now();
+  /** 진행 중 레이스 하나에 이 운동의 승인 대기(링크 + 투표 행)를 만든다. */
+  private void createPendingApproval(
+      UUID userId, WorkoutSession session, int distanceM, boolean imported,
+      ChallengeMember member, List<ChallengeMember> allMembers, OffsetDateTime now) {
+    if (imported && !startedWithinRaceWindow(session, member)) return;
+    Challenge challenge = member.getChallenge();
+    // 같은 레이스에 이미 등록된 운동이면 중복 승인 요청을 만들지 않는다
+    if (challengeWorkoutRepository.existsByChallengeIdAndWorkoutSessionId(
+        challenge.getId(), session.getId())) return;
 
-    challengeProgressService.forEachActiveChallengeMember(userId, now, (member, allMembers) -> {
-      if (imported && !startedWithinRaceWindow(session, member)) return;
-      Challenge challenge = member.getChallenge();
-      // 같은 레이스에 이미 등록된 운동이면 중복 승인 요청을 만들지 않는다
-      if (challengeWorkoutRepository.existsByChallengeIdAndWorkoutSessionId(
-          challenge.getId(), session.getId())) return;
+    // 승인 대기 상태의 레이스-운동 링크 생성
+    ChallengeWorkout saved = savePendingChallengeWorkout(challenge, session, member, distanceM, now);
 
-      // 승인 대기 상태의 레이스-운동 링크 생성
-      ChallengeWorkout saved = savePendingChallengeWorkout(challenge, session, member, distanceM, now);
+    // 본인을 제외한 구성원에게 투표 행 생성
+    List<UUID> voterIds = createApprovalVotes(saved, allMembers, userId, now);
 
-      // 본인을 제외한 구성원에게 투표 행 생성
-      List<UUID> voterIds = createApprovalVotes(saved, allMembers, userId, now);
-
-      // 투표자가 없으면 즉시 승인. 시작된 1인 레이스는 forEachActiveChallengeMember가 이 콜백 전에
-      // 지우므로(deleteIfSolo) 정상 흐름에서는 오지 않는다 — 구성원 수 판정이 어긋날 때의 안전장치다.
-      if (voterIds.isEmpty()) {
-        approveWithoutVote(saved);
-      } else {
-        String nickname = member.getUser().getNickname();
-        eventPublisher.publishEvent(new WorkoutEvents.IndoorRunPendingApprovalEvent(
-            saved.getId(), challenge.getId(), userId, voterIds, nickname, imported));
-      }
-    });
+    // 투표자가 없으면 즉시 승인. 페이서와 겨루는 1인 레이스가 그렇다(승인할 다른 사람이 없다).
+    // 페이서 없는 1인 레이스는 활성 레이스를 풀 때 지운다(deleteIfSolo).
+    if (voterIds.isEmpty()) {
+      approveWithoutVote(saved);
+    } else {
+      String nickname = member.getUser().getNickname();
+      eventPublisher.publishEvent(new WorkoutEvents.IndoorRunPendingApprovalEvent(
+          saved.getId(), challenge.getId(), userId, voterIds, nickname, imported));
+    }
   }
 
   private ChallengeWorkout savePendingChallengeWorkout(

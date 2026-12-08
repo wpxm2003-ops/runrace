@@ -129,6 +129,25 @@ class ChallengeProgressServiceTest {
     assertSame(other, winnerCaptor.getValue(), "먼저 완주한 상대가 승자");
   }
 
+  /**
+   * 페이서와 겨루는 1인 레이스 — 내가 완주하면 남은 사람이 없어 바로 종료된다. 우승자는 없다
+   * (페이서는 사용자가 아니다). 페이서 결과는 화면이 이 완주 시각 기준으로 비교한다(Pacer.evaluationTime).
+   */
+  @Test
+  void 페이서와_겨루는_1인_레이스는_내가_완주하면_우승자_없이_종료한다() {
+    AppUser me = user("me");
+    Challenge c = Challenge.builder().id(1L).goalKm(BigDecimal.valueOf(10)).pacerPaceSec(450).build();
+    ChallengeMember mine = member(me, c, 8, null);
+    when(challengeMemberRepository.countByChallengeIdAndIdNotAndFinishedAtIsNull(eq(1L), any()))
+        .thenReturn(0L);
+
+    service.applyDistanceToMemberWithContext(mine, BigDecimal.valueOf(3), T0, List.of(mine));
+
+    assertNotNull(mine.getFinishedAt());
+    assertNull(c.getWinner());
+    verify(raceFinalization).finalizeRace(c, List.of(mine), null);
+  }
+
   @Test
   void 목표_미달이면_완주_아님_승자_없음() {
     AppUser me = user("me");
