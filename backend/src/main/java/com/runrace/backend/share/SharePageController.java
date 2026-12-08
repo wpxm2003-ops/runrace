@@ -2,7 +2,6 @@ package com.runrace.backend.share;
 
 import com.runrace.backend.challenge.domain.Challenge;
 import com.runrace.backend.challenge.service.ChallengeQueryService;
-import com.runrace.backend.challenge.service.ChallengeService;
 import com.runrace.backend.common.ApiException;
 import com.runrace.backend.common.PathPatterns;
 import com.runrace.backend.common.SupportedLanguages;
@@ -65,7 +64,7 @@ public class SharePageController {
       @PathVariable("id") Long id,
       @RequestParam MultiValueMap<String, String> params) {
     // 공개 상세 조회 — 없는 레이스는 미리보기 대신 404
-    ChallengeService.ChallengeDetailView detail;
+    ChallengeQueryService.ChallengeDetailView detail;
     try {
       detail = challengeQueryService.getDetail(Optional.empty(), id);
     } catch (ApiException e) {
@@ -98,7 +97,7 @@ public class SharePageController {
   }
 
   private String renderSharePage(
-      Long id, ChallengeService.ChallengeDetailView detail, MultiValueMap<String, String> params) {
+      Long id, ChallengeQueryService.ChallengeDetailView detail, MultiValueMap<String, String> params) {
     Challenge challenge = detail.challenge();
     String requestedLang = params.getFirst("lang");
     String lang = SupportedLanguages.normalizeOrDefault(requestedLang);

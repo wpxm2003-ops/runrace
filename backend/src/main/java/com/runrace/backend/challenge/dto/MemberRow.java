@@ -7,7 +7,6 @@ public record MemberRow(
     UUID userId,
     String nickname,
     BigDecimal totalKm,
-    BigDecimal remainingKm,
     BigDecimal progressPercent,
     boolean finished,
     /** 완주 시각(ISO). 미완주면 null — 승부 요약의 시간 차 계산용. */

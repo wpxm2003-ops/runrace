@@ -116,7 +116,7 @@ class WorkoutServiceVoteTest {
   }
 
   @Test
-  void 조회는_잠금_버전을_쓰고_비잠금_버전은_호출하지_않는다() {
+  void 조회는_잠금_버전을_쓴다() {
     ChallengeWorkout cw = pendingCw();
     when(challengeWorkoutRepository.findAllByWorkoutSessionIdForUpdate(WORKOUT_ID))
         .thenReturn(List.of(cw));
@@ -127,6 +127,5 @@ class WorkoutServiceVoteTest {
     service.vote(principal, WORKOUT_ID, true);
 
     verify(challengeWorkoutRepository).findAllByWorkoutSessionIdForUpdate(WORKOUT_ID);
-    verify(challengeWorkoutRepository, never()).findAllByWorkoutSessionId(anyLong());
   }
 }

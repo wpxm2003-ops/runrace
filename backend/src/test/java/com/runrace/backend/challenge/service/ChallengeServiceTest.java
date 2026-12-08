@@ -153,43 +153,43 @@ class ChallengeServiceTest {
 
     @Test void 목표거리_0이면_invalid_goal_km() {
       ApiException ex = assertThrows(ApiException.class,
-          () -> service.createRoom(p, "Title", BigDecimal.ZERO, 5, start, end, "ko", null));
+          () -> service.createRoom(p, "Title", BigDecimal.ZERO, 5, start, end, "ko", null, false, null));
       assertEquals("invalid_goal_km", ex.code());
     }
 
     @Test void 목표거리_1001이면_invalid_goal_km() {
       ApiException ex = assertThrows(ApiException.class,
-          () -> service.createRoom(p, "Title", BigDecimal.valueOf(1001), 5, start, end, "ko", null));
+          () -> service.createRoom(p, "Title", BigDecimal.valueOf(1001), 5, start, end, "ko", null, false, null));
       assertEquals("invalid_goal_km", ex.code());
     }
 
     @Test void 최대인원_0이면_invalid_max_members() {
       ApiException ex = assertThrows(ApiException.class,
-          () -> service.createRoom(p, "Title", BigDecimal.valueOf(5), 0, start, end, "ko", null));
+          () -> service.createRoom(p, "Title", BigDecimal.valueOf(5), 0, start, end, "ko", null, false, null));
       assertEquals("invalid_max_members", ex.code());
     }
 
     @Test void 최대인원_51이면_invalid_max_members() {
       ApiException ex = assertThrows(ApiException.class,
-          () -> service.createRoom(p, "Title", BigDecimal.valueOf(5), 51, start, end, "ko", null));
+          () -> service.createRoom(p, "Title", BigDecimal.valueOf(5), 51, start, end, "ko", null, false, null));
       assertEquals("invalid_max_members", ex.code());
     }
 
     @Test void 종료가_시작보다_이전이면_invalid_date_range() {
       ApiException ex = assertThrows(ApiException.class,
-          () -> service.createRoom(p, "Title", BigDecimal.valueOf(5), 5, start, start.minusHours(1), "ko", null));
+          () -> service.createRoom(p, "Title", BigDecimal.valueOf(5), 5, start, start.minusHours(1), "ko", null, false, null));
       assertEquals("invalid_date_range", ex.code());
     }
 
     @Test void 기간_31일_초과이면_race_duration_too_long() {
       ApiException ex = assertThrows(ApiException.class,
-          () -> service.createRoom(p, "Title", BigDecimal.valueOf(5), 5, start, start.plusDays(32), "ko", null));
+          () -> service.createRoom(p, "Title", BigDecimal.valueOf(5), 5, start, start.plusDays(32), "ko", null, false, null));
       assertEquals("race_duration_too_long", ex.code());
     }
 
     @Test void 제목_빈값이면_invalid_title() {
       ApiException ex = assertThrows(ApiException.class,
-          () -> service.createRoom(p, "  ", BigDecimal.valueOf(5), 5, start, end, "ko", null));
+          () -> service.createRoom(p, "  ", BigDecimal.valueOf(5), 5, start, end, "ko", null, false, null));
       assertEquals("invalid_title", ex.code());
     }
   }
@@ -273,7 +273,7 @@ class ChallengeServiceTest {
       when(challengeMemberRepository.countByChallengeId(1L)).thenReturn(4L);
 
       ApiException ex = assertThrows(ApiException.class,
-          () -> service.updateRoom(p, 1L, "Title", BigDecimal.valueOf(5), 3, start, end, null));
+          () -> service.updateRoom(p, 1L, "Title", BigDecimal.valueOf(5), 3, start, end, null, null));
 
       assertEquals("max_members_too_small", ex.code());
     }
@@ -287,7 +287,7 @@ class ChallengeServiceTest {
       when(challengeRepository.getRequiredForUpdate(1L)).thenReturn(c);
       when(challengeMemberRepository.countByChallengeId(1L)).thenReturn(2L);
 
-      service.updateRoom(p, 1L, "새제목", BigDecimal.valueOf(5), 10, start, end, null);
+      service.updateRoom(p, 1L, "새제목", BigDecimal.valueOf(5), 10, start, end, null, null);
 
       verify(challengeRepository).getRequiredForUpdate(1L);
       verify(challengeRepository, never()).findByIdWithDetails(any());
@@ -329,9 +329,9 @@ class ChallengeServiceTest {
   @Nested
   class MayFoldLive {
 
-    private static ChallengeService.ChallengeDetailView view(
+    private static ChallengeQueryService.ChallengeDetailView view(
         boolean hasEnded, boolean crewInsider, boolean isMember) {
-      return new ChallengeService.ChallengeDetailView(
+      return new ChallengeQueryService.ChallengeDetailView(
           null, java.util.List.of(), null, isMember, false, true, hasEnded, 0,
           java.util.Set.of(), null, crewInsider);
     }

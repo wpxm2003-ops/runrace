@@ -88,7 +88,7 @@ class ChallengeLiveProgressServiceTest {
   private BigDecimal capturedLiveKm() {
     ArgumentCaptor<BigDecimal> live = ArgumentCaptor.forClass(BigDecimal.class);
     verify(challengeMemberRepository)
-        .updateLiveProgress(any(), live.capture(), any(), any(), anyLong());
+        .updateLiveProgress(any(), live.capture(), any(), any(), anyLong(), any());
     return live.getValue();
   }
 
@@ -98,7 +98,7 @@ class ChallengeLiveProgressServiceTest {
   void 활성_챌린지가_없으면_빈_응답() {
     stub(List.of(), List.of(), List.of());
 
-    LiveProgressResponse res = service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT);
+    LiveProgressResponse res = service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT, null);
 
     assertEquals(List.of(), res.challenges());
   }
@@ -134,7 +134,7 @@ class ChallengeLiveProgressServiceTest {
   @Test
   void 음수_거리는_거부() {
     ApiException ex =
-        assertThrows(ApiException.class, () -> service.submit(ME_ID, -1, OK_ELAPSED_SEC, SENT_AT));
+        assertThrows(ApiException.class, () -> service.submit(ME_ID, -1, OK_ELAPSED_SEC, SENT_AT, null));
     assertEquals("distance_invalid", ex.code());
     verify(challengeMemberRepository, never()).findAllActiveForUser(any(), any());
   }
@@ -143,14 +143,14 @@ class ChallengeLiveProgressServiceTest {
   void 상한을_넘는_거리는_거부() {
     ApiException ex = assertThrows(
         ApiException.class,
-        () -> service.submit(ME_ID, Distance.MAX_DISTANCE_M + 1, 24 * 3600, SENT_AT));
+        () -> service.submit(ME_ID, Distance.MAX_DISTANCE_M + 1, 24 * 3600, SENT_AT, null));
     assertEquals("distance_invalid", ex.code());
     verify(challengeMemberRepository, never()).findAllActiveForUser(any(), any());
   }
 
   @Test
   void 경과시간이_없으면_거부() {
-    ApiException ex = assertThrows(ApiException.class, () -> service.submit(ME_ID, 300, 0, SENT_AT));
+    ApiException ex = assertThrows(ApiException.class, () -> service.submit(ME_ID, 300, 0, SENT_AT, null));
     assertEquals("duration_invalid", ex.code());
   }
 
@@ -164,9 +164,9 @@ class ChallengeLiveProgressServiceTest {
     ChallengeMember mine = member(crewRace, me, 0.0);
     stub(List.of(mine), List.of(mine), List.of());
 
-    LiveProgressResponse res = service.submit(ME_ID, 5000, 10, SENT_AT);
+    LiveProgressResponse res = service.submit(ME_ID, 5000, 10, SENT_AT, null);
 
-    verify(challengeMemberRepository, never()).updateLiveProgress(any(), any(), any(), any(), anyLong());
+    verify(challengeMemberRepository, never()).updateLiveProgress(any(), any(), any(), any(), anyLong(), any());
     assertEquals(1, res.challenges().size(), "저장은 막되 응답 자체는 정상 반환");
   }
 
@@ -179,7 +179,7 @@ class ChallengeLiveProgressServiceTest {
     ChallengeMember mine = member(crewRace, me, 4.0); // 이미 4km 확정 — 남은 자리는 6km
     stub(List.of(mine), List.of(mine), List.of());
 
-    service.submit(ME_ID, 100_000, 20_000, SENT_AT); // 100km, 5m/s — 속도 검증은 통과한다
+    service.submit(ME_ID, 100_000, 20_000, SENT_AT, null); // 100km, 5m/s — 속도 검증은 통과한다
 
     assertEquals(0, BigDecimal.valueOf(6).compareTo(capturedLiveKm()),
         "확정 4km + 라이브 6km = 목표 10km에서 멈춘다");
@@ -194,9 +194,9 @@ class ChallengeLiveProgressServiceTest {
     ChallengeMember mine = member(publicRace, me, 2.0);
     stub(List.of(mine), List.of(mine), List.of());
 
-    service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT);
+    service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT, null);
 
-    verify(challengeMemberRepository, never()).updateLiveProgress(any(), any(), any(), any(), anyLong());
+    verify(challengeMemberRepository, never()).updateLiveProgress(any(), any(), any(), any(), anyLong(), any());
   }
 
   @Test
@@ -206,7 +206,7 @@ class ChallengeLiveProgressServiceTest {
     ChallengeMember mine = member(publicRace, me, 2.0);
     stub(List.of(mine), List.of(mine), List.of());
 
-    service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT);
+    service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT, null);
 
     assertEquals(0, BigDecimal.valueOf(0.3).compareTo(capturedLiveKm()));
   }
@@ -218,7 +218,7 @@ class ChallengeLiveProgressServiceTest {
     ChallengeMember mine = member(crewRace, me, 2.0);
     stub(List.of(mine), List.of(mine), List.of());
 
-    service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT);
+    service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT, null);
 
     assertEquals(0, BigDecimal.valueOf(0.3).compareTo(capturedLiveKm()));
   }
@@ -237,14 +237,14 @@ class ChallengeLiveProgressServiceTest {
     ChallengeMember crewMine = member(crewRace, me, 0.0);
     stub(List.of(publicMine, crewMine), List.of(publicMine, crewMine), List.of());
 
-    service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT);
+    service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT, null);
 
     verify(challengeMemberRepository)
         .discardLiveProgressForMember(publicMine.getId(), SENT_AT);
     verify(challengeMemberRepository, never())
         .discardLiveProgressForMember(eq(crewMine.getId()), anyLong());
     verify(challengeMemberRepository)
-        .updateLiveProgress(eq(crewMine.getId()), any(), any(), any(), anyLong());
+        .updateLiveProgress(eq(crewMine.getId()), any(), any(), any(), anyLong(), any());
   }
 
   @Test
@@ -256,12 +256,12 @@ class ChallengeLiveProgressServiceTest {
     ChallengeMember mine = member(publicRace, me, 2.0); // 라이브 값 없음
     stub(List.of(mine), List.of(mine), List.of());
 
-    service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT);
+    service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT, null);
 
     verify(challengeMemberRepository, never())
         .discardLiveProgressForMember(any(), anyLong());
     verify(challengeMemberRepository, never())
-        .updateLiveProgress(any(), any(), any(), any(), anyLong());
+        .updateLiveProgress(any(), any(), any(), any(), anyLong(), any());
   }
 
   @Test
@@ -269,7 +269,7 @@ class ChallengeLiveProgressServiceTest {
     // 이 값은 이후 모든 요청의 고수위로 저장되므로, 한 번만 들어와도 그때까지 전부 막힌다.
     long farFuture = System.currentTimeMillis() + 24 * 60 * 60 * 1000L;
     ApiException ex = assertThrows(
-        ApiException.class, () -> service.submit(ME_ID, 300, OK_ELAPSED_SEC, farFuture));
+        ApiException.class, () -> service.submit(ME_ID, 300, OK_ELAPSED_SEC, farFuture, null));
     assertEquals("sent_at_invalid", ex.code());
     verify(challengeMemberRepository, never()).findAllActiveForUser(any(), any());
   }
@@ -282,9 +282,9 @@ class ChallengeLiveProgressServiceTest {
     ChallengeMember mine = member(crewRace, me, 2.0);
     stub(List.of(mine), List.of(mine), List.of());
 
-    service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT);
+    service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT, null);
 
-    verify(challengeMemberRepository, never()).updateLiveProgress(any(), any(), any(), any(), anyLong());
+    verify(challengeMemberRepository, never()).updateLiveProgress(any(), any(), any(), any(), anyLong(), any());
   }
 
   @Test
@@ -298,12 +298,12 @@ class ChallengeLiveProgressServiceTest {
     ChallengeMember crewMine = member(crewRace, me, 0.0);
     stub(List.of(publicMine, crewMine), List.of(publicMine, crewMine), List.of());
 
-    service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT);
+    service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT, null);
 
     verify(challengeMemberRepository)
-        .updateLiveProgress(eq(publicMine.getId()), any(), any(), any(), anyLong());
+        .updateLiveProgress(eq(publicMine.getId()), any(), any(), any(), anyLong(), any());
     verify(challengeMemberRepository, never())
-        .updateLiveProgress(eq(crewMine.getId()), any(), any(), any(), anyLong());
+        .updateLiveProgress(eq(crewMine.getId()), any(), any(), any(), anyLong(), any());
   }
 
   // ── 쓰기 경로(확정 거리 보호) ────────────────────────────────────────────
@@ -325,11 +325,11 @@ class ChallengeLiveProgressServiceTest {
     ChallengeMember mine = member(crewRace, me, 7.5);
     stub(List.of(mine), List.of(mine), List.of());
 
-    service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT);
+    service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT, null);
 
     ArgumentCaptor<BigDecimal> expected = ArgumentCaptor.forClass(BigDecimal.class);
     verify(challengeMemberRepository)
-        .updateLiveProgress(eq(mine.getId()), any(), any(), expected.capture(), anyLong());
+        .updateLiveProgress(eq(mine.getId()), any(), any(), expected.capture(), anyLong(), any());
     assertEquals(0, BigDecimal.valueOf(7.5).compareTo(expected.getValue()),
         "읽은 시점의 total_km을 낙관적 감시값으로 넘겨야 한다");
     verify(challengeMemberRepository, never()).save(any());
@@ -345,9 +345,9 @@ class ChallengeLiveProgressServiceTest {
         memberWithLive(crewRace, me, 0.0, 0.0, OffsetDateTime.now().minusSeconds(60));
     stub(List.of(mine), List.of(mine), List.of());
 
-    service.submit(ME_ID, 1000, 600, SENT_AT);
+    service.submit(ME_ID, 1000, 600, SENT_AT, null);
 
-    verify(challengeMemberRepository, never()).updateLiveProgress(any(), any(), any(), any(), anyLong());
+    verify(challengeMemberRepository, never()).updateLiveProgress(any(), any(), any(), any(), anyLong(), any());
   }
 
   @Test
@@ -359,7 +359,7 @@ class ChallengeLiveProgressServiceTest {
         memberWithLive(crewRace, me, 0.0, 5.0, OffsetDateTime.now().minusSeconds(60));
     stub(List.of(mine), List.of(mine), List.of());
 
-    service.submit(ME_ID, 100, OK_ELAPSED_SEC, SENT_AT);
+    service.submit(ME_ID, 100, OK_ELAPSED_SEC, SENT_AT, null);
 
     assertEquals(0, BigDecimal.valueOf(0.1).compareTo(capturedLiveKm()));
   }
@@ -376,7 +376,7 @@ class ChallengeLiveProgressServiceTest {
     ChallengeMember rivalMember = member(crewRace, user(rivalId, "rival", true), 2.0); // 2000m
     stub(List.of(mine), List.of(mine, rivalMember), List.of(rivalId));
 
-    LiveProgressResponse res = service.submit(ME_ID, 1500, 600, SENT_AT); // 이번 런 1500m
+    LiveProgressResponse res = service.submit(ME_ID, 1500, 600, SENT_AT, null); // 이번 런 1500m
 
     RivalGapRow gap = res.challenges().get(0).rivalGaps().get(0);
     assertEquals(1500L, gap.gapM(), "(2000m 누적 + 1500m 이번런) - 2000m = +1500m");
@@ -393,7 +393,7 @@ class ChallengeLiveProgressServiceTest {
     ChallengeMember strangerMember = member(crewRace, user(strangerId, "stranger", true), 0.5);
     stub(List.of(mine), List.of(mine, rivalMember, strangerMember), List.of(rivalId));
 
-    LiveProgressResponse res = service.submit(ME_ID, 1500, 600, SENT_AT);
+    LiveProgressResponse res = service.submit(ME_ID, 1500, 600, SENT_AT, null);
 
     ChallengeLiveGaps gaps = res.challenges().get(0);
     assertEquals(2L, gaps.challengeId());
@@ -412,7 +412,7 @@ class ChallengeLiveProgressServiceTest {
         crewRace, user(rivalId, "rival", true), 1.0, 0.5, OffsetDateTime.now().minusMinutes(1));
     stub(List.of(mine), List.of(mine, rivalMember), List.of(rivalId));
 
-    LiveProgressResponse res = service.submit(ME_ID, 1000, 600, SENT_AT);
+    LiveProgressResponse res = service.submit(ME_ID, 1000, 600, SENT_AT, null);
 
     RivalGapRow gap = res.challenges().get(0).rivalGaps().get(0);
     assertEquals(-500L, gap.gapM(), "1000m - (1000m total + 500m live) = -500m");
@@ -430,7 +430,7 @@ class ChallengeLiveProgressServiceTest {
         OffsetDateTime.now().minusMinutes(1));
     stub(List.of(mine), List.of(mine, optedOutRival), List.of(rivalId));
 
-    LiveProgressResponse res = service.submit(ME_ID, 1000, 600, SENT_AT);
+    LiveProgressResponse res = service.submit(ME_ID, 1000, 600, SENT_AT, null);
 
     RivalGapRow gap = res.challenges().get(0).rivalGaps().get(0);
     assertEquals(0L, gap.gapM(), "공유를 끈 상대는 확정 1000m만 사용");
@@ -447,10 +447,10 @@ class ChallengeLiveProgressServiceTest {
     ChallengeMember mine = member(crewRace, me, 2.0);
     stub(List.of(mine), List.of(mine), List.of());
 
-    service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT);
+    service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT, null);
 
     verify(challengeMemberRepository)
-        .updateLiveProgress(eq(mine.getId()), any(), any(), any(), eq(SENT_AT));
+        .updateLiveProgress(eq(mine.getId()), any(), any(), any(), eq(SENT_AT), any());
   }
 
   @Test
@@ -471,7 +471,7 @@ class ChallengeLiveProgressServiceTest {
     // 상한이 없으면 아주 긴 경과를 불러 평균 속도 검증을 통째로 무력화할 수 있다.
     ApiException ex = assertThrows(
         ApiException.class,
-        () -> service.submit(ME_ID, 300, Distance.MAX_DURATION_SEC + 1, SENT_AT));
+        () -> service.submit(ME_ID, 300, Distance.MAX_DURATION_SEC + 1, SENT_AT, null));
     assertEquals("duration_invalid", ex.code());
     verify(challengeMemberRepository, never()).findAllActiveForUser(any(), any());
   }
@@ -502,10 +502,10 @@ class ChallengeLiveProgressServiceTest {
     ChallengeMember mine = member(crewRace, withdrawn, 2.0);
     when(challengeMemberRepository.findAllActiveForUser(eq(ME_ID), any())).thenReturn(List.of(mine));
 
-    LiveProgressResponse res = service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT);
+    LiveProgressResponse res = service.submit(ME_ID, 300, OK_ELAPSED_SEC, SENT_AT, null);
 
     assertEquals(List.of(), res.challenges());
-    verify(challengeMemberRepository, never()).updateLiveProgress(any(), any(), any(), any(), anyLong());
+    verify(challengeMemberRepository, never()).updateLiveProgress(any(), any(), any(), any(), anyLong(), any());
   }
 
   @Test
@@ -521,7 +521,7 @@ class ChallengeLiveProgressServiceTest {
     ChallengeMember rivalMember = member(race, user(rivalId, "rival", true), 12.0);
     stub(List.of(mine), List.of(mine, rivalMember), List.of(rivalId));
 
-    LiveProgressResponse res = service.submit(ME_ID, 11_000, 3_000, SENT_AT); // 11km — 목표 10km 초과
+    LiveProgressResponse res = service.submit(ME_ID, 11_000, 3_000, SENT_AT, null); // 11km — 목표 10km 초과
 
     assertEquals(-2000L, res.challenges().get(0).rivalGaps().get(0).gapM(),
         "잘린 10km 기준: 10km - 12km = -2000m (리더보드도 나를 10km로 보여준다)");

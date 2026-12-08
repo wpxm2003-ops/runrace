@@ -7,7 +7,6 @@ import com.runrace.backend.challenge.domain.ChallengeWorkout;
 import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
 import com.runrace.backend.challenge.repository.ChallengeRepository;
 import com.runrace.backend.challenge.repository.ChallengeWorkoutRepository;
-import com.runrace.backend.common.ApiException;
 import com.runrace.backend.common.Distance;
 import com.runrace.backend.event.ChallengeEvents.MilestoneReachedEvent;
 import com.runrace.backend.event.ChallengeEvents.RankOvertakeEvent;
@@ -17,6 +16,7 @@ import com.runrace.backend.workout.repository.WorkoutSessionRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.OffsetDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -68,7 +68,7 @@ public class ChallengeProgressService {
   /**
    * 사용자가 현재 참여 중(진행 중·미완주)인 모든 레이스 멤버를 순회하며 {@code body}를 실행한다.
    * - 관련 레이스의 전체 멤버를 단일 쿼리로 사전 로드해 루프 내 N+1을 방지하고, {@code body}에 함께 넘긴다.
-   * - 방장 혼자인 레이스는 삭제({@link ChallengeService#deleteIfSolo})하고 건너뛴다.
+   * - 방장 혼자인 레이스는 삭제({@link ChallengeLifecycleService#deleteIfSolo})하고 건너뛴다.
    * GPS 운동 반영·실내러닝 승인 생성이 공통으로 사용한다(헬스 동기화 경로는 현재 휴면 —
    * FitnessController가 비활성이라 도달하지 않는다).
    * 호출 측의 (읽기 전용이 아닌) 트랜잭션 안에서 실행되는 것을 전제로 한다.
@@ -194,32 +194,36 @@ public class ChallengeProgressService {
    * 운동 기록 삭제 시 호출. challenge_workout 링크를 찾아 적용된 거리를 총 거리에서 차감한다.
    * - 완주 처리된 멤버가 목표 이하로 내려가면 finishedAt을 초기화한다.
    * - 해당 멤버가 레이스 승자였으면 winner도 초기화한다.
+   *
+   * <p>링크는 challenge를 fetch join하지 않고 잠가서 읽고, 차감 전에 레이스 행을 id 순으로 잠근다
+   * (투표 승인·완주 확정과 같은 잠금 순서). 선적재된 Challenge는 잠금 재조회로도 갱신되지 않아,
+   * 잠금 대기 중 다른 트랜잭션이 끝낸 레이스를 진행 중으로 보고 확정 결과를 건드릴 수 있다.
    */
   @Transactional
   public void reverseWorkoutDistance(long workoutSessionId) {
-    List<ChallengeWorkout> links = challengeWorkoutRepository.findAllByWorkoutSessionId(workoutSessionId);
-    for (ChallengeWorkout link : links) {
-      // PENDING/REJECTED는 거리가 아직 반영되지 않았으므로 차감 불필요
-      if (link.getApprovalStatus() != ApprovalStatus.APPROVED) {
-        continue; // 아래 deleteAll에서 삭제됨
-      }
-
+    List<ChallengeWorkout> links =
+        challengeWorkoutRepository.findAllByWorkoutSessionIdForUpdate(workoutSessionId);
+    List<ChallengeWorkout> applied = links.stream()
+        // PENDING/REJECTED는 거리가 아직 반영되지 않았으므로 차감 불필요(아래 deleteAll에서 삭제됨)
+        .filter(link -> link.getApprovalStatus() == ApprovalStatus.APPROVED)
+        .sorted(Comparator.comparing(link -> link.getChallenge().getId()))
+        .toList();
+    for (ChallengeWorkout link : applied) {
+      Challenge challenge = challengeRepository.getRequiredForUpdate(link.getChallenge().getId());
       // 종료 확정 또는 종료 시각 경과 후에는 거리·우승자·순위·경품 결과를 고정한다.
       // 운동 원본은 삭제할 수 있지만 레이스에 반영된 스냅샷은 되돌리지 않는다.
-      if (isResultLocked(link.getChallenge())) {
+      if (isResultLocked(challenge)) {
         continue;
       }
-
-      subtractAppliedDistance(link);
+      subtractAppliedDistance(challenge, link);
     }
     if (!links.isEmpty()) {
       challengeWorkoutRepository.deleteAll(links);
     }
   }
 
-  /** 이미 반영된 링크의 거리를 해당 레이스 멤버의 누적 거리에서 되돌린다. */
-  private void subtractAppliedDistance(ChallengeWorkout link) {
-    Challenge challenge = link.getChallenge();
+  /** 이미 반영된 링크의 거리를 해당 레이스 멤버의 누적 거리에서 되돌린다. 레이스 행은 잠긴 상태다. */
+  private void subtractAppliedDistance(Challenge challenge, ChallengeWorkout link) {
     UUID userId = link.getUser().getId();
     BigDecimal subtractKm = Distance.toKm(link.getAppliedDistanceM());
 
@@ -241,23 +245,18 @@ public class ChallengeProgressService {
   }
 
   /**
-   * 완주·종료·승자·확정 순위를 되돌린다 — 차감으로 목표에 미달하게 된 멤버용.
+   * 완주와(그 멤버가 승자였다면) 승자를 되돌린다 — 차감으로 목표에 미달하게 된 멤버용.
    *
-   * <p>레이스가 종료되는 경로는 둘이다 — (1) 전원 완주, (2) 기간(endAt) 만료.
-   * 한 멤버의 완주가 취소되면 전제가 깨지는 것은 (1)뿐이므로, 기간이 이미 지난 레이스는
-   * 종료 상태를 유지한다. 예전에는 경로 구분 없이 무조건 되돌려서, 남의 기록 삭제만으로
-   * 이미 끝난 레이스가 되살아나고 무관한 참가자들의 확정 순위까지 전부 지워졌다.
+   * <p>여기 오는 레이스는 {@link #isResultLocked}를 통과한, 아직 종료되지 않은 레이스뿐이다.
+   * 전원 완주로 끝났든 기간 만료로 끝났든 종료된 레이스의 결과(종료 상태·우승자·확정 순위)는
+   * 되돌리지 않으므로 종료 해제나 final_rank 초기화는 필요 없다.
    */
   private void resetFinishState(Challenge challenge, ChallengeMember member, UUID userId) {
     member.resetFinished();
     if (challenge.getWinner() != null && challenge.getWinner().getId().equals(userId)) {
       challenge.clearWinner();
+      challengeRepository.save(challenge);
     }
-
-    challenge.resetEnded();
-    challengeRepository.save(challenge);
-    // 종료가 풀렸으므로 확정 순위(final_rank)도 초기화 — 전적이 잘못 집계되지 않게.
-    raceFinalization.clearFinalRanks(challenge.getId());
   }
 
   /** 종료 확정 또는 종료 시각 경과 후라 거리·순위·경품 결과가 불변이어야 하는 경우. */
