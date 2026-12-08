@@ -82,14 +82,16 @@ public class RaceFinalizationService {
 
   /**
    * 표시·확정용 우승자 계산.
-   * - 참여자 1명 이하면 대결 불성립 → null.
+   * - 참여자 1명 이하면 사람끼리의 대결 불성립 → null. 페이서가 붙은 1인 레이스도 같다 — 페이서는
+   *   사용자가 아니라 우승자(winner_user_id)가 될 수 없고, 사람과 페이서의 승패는 화면이 최종 순위와
+   *   따로 계산해 보여 준다(frontend lib/pacer.ts pacerOutcome). 그 사람은 최종 순위(뛰었으면 1위)를 받는다.
    * - 이미 확정된 승자가 있으면 그대로 사용(완주 시 onMemberProgress가 확정).
    * - 첫 완주자가 있으면 그 사람.
    * - 완주자 없이 기간이 종료(now &gt; endAt)됐으면 누적 거리 최상위 멤버(전원 0km이면 null).
    */
   static AppUser resolveWinner(
       Challenge challenge, List<ChallengeMember> members, OffsetDateTime now) {
-    // 참여자가 1명뿐(방장 혼자)인 레이스는 대결이 성립하지 않으므로 우승자 없음.
+    // 참여자가 1명뿐인 레이스는 사람끼리의 대결이 성립하지 않으므로 우승자 없음(페이서가 있어도).
     if (members.size() <= 1) {
       return null;
     }

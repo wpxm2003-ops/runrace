@@ -307,17 +307,17 @@ class IndoorApprovalServiceTest {
   }
 
   /**
-   * 투표자 없음 안전장치: 승인 없이 바로 거리까지 반영한다. 예전에는 먼저 APPROVED로 바꾼 뒤
+   * 투표자 없음: 승인 없이 바로 거리까지 반영한다. 예전에는 먼저 APPROVED로 바꾼 뒤
    * PENDING만 처리하는 반영 함수를 불러 거리가 빠졌다.
    *
-   * <p>실제 가져오기에서는 시작된 1인 레이스를 forEachActiveChallengeMember가 먼저 지우므로
-   * (ChallengeProgressServiceTest의 deleteIfSolo 경로) 이 분기는 구성원 수 판정이 어긋날 때만 탄다.
+   * <p>페이서와 겨루는 1인 레이스(사람은 나뿐)가 이 경로다. 페이서 없는 1인 레이스는
+   * forEachActiveChallengeMember가 먼저 지운다(ChallengeProgressServiceTest의 deleteIfSolo 경로).
    * 이 테스트는 그 콜백만 직접 실행해 반영 로직을 확인한다.
    */
   @Test
   void 투표자가_없으면_바로_승인하고_거리까지_반영한다() {
     AppUser me = user("me");
-    Challenge open = Challenge.builder().id(11L).goalKm(BigDecimal.TEN)
+    Challenge open = Challenge.builder().id(11L).goalKm(BigDecimal.TEN).pacerPaceSec(450)
         .startAt(RACE_START).endAt(OffsetDateTime.now().plusDays(30)).build();
     ChallengeMember mine = member(open, me, JOINED);
     givenActiveMembers(me.getId(), mine, List.of(mine));

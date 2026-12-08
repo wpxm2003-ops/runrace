@@ -90,8 +90,8 @@ public class IndoorApprovalService {
       // 본인을 제외한 구성원에게 투표 행 생성
       List<UUID> voterIds = createApprovalVotes(saved, allMembers, userId, now);
 
-      // 투표자가 없으면 즉시 승인. 시작된 1인 레이스는 forEachActiveChallengeMember가 이 콜백 전에
-      // 지우므로(deleteIfSolo) 정상 흐름에서는 오지 않는다 — 구성원 수 판정이 어긋날 때의 안전장치다.
+      // 투표자가 없으면 즉시 승인. 페이서와 겨루는 1인 레이스가 그렇다(승인할 다른 사람이 없다).
+      // 페이서 없는 1인 레이스는 forEachActiveChallengeMember가 이 콜백 전에 지운다(deleteIfSolo).
       if (voterIds.isEmpty()) {
         approveWithoutVote(saved);
       } else {

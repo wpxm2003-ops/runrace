@@ -68,7 +68,8 @@ public class ChallengeProgressService {
   /**
    * 사용자가 현재 참여 중(진행 중·미완주)인 모든 레이스 멤버를 순회하며 {@code body}를 실행한다.
    * - 관련 레이스의 전체 멤버를 단일 쿼리로 사전 로드해 루프 내 N+1을 방지하고, {@code body}에 함께 넘긴다.
-   * - 방장 혼자인 레이스는 삭제({@link ChallengeLifecycleService#deleteIfSolo})하고 건너뛴다.
+   * - 페이서 없이 방장 혼자인 레이스는 삭제({@link ChallengeLifecycleService#deleteIfSolo})하고 건너뛴다.
+   *   페이서가 붙은 1인 레이스는 그대로 진행한다.
    * GPS 운동 반영·실내러닝 승인 생성이 공통으로 사용한다(헬스 동기화 경로는 현재 휴면 —
    * FitnessController가 비활성이라 도달하지 않는다).
    * 호출 측의 (읽기 전용이 아닌) 트랜잭션 안에서 실행되는 것을 전제로 한다.
@@ -103,7 +104,7 @@ public class ChallengeProgressService {
 
     for (ChallengeMember member : activeMembers) {
       Challenge challenge = member.getChallenge();
-      // 방장 혼자인 레이스는 삭제하고 거리 반영하지 않는다.
+      // 페이서 없이 방장 혼자인 레이스는 삭제하고 거리 반영하지 않는다.
       if (challengeLifecycleService.deleteIfSolo(challenge, now)) continue;
       body.accept(member, membersByChallenge.getOrDefault(challenge.getId(), List.of()));
     }

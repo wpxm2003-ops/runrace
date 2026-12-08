@@ -19,6 +19,7 @@ import com.runrace.backend.challenge.domain.ChallengeWorkout;
 import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
 import com.runrace.backend.challenge.repository.ChallengeRepository;
 import com.runrace.backend.challenge.repository.ChallengeWorkoutRepository;
+import com.runrace.backend.event.ChallengeEvents;
 import com.runrace.backend.user.domain.AppUser;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -90,6 +91,36 @@ class RaceFinalizationServiceTest {
     order.verify(workoutRepository).saveAll(List.of(pending));
     order.verify(prizeDrawingService).drawIfNeeded(challenge, List.of());
     verify(challengeRepository).save(challenge);
+  }
+
+  /**
+   * 페이서와 겨루는 1인 레이스도 기간이 끝나면 정상 확정된다 — 사람은 최종 순위 1위를 받고,
+   * 페이서는 사용자가 아니라 우승자로 잡지 않는다(종료 푸시는 "우승자 없음" 문구).
+   */
+  @Test
+  void 페이서와_겨룬_1인_레이스도_기간이_끝나면_순위를_매겨_종료한다() {
+    ChallengeRepository challengeRepository = mock(ChallengeRepository.class);
+    ChallengeMemberRepository memberRepository = mock(ChallengeMemberRepository.class);
+    ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
+    RaceFinalizationService service = new RaceFinalizationService(
+        challengeRepository,
+        memberRepository,
+        mock(ChallengeWorkoutRepository.class),
+        eventPublisher,
+        mock(PrizeDrawingService.class));
+
+    AppUser me = user("me");
+    Challenge race = Challenge.builder().id(10L).endAt(T0).pacerPaceSec(450).build();
+    ChallengeMember mine = member(me, 7.5, null);
+    when(memberRepository.findAllForChallenge(10L)).thenReturn(List.of(mine));
+
+    assertEquals(true, service.finalizeIfTimeEnded(race, T0.plusMinutes(1)));
+
+    assertEquals(true, race.isEnded());
+    assertNull(race.getWinner());
+    assertEquals(1, mine.getFinalRank());
+    verify(eventPublisher).publishEvent(new ChallengeEvents.ChallengeEndedEvent(
+        10L, null, List.of(me.getId())));
   }
 
   @Nested
@@ -179,6 +210,14 @@ class RaceFinalizationServiceTest {
     void 참여자가_1명이면_null() {
       ChallengeMember solo = member(user("solo"), 10, T0.plusHours(1));
       assertNull(resolveWinner(challenge(null, T0), List.of(solo), T0.plusDays(1)));
+    }
+
+    @Test
+    void 페이서가_붙어_있어도_사람이_1명이면_null() {
+      // 페이서는 사용자가 아니다 — 페이서와의 승패는 화면이 따로 보여 주고 우승자로 잡지 않는다.
+      ChallengeMember solo = member(user("solo"), 10, T0.plusHours(1));
+      Challenge withPacer = Challenge.builder().endAt(T0).pacerPaceSec(390).build();
+      assertNull(resolveWinner(withPacer, List.of(solo), T0.plusDays(1)));
     }
 
     @Test
