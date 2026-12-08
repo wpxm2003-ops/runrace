@@ -3,6 +3,11 @@ package com.runrace.backend.training.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyShort;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -12,6 +17,7 @@ import com.runrace.backend.training.domain.NsmSessionLog;
 import com.runrace.backend.training.dto.NsmSessionLogRequest;
 import com.runrace.backend.training.repository.NsmSessionLogRepository;
 import com.runrace.backend.training.repository.TrainingPlanRepository;
+import com.runrace.backend.workout.repository.WorkoutSessionRepository;
 import java.util.UUID;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -20,18 +26,29 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-/** sub-T 세션 로깅 — 입력 검증과 중복(멱등) 처리. */
+/** sub-T 세션 로깅 — 입력 검증, 운동 소유 확인, 중복(멱등) 처리. */
 @ExtendWith(MockitoExtension.class)
 class NsmSessionLogServiceTest {
 
   @Mock NsmSessionLogRepository logRepository;
   @Mock TrainingPlanRepository trainingPlanRepository;
+  @Mock WorkoutSessionRepository workoutSessionRepository;
   @InjectMocks NsmSessionLogService service;
 
   private final UUID userId = UUID.randomUUID();
 
   private static NsmSessionLogRequest req(Long workoutId, int day, String kind) {
     return new NsmSessionLogRequest(workoutId, day, kind, 280, 10, 10, true);
+  }
+
+  private static NsmSessionLogRequest reqWith(Integer pace, Integer planned, Integer done) {
+    return new NsmSessionLogRequest(1L, 1, "SHORT", pace, planned, done, true);
+  }
+
+  private void verifyNothingWritten() {
+    verify(logRepository, never()).save(any(NsmSessionLog.class));
+    verify(logRepository, never()).insertForWorkoutIgnoringDuplicate(
+        any(), anyLong(), anyShort(), anyString(), any(), any(), any(), anyBoolean());
   }
 
   @Nested class Validation {
@@ -58,30 +75,79 @@ class NsmSessionLogServiceTest {
           () -> service.log(userId, req(1L, 1, null)));
       assertEquals("invalid_session_kind", ex.code());
     }
+
+    @Test void 음수_렙수면_invalid_session_reps() {
+      ApiException ex = assertThrows(ApiException.class,
+          () -> service.log(userId, reqWith(280, 10, -1)));
+      assertEquals("invalid_session_reps", ex.code());
+      ex = assertThrows(ApiException.class,
+          () -> service.log(userId, reqWith(280, -1, 0)));
+      assertEquals("invalid_session_reps", ex.code());
+      verifyNothingWritten();
+    }
+
+    @Test void 상한을_넘는_렙수면_invalid_session_reps() {
+      ApiException ex = assertThrows(ApiException.class,
+          () -> service.log(userId, reqWith(280, NsmSessionLogService.MAX_REPS + 1, 0)));
+      assertEquals("invalid_session_reps", ex.code());
+      verifyNothingWritten();
+    }
+
+    @Test void 범위밖_목표페이스면_invalid_session_pace() {
+      ApiException ex = assertThrows(ApiException.class,
+          () -> service.log(userId, reqWith(-1, 10, 10)));
+      assertEquals("invalid_session_pace", ex.code());
+      ex = assertThrows(ApiException.class,
+          () -> service.log(userId, reqWith(NsmSessionLogService.MAX_TARGET_PACE_SEC + 1, 10, 10)));
+      assertEquals("invalid_session_pace", ex.code());
+      verifyNothingWritten();
+    }
+
+    @Test void 남의_운동기록이면_404이고_기록하지_않는다() {
+      when(workoutSessionRepository.existsByIdAndUserId(1L, userId)).thenReturn(false);
+
+      ApiException ex = assertThrows(ApiException.class,
+          () -> service.log(userId, req(1L, 3, "MEDIUM")));
+
+      assertEquals("workout_not_found", ex.code());
+      verifyNothingWritten();
+    }
   }
 
   @Nested class Saving {
-    @Test void 정상요청이면_저장된다() {
-      when(logRepository.existsByWorkoutId(1L)).thenReturn(false);
+    @Test void 본인_운동이면_on_conflict_insert로_기록한다() {
+      when(workoutSessionRepository.existsByIdAndUserId(1L, userId)).thenReturn(true);
 
       service.log(userId, req(1L, 3, "MEDIUM"));
 
-      verify(logRepository).save(any(NsmSessionLog.class));
+      verify(logRepository).insertForWorkoutIgnoringDuplicate(
+          userId, 1L, (short) 3, "MEDIUM", 280, 10, 10, true);
+      verify(logRepository, never()).save(any(NsmSessionLog.class));
     }
 
-    @Test void 같은_운동으로_재전송되면_저장하지_않는다() {
-      when(logRepository.existsByWorkoutId(1L)).thenReturn(true);
+    @Test void 같은_운동으로_재전송돼도_예외없이_끝난다() {
+      // 중복이면 on conflict do nothing이 0행을 반환 — 예외로 트랜잭션을 오염시키지 않는다.
+      when(workoutSessionRepository.existsByIdAndUserId(1L, userId)).thenReturn(true);
+      when(logRepository.insertForWorkoutIgnoringDuplicate(
+          eq(userId), eq(1L), anyShort(), anyString(), any(), any(), any(), anyBoolean()))
+          .thenReturn(0);
 
       service.log(userId, req(1L, 3, "MEDIUM"));
 
       verify(logRepository, never()).save(any(NsmSessionLog.class));
     }
 
-    @Test void workoutId가_없으면_중복검사_없이_저장된다() {
+    @Test void workoutId가_없으면_소유확인_없이_저장된다() {
       service.log(userId, req(null, 5, "LONG"));
 
       verify(logRepository).save(any(NsmSessionLog.class));
-      verify(logRepository, never()).existsByWorkoutId(any());
+      verify(workoutSessionRepository, never()).existsByIdAndUserId(any(), any());
+    }
+
+    @Test void null_렙수와_페이스는_허용된다() {
+      service.log(userId, new NsmSessionLogRequest(null, 5, "LONG", null, null, null, false));
+
+      verify(logRepository).save(any(NsmSessionLog.class));
     }
   }
 }

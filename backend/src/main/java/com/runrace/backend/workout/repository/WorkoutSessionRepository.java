@@ -52,6 +52,9 @@ public interface WorkoutSessionRepository extends JpaRepository<WorkoutSession, 
         .orElseThrow(() -> ApiException.notFound("workout_not_found"));
   }
 
+  /** 이 운동 기록이 사용자 소유인지 — 엔티티를 읽지 않는 소유 확인용. */
+  boolean existsByIdAndUserId(Long id, UUID userId);
+
   Optional<WorkoutSession> findByUserIdAndClientWorkoutId(UUID userId, UUID clientWorkoutId);
 
   /** 외부 허브에서 이미 가져온 기록 — (사용자, 외부 앱, 외부 ID)는 부분 유니크 인덱스로 하나뿐이다. */

@@ -2,20 +2,19 @@ package com.runrace.backend.training.service;
 
 import com.runrace.backend.common.ApiException;
 import com.runrace.backend.common.KstTime;
+import com.runrace.backend.goal.domain.WeekWindow;
 import com.runrace.backend.training.domain.NsmSessionLog;
 import com.runrace.backend.training.dto.NsmSessionLogRequest;
 import com.runrace.backend.training.dto.NsmWeeklyProgressResponse;
 import com.runrace.backend.training.repository.NsmSessionLogRepository;
 import com.runrace.backend.training.repository.TrainingPlanRepository;
-import java.time.DayOfWeek;
+import com.runrace.backend.workout.repository.WorkoutSessionRepository;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
-import java.time.temporal.TemporalAdjusters;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,13 +25,19 @@ public class NsmSessionLogService {
 
   private static final ZoneId KST = KstTime.ZONE;
   private static final Set<String> KINDS = Set.of("SHORT", "MEDIUM", "LONG");
+  /** 렙 수 상한 — 플랜이 처방하는 렙은 한 자릿수~십여 회라 넉넉히 잡는다. */
+  static final int MAX_REPS = 100;
+  /** 목표 페이스 상한(초/km) — 20'00"/km. 역치 페이스 상한(10'00")에 sub-T 오프셋을 더해도 한참 안쪽. */
+  static final int MAX_TARGET_PACE_SEC = 1200;
 
   private final NsmSessionLogRepository logRepository;
   private final TrainingPlanRepository trainingPlanRepository;
+  private final WorkoutSessionRepository workoutSessionRepository;
 
   /**
    * sub-T 세션 수행을 기록한다. 같은 운동 기록으로 재전송되면 멱등하게 무시한다
-   * (저장 재시도·중복 호출 방어 — 유니크 인덱스와 이중 방어).
+   * (저장 재시도·동시 전송 모두 insert ... on conflict do nothing 한 문장으로 흡수).
+   * 운동 기록은 본인 것이어야 한다 — 남의 workoutId로 유니크 슬롯을 선점하지 못하게.
    */
   @Transactional
   public void log(UUID userId, NsmSessionLogRequest req) {
@@ -42,24 +47,36 @@ public class NsmSessionLogService {
     if (req.kind() == null || !KINDS.contains(req.kind())) {
       throw ApiException.badRequest("invalid_session_kind");
     }
-    if (req.workoutId() != null && logRepository.existsByWorkoutId(req.workoutId())) {
-      return; // 이미 기록됨 — 멱등
+    if (!inRange(req.repsPlanned(), MAX_REPS) || !inRange(req.repsDone(), MAX_REPS)) {
+      throw ApiException.badRequest("invalid_session_reps");
     }
-    try {
+    if (!inRange(req.targetPaceSec(), MAX_TARGET_PACE_SEC)) {
+      throw ApiException.badRequest("invalid_session_pace");
+    }
+    if (req.workoutId() == null) {
       logRepository.save(NsmSessionLog.of(
-          userId, req.workoutId(), req.day(), req.kind(),
+          userId, null, req.day(), req.kind(),
           req.targetPaceSec(), req.repsPlanned(), req.repsDone(), req.completed()));
-    } catch (DataIntegrityViolationException e) {
-      // 동시 전송 레이스 — 유니크 인덱스가 막은 경우. 이미 기록됐으므로 성공으로 본다.
+      return;
     }
+    if (!workoutSessionRepository.existsByIdAndUserId(req.workoutId(), userId)) {
+      throw ApiException.notFound("workout_not_found");
+    }
+    logRepository.insertForWorkoutIgnoringDuplicate(
+        userId, req.workoutId(), (short) req.day(), req.kind(),
+        req.targetPaceSec(), req.repsPlanned(), req.repsDone(), req.completed());
+  }
+
+  /** null(미전송)은 허용, 값이 있으면 0 이상 max 이하. */
+  private static boolean inRange(Integer value, int max) {
+    return value == null || (value >= 0 && value <= max);
   }
 
   /** 이번 주(월요일 KST 0시 기준) 완주한 sub-T 세션 수 + 플랜상 목표 횟수. */
   @Transactional(readOnly = true)
   public NsmWeeklyProgressResponse weeklyProgress(UUID userId) {
-    OffsetDateTime weekStart = LocalDate.now(KST)
-        .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        .atStartOfDay(KST)
+    OffsetDateTime weekStart = WeekWindow.containing(LocalDate.now(KST)).from()
+        .atZone(KST)
         .toOffsetDateTime();
     long completed =
         logRepository.countByUserIdAndCompletedIsTrueAndCompletedAtGreaterThanEqual(userId, weekStart);
