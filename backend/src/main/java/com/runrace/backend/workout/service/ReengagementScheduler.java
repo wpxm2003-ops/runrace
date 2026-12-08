@@ -1,5 +1,6 @@
 package com.runrace.backend.workout.service;
 
+import com.runrace.backend.activity.domain.UserTimeZones;
 import com.runrace.backend.common.KstTime;
 import com.runrace.backend.goal.domain.WeeklyGoalType;
 import com.runrace.backend.goal.service.WeeklyGoalService;
@@ -79,7 +80,7 @@ public class ReengagementScheduler {
 
     // 기존 운동자: 3·7일째 복귀 유도. 8일 이상 휴면 유저는 후보에서 제외.
     for (UserLastWorkoutDate c : workoutSessionRepository.findActiveUserLastDates(queryDate.minusDays(8))) {
-      ZoneId zone = safeZone(c.getTimeZone());
+      ZoneId zone = UserTimeZones.resolve(c.getTimeZone());
       if (now.atZoneSameInstant(zone).getHour() != 17) continue;
       LocalDate today = now.atZoneSameInstant(zone).toLocalDate();
       OffsetDateTime weekStart = today.minusDays(7).atStartOfDay(zone).toOffsetDateTime();
@@ -98,7 +99,7 @@ public class ReengagementScheduler {
 
     // 신규 가입자: 사용자 현지 날짜로 가입 3일째까지 운동 0건이면 첫 러닝 유도(1회).
     for (InactiveSignupCandidate c : appUserRepository.findInactiveSignups(now.minusDays(5))) {
-      ZoneId zone = safeZone(c.getTimeZone());
+      ZoneId zone = UserTimeZones.resolve(c.getTimeZone());
       if (now.atZoneSameInstant(zone).getHour() != 17) continue;
       LocalDate today = now.atZoneSameInstant(zone).toLocalDate();
       LocalDate signupDate = c.getCreatedAt().atZoneSameInstant(zone).toLocalDate();
@@ -126,7 +127,7 @@ public class ReengagementScheduler {
     LocalDate queryDate = now.atZoneSameInstant(KST).toLocalDate();
     // 어제 운동한 유저만 후보(오늘 미운동 시 스트릭이 끊길 위험).
     for (ReengageCandidate c : workoutSessionRepository.findReengageCandidates(queryDate.minusDays(2))) {
-      ZoneId zone = safeZone(c.getTimeZone());
+      ZoneId zone = UserTimeZones.resolve(c.getTimeZone());
       if (now.atZoneSameInstant(zone).getHour() != 20) continue;
       LocalDate today = now.atZoneSameInstant(zone).toLocalDate();
       forEachSafely(c.getUserId(), () -> {
@@ -172,14 +173,6 @@ public class ReengagementScheduler {
         .divide(BigDecimal.valueOf(1000), 1, RoundingMode.CEILING)
         .stripTrailingZeros()
         .toPlainString();
-  }
-
-  private static ZoneId safeZone(String timeZone) {
-    try {
-      return timeZone == null ? KST : ZoneId.of(timeZone);
-    } catch (java.time.DateTimeException ignored) {
-      return KST;
-    }
   }
 
   /** 한 사용자 발송 실패가 배치 전체를 중단시키지 않도록 격리한다. */

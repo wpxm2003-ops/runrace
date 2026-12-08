@@ -247,23 +247,6 @@ public interface WorkoutSessionRepository extends JpaRepository<WorkoutSession, 
   /** 특정 현지 시점 이후 운동 수(오늘 몇 회째·이번 주 몇 회째 판정용). */
   long countByUserIdAndStartedAtLocalGreaterThanEqual(UUID userId, LocalDateTime from);
 
-  /**
-   * 현재 연속 운동일 수(기기 현지 날짜) — 가장 최근 운동일을 포함하는 연속 구간의 길이.
-   * 방금 저장한 운동이 오늘이면 "오늘까지 이어진 연속일"이 된다. 기록이 없으면 0.
-   */
-  @Query(value = """
-      with dated as (
-        select distinct started_at_local::date as d
-        from workout_session where user_id = :userId
-      ),
-      grp as (
-        select d, d - (row_number() over (order by d))::int as g from dated
-      )
-      select coalesce(count(*), 0)::int from grp
-      where g = (select g2.g from grp g2 order by g2.d desc limit 1)
-      """, nativeQuery = true)
-  int currentStreakDaysForUser(@Param("userId") UUID userId);
-
   /** 크루 대항전 채점 — GPS 러닝만 [from, to) 합산(실내런 소급 입력 조작 방지). */
   @Query("select w.user.id as userId, sum(w.distanceM) as distanceM, count(w) as runs "
       + "from WorkoutSession w where w.user.id in :userIds "

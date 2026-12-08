@@ -4,13 +4,14 @@ import com.runrace.backend.common.KstTime;
 import com.runrace.backend.crew.domain.Crew;
 import com.runrace.backend.crew.domain.CrewMember;
 import com.runrace.backend.crew.repository.CrewMemberRepository;
+import com.runrace.backend.goal.domain.WeekWindow;
+import com.runrace.backend.goal.repository.WeeklyGoalRepository;
 import com.runrace.backend.goal.service.WeeklyGoalService;
 import com.runrace.backend.goal.service.WeeklyGoalService.WeeklyGoalReach;
 import com.runrace.backend.workout.domain.WorkoutSession;
 import com.runrace.backend.workout.dto.Achievement;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
 import java.math.BigDecimal;
-import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -58,6 +59,7 @@ public class AchievementService {
   private final WorkoutSessionRepository workoutRepository;
   private final CrewMemberRepository crewMemberRepository;
   private final WeeklyGoalService weeklyGoalService;
+  private final WeeklyGoalRepository weeklyGoalRepository;
 
   /** 내부 정렬용 — tier가 클수록 강한(드문) 성과라 먼저 노출된다. */
   private record Scored(int tier, Achievement achievement) {}
@@ -151,7 +153,7 @@ public class AchievementService {
       out.add(new Scored(60, Achievement.of("MONTH30_DISTANCE", distanceM)));
       return;
     }
-    LocalDateTime weekStart = today.with(DayOfWeek.MONDAY).atStartOfDay();
+    LocalDateTime weekStart = WeekWindow.containing(today).from();
     if (!saved.getStartedAtLocal().isBefore(weekStart)
         && isLongestSince(userId, id, distanceM, weekStart)) {
       out.add(new Scored(50, Achievement.of("WEEK_DISTANCE", distanceM)));
@@ -166,7 +168,8 @@ public class AchievementService {
   private void addStreak(List<Scored> out, UUID userId, LocalDateTime todayStart) {
     // 같은 날 두 번째 러닝은 연속일을 바꾸지 않으므로 재발화하지 않게 오늘 첫 운동만 대상.
     if (workoutRepository.countByUserIdAndStartedAtLocalGreaterThanEqual(userId, todayStart) != 1) return;
-    int streak = workoutRepository.currentStreakDaysForUser(userId);
+    // 가장 최근 운동일을 포함하는 연속 구간 — 방금 저장한 오늘 운동이 그 끝이다.
+    int streak = weeklyGoalRepository.findLatestStreak(userId).getStreak();
     if (contains(STREAK_MILESTONES, streak)) {
       out.add(new Scored(80, Achievement.of("STREAK", streak)));
     }
