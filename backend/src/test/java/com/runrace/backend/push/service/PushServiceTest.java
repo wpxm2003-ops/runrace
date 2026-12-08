@@ -92,7 +92,7 @@ class PushServiceTest {
       try (MockedStatic<FirebaseApp> app = mockStatic(FirebaseApp.class)) {
         app.when(FirebaseApp::getApps).thenReturn(List.of());
 
-        int sent = service.sendToUserTokens(userId, "제목", "본문", null);
+        int sent = service.sendToUserTokens(userId, "제목", "본문", null, null);
 
         assertEquals(0, sent);
         verifyNoInteractions(deviceTokenRepository);
@@ -252,7 +252,7 @@ class PushServiceTest {
             .thenReturn(List.of(token("android", "tok1"), token("web", "tok2")));
         when(firebaseMessaging.send(any(Message.class))).thenReturn("msg-id");
 
-        int sent = service.sendToUserTokens(userId, "제목", "본문", "/link");
+        int sent = service.sendToUserTokens(userId, "제목", "본문", "/link", null);
 
         assertEquals(2, sent);
         verify(firebaseMessaging, org.mockito.Mockito.times(2)).send(any(Message.class));
@@ -270,7 +270,7 @@ class PushServiceTest {
         when(ex.getMessagingErrorCode()).thenReturn(MessagingErrorCode.UNREGISTERED);
         when(firebaseMessaging.send(any(Message.class))).thenThrow(ex);
 
-        int sent = service.sendToUserTokens(userId, "제목", "본문", null);
+        int sent = service.sendToUserTokens(userId, "제목", "본문", null, null);
 
         assertEquals(0, sent);
         verify(pushSideEffectWriter).deleteDeadToken(deadToken.getId());
@@ -289,7 +289,7 @@ class PushServiceTest {
         when(ex.getMessagingErrorCode()).thenReturn(MessagingErrorCode.INVALID_ARGUMENT);
         when(firebaseMessaging.send(any(Message.class))).thenThrow(ex);
 
-        service.sendToUserTokens(userId, "제목", "본문", null);
+        service.sendToUserTokens(userId, "제목", "본문", null, null);
 
         verify(pushSideEffectWriter).deleteDeadToken(badToken.getId());
       }
@@ -307,7 +307,7 @@ class PushServiceTest {
         when(ex.getMessage()).thenReturn("internal error");
         when(firebaseMessaging.send(any(Message.class))).thenThrow(ex);
 
-        int sent = service.sendToUserTokens(userId, "제목", "본문", null);
+        int sent = service.sendToUserTokens(userId, "제목", "본문", null, null);
 
         assertEquals(0, sent);
         verify(pushSideEffectWriter, never()).deleteDeadToken(any());
@@ -328,7 +328,7 @@ class PushServiceTest {
             .thenThrow(new RuntimeException("network"))
             .thenReturn("msg-id");
 
-        int sent = service.sendToUserTokens(userId, "제목", "본문", null);
+        int sent = service.sendToUserTokens(userId, "제목", "본문", null, null);
 
         assertEquals(1, sent);
         verify(pushSideEffectWriter).recordError(
@@ -341,7 +341,7 @@ class PushServiceTest {
       try (MockedStatic<FirebaseApp> app = appConfigured()) {
         when(appUserRepository.findPushEnabledById(userId)).thenReturn(Optional.of(false));
 
-        int sent = service.sendToUserTokens(userId, "제목", "본문", null);
+        int sent = service.sendToUserTokens(userId, "제목", "본문", null, null);
 
         assertEquals(0, sent);
         verifyNoInteractions(deviceTokenRepository);

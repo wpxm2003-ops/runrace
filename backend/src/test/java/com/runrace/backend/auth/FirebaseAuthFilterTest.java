@@ -152,12 +152,14 @@ class FirebaseAuthFilterTest {
       assertFalse(skipsAuth("GET", "/api/share/challenges/3/members"));
     }
 
-    /** 접두사 매칭이라 경계에 붙는 다른 이름까지 열리면 안 된다. */
+    /**
+     * 업로드 이미지는 S3 URL로 바로 서빙되고 /api/uploads에는 GET 핸들러가 없다 — 인증 면제
+     * 경로를 남겨두면 나중에 생기는 GET 엔드포인트가 통째로 공개된다.
+     */
     @Test
-    void uploadServingIsOpenByPrefixButNotByName() {
-      assertTrue(skipsAuth("GET", "/api/uploads/a/b.png"));
-      assertFalse(skipsAuth("GET", "/api/uploadsX/a.png"));
-      assertFalse(skipsAuth("POST", "/api/uploads/a/b.png"));
+    void uploadRoutesRequireAuth() {
+      assertFalse(skipsAuth("GET", "/api/uploads/a/b.png"));
+      assertFalse(skipsAuth("POST", "/api/uploads/image"));
     }
 
     /**

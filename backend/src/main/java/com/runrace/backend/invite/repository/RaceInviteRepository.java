@@ -1,5 +1,6 @@
 package com.runrace.backend.invite.repository;
 
+import com.runrace.backend.common.OperatorExclusion;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -90,19 +91,11 @@ public class RaceInviteRepository {
         from race_invite ri
         join users u on u.id = ri.invitee_id
         where true
-        """ + operatorFilter(excludedNames);
-    MapSqlParameterSource params = new MapSqlParameterSource();
-    if (excludedNames != null && !excludedNames.isEmpty()) {
-      params.addValue("excludedNames", excludedNames);
-    }
+        """ + OperatorExclusion.predicate(excludedNames);
+    MapSqlParameterSource params =
+        OperatorExclusion.bind(new MapSqlParameterSource(), excludedNames);
     return jdbc.queryForObject(sql, params, (rs, rowNum) -> new Totals(
         rs.getLong("invited"), rs.getLong("inviters"), rs.getLong("joined")));
-  }
-
-  /** 가입 경로 표와 같은 기준 — display_name이 null(탈퇴 익명화)인 행도 남긴다. */
-  private static String operatorFilter(List<String> excludedNames) {
-    if (excludedNames == null || excludedNames.isEmpty()) return "";
-    return " and (u.display_name is null or u.display_name not in (:excludedNames))";
   }
 
   /**

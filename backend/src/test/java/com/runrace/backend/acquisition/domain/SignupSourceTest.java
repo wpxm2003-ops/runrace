@@ -1,9 +1,7 @@
 package com.runrace.backend.acquisition.domain;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -17,7 +15,6 @@ class SignupSourceTest {
     assertEquals("community", s.medium());
     assertEquals("Launch_2026-12", s.campaign());
     assertNull(s.referrerDomain());
-    assertFalse(s.isDirect());
   }
 
   /** 앱 내부 링크 출처(대결 초대)도 같은 칸에 담긴다. */
@@ -36,7 +33,7 @@ class SignupSourceTest {
     assertNull(s.source());
     assertNull(s.medium());
     assertNull(s.campaign());
-    assertTrue(s.isDirect());
+    assertNull(s.referrerDomain());
   }
 
   @Test
@@ -72,6 +69,6 @@ class SignupSourceTest {
     assertNull(SignupSource.of(null, null, null, "한글.com").referrerDomain());
     assertNull(SignupSource.of(null, null, null, "-bad-.com").referrerDomain());
     assertNull(SignupSource.of(null, null, null, "a".repeat(300) + ".com").referrerDomain());
-    assertTrue(SignupSource.of(null, null, null, "https://x.com/").isDirect());
+    assertNull(SignupSource.of(null, null, null, "https://x.com/").referrerDomain());
   }
 }

@@ -1,8 +1,8 @@
 package com.runrace.backend.invite.service;
 
+import com.runrace.backend.acquisition.domain.SignupSource;
 import com.runrace.backend.invite.repository.RaceInviteRepository;
 import com.runrace.backend.invite.repository.RaceInviteRepository.Totals;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -26,9 +26,6 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class RaceInviteService {
-  /** 가입 경로 보고와 같은 경계. 로그인 직후 못 보내면 다음 실행 때 보낸다. */
-  static final Duration REPORT_WINDOW = Duration.ofHours(24);
-
   private final RaceInviteRepository repository;
 
   /**
@@ -44,7 +41,7 @@ public class RaceInviteService {
     if (inviterId == null || inviterId.equals(inviteeId)) return false;
     Long challenge = challengeId != null && challengeId > 0 ? challengeId : null;
     OffsetDateTime at = now.atOffset(ZoneOffset.UTC);
-    return repository.recordIfFirst(inviteeId, inviterId, challenge, at, at.minus(REPORT_WINDOW));
+    return repository.recordIfFirst(inviteeId, inviterId, challenge, at, at.minus(SignupSource.REPORT_WINDOW));
   }
 
   /** 이 사람이 데려온 친구 수(탈퇴한 사람 제외). */

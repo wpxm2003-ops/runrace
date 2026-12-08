@@ -24,12 +24,6 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class SignupSourceService {
-  /**
-   * 가입 뒤 이 시간 안에 온 보고만 받는다. 클라이언트는 로그인 직후 보내지만, 보내기 전에 앱을
-   * 닫거나 네트워크가 끊기면 다음 실행 때 보낸다. 기존 가입자가 새 기기에서 UTM 링크로 로그인해도
-   * 소급되지 않게 하는 경계이기도 하다.
-   */
-  static final Duration REPORT_WINDOW = Duration.ofHours(24);
   /** 가입 후 첫 운동을 보는 기간. */
   static final Duration FIRST_WORKOUT_WINDOW = Duration.ofDays(7);
 
@@ -42,7 +36,7 @@ public class SignupSourceService {
 
   boolean record(UUID userId, SignupSource value, Instant now) {
     OffsetDateTime at = now.atOffset(ZoneOffset.UTC);
-    return repository.recordIfFirst(userId, value, at, at.minus(REPORT_WINDOW));
+    return repository.recordIfFirst(userId, value, at, at.minus(SignupSource.REPORT_WINDOW));
   }
 
   public SignupSourceMetricsResponse metrics(List<String> excludedNames) {

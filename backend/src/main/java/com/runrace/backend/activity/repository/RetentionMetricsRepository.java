@@ -1,5 +1,6 @@
 package com.runrace.backend.activity.repository;
 
+import com.runrace.backend.common.OperatorExclusion;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.HashMap;
@@ -16,9 +17,8 @@ import org.springframework.stereotype.Repository;
  * 관리자 재방문 지표의 원천 조회. 숫자 계산(평균·코호트 판정)은 서비스가 하고, 여기서는
  * "어느 사용자가 어느 현지 날짜에 활동했는가"와 기간별 사용자 수만 돌려준다.
  *
- * <p>모든 조회는 운영자 계정을 뺀다(관리자 대시보드의 다른 목록과 같은 기준). 탈퇴 익명화로
- * display_name이 null인 사용자는 반드시 포함해야 한다 — {@code NULL NOT IN (...)}은 true가
- * 아니라 NULL이라 조건만 걸면 탈퇴 회원이 통째로 빠진다.
+ * <p>모든 조회는 운영자 계정을 뺀다(관리자 대시보드의 다른 목록과 같은 기준,
+ * {@link OperatorExclusion} — 탈퇴 익명화 회원은 포함).
  */
 @Repository
 @RequiredArgsConstructor
@@ -29,7 +29,8 @@ public class RetentionMetricsRepository {
    * 활동의 두 기준. 테이블·날짜 표현은 이 상수에서만 오고 사용자 입력은 섞이지 않는다.
    *
    * <ul>
-   *   <li>VISITS — user_daily_active.local_date(핑 시점 users.time_zone 기준 날짜). 배포 이후부터 쌓인다.
+   *   <li>VISITS — user_daily_active.local_date. 핑에 실린 기기 시간대가 유효하면 그 기준, 아니면
+   *       users.time_zone 기준 날짜다({@code DailyActiveService.zoneFor}). 배포 이후부터 쌓인다.
    *   <li>RUNS — workout_session.started_at_local의 날짜(기기 현지 벽시계). 과거 데이터로 바로 계산된다.
    *       Health Connect에서 가져온 운동(IMPORTED)은 세지 않는다 — 건강 데이터를 분석에 쓰지 않는다는
    *       방침과 같고, 30일치를 한 번에 가져와도 지난 날짜의 활동·코호트가 소급해 바뀌지 않게 한다.
@@ -61,7 +62,7 @@ public class RetentionMetricsRepository {
   public Map<LocalDate, Long> dailyActiveUsers(
       Basis basis, LocalDate from, LocalDate to, List<String> excludedNames) {
     String sql = "select " + basis.dayExpr + " as day, count(distinct a.user_id) as users "
-        + from(basis) + " where " + basis.rangePredicate + operatorFilter(excludedNames)
+        + from(basis) + " where " + basis.rangePredicate + OperatorExclusion.predicate(excludedNames)
         + " group by 1";
     Map<LocalDate, Long> result = new HashMap<>();
     for (DayCount row : jdbc.query(sql, rangeParams(from, to, excludedNames), (rs, rowNum) ->
@@ -77,7 +78,7 @@ public class RetentionMetricsRepository {
   public long distinctActiveUsers(
       Basis basis, LocalDate from, LocalDate to, List<String> excludedNames) {
     String sql = "select count(distinct a.user_id) " + from(basis)
-        + " where " + basis.rangePredicate + operatorFilter(excludedNames);
+        + " where " + basis.rangePredicate + OperatorExclusion.predicate(excludedNames);
     Long count = jdbc.queryForObject(sql, rangeParams(from, to, excludedNames), Long.class);
     return count == null ? 0 : count;
   }
@@ -94,7 +95,7 @@ public class RetentionMetricsRepository {
       List<String> excludedNames) {
     String sql = "select distinct a.user_id as user_id, " + basis.dayExpr + " as day "
         + from(basis) + " where u.created_at >= :createdFrom and " + basis.rangePredicate
-        + operatorFilter(excludedNames);
+        + OperatorExclusion.predicate(excludedNames);
     MapSqlParameterSource params = rangeParams(from, to, excludedNames)
         .addValue("createdFrom", createdFrom);
     return jdbc.query(sql, params, (rs, rowNum) -> new UserDay(
@@ -109,18 +110,18 @@ public class RetentionMetricsRepository {
    */
   public Optional<OffsetDateTime> firstVisitAt(List<String> excludedNames) {
     String sql = "select min(a.created_at) " + from(Basis.VISITS)
-        + " where true" + operatorFilter(excludedNames);
+        + " where true" + OperatorExclusion.predicate(excludedNames);
     MapSqlParameterSource params = new MapSqlParameterSource();
-    addExcluded(params, excludedNames);
+    OperatorExclusion.bind(params, excludedNames);
     return Optional.ofNullable(jdbc.queryForObject(sql, params, OffsetDateTime.class));
   }
 
   /** 가입 시각이 {@code createdFrom} 이후인 사용자(탈퇴 회원 포함, 운영자 제외). */
   public List<SignupRow> signupsSince(OffsetDateTime createdFrom, List<String> excludedNames) {
     String sql = "select u.id, u.created_at, u.time_zone from users u "
-        + "where u.created_at >= :createdFrom" + operatorFilter(excludedNames);
+        + "where u.created_at >= :createdFrom" + OperatorExclusion.predicate(excludedNames);
     MapSqlParameterSource params = new MapSqlParameterSource("createdFrom", createdFrom);
-    addExcluded(params, excludedNames);
+    OperatorExclusion.bind(params, excludedNames);
     return jdbc.query(sql, params, (rs, rowNum) -> new SignupRow(
         rs.getObject("id", UUID.class),
         rs.getObject("created_at", OffsetDateTime.class),
@@ -135,11 +136,6 @@ public class RetentionMetricsRepository {
     return "from " + basis.table + " a join users u on u.id = a.user_id";
   }
 
-  private static String operatorFilter(List<String> excludedNames) {
-    if (excludedNames == null || excludedNames.isEmpty()) return "";
-    return " and (u.display_name is null or u.display_name not in (:excludedNames))";
-  }
-
   private static MapSqlParameterSource rangeParams(
       LocalDate from, LocalDate to, List<String> excludedNames) {
     MapSqlParameterSource params = new MapSqlParameterSource()
@@ -147,13 +143,6 @@ public class RetentionMetricsRepository {
         .addValue("toDateExclusive", to.plusDays(1))
         .addValue("fromTs", from.atStartOfDay())
         .addValue("toTsExclusive", to.plusDays(1).atStartOfDay());
-    addExcluded(params, excludedNames);
-    return params;
-  }
-
-  private static void addExcluded(MapSqlParameterSource params, List<String> excludedNames) {
-    if (excludedNames != null && !excludedNames.isEmpty()) {
-      params.addValue("excludedNames", excludedNames);
-    }
+    return OperatorExclusion.bind(params, excludedNames);
   }
 }
