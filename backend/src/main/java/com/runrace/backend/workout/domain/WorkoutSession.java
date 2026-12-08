@@ -85,9 +85,18 @@ public class WorkoutSession {
   @Column(name = "memo", length = 500)
   private String memo;
 
+  /**
+   * 고스트 레이스 상대로 삼은 내 지난 운동 ID(원본이 지워져도 남도록 FK 없는 약한 참조).
+   * 나중에 분석하려고 저장만 한다 — 어떤 API도 읽거나 내보내지 않는다(결과 화면은 클라이언트가 계산한 값을 보여 준다).
+   * {@link #ghostResultJson}과 함께 채워지거나 함께 비어 있다(V56 체크 제약).
+   */
   @Column(name = "ghost_workout_id")
   private Long ghostWorkoutId;
 
+  /**
+   * 고스트 레이스 결과 JSON(겹친 거리·내 기록·고스트 기록·차이). 저장 시점에 클라이언트가 계산해 보낸 값이다.
+   * 나중에 분석하려고 저장만 한다 — 어떤 API도 읽거나 내보내지 않는다.
+   */
   @JdbcTypeCode(SqlTypes.JSON)
   @Column(name = "ghost_result")
   private String ghostResultJson;
