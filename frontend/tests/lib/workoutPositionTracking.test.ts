@@ -2,44 +2,33 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GeoCoords } from "@/lib/backgroundGeo";
 import { createWorkoutPositionTracker } from "@/lib/useWorkoutPositionTracking";
 import { ghostDistanceAtElapsed } from "@/lib/ghostRace";
-import { initialVehicleDetectState } from "@/lib/workoutSessionMath";
+import { createWorkoutRuntime, type WorkoutRuntimeRef } from "@/lib/workoutSessionRuntime";
 import {
   computeKmSplits,
   creditedPathDistanceMeters,
   haversineMeters,
-  type IdleAnchor,
   type LatLng,
-  type VehicleDetectState,
-  type WorkoutStatus,
 } from "@/lib/workoutTrack";
 
 const START_MS = Date.parse("2026-10-08T00:00:00Z");
 /** 위도 1° ≈ 111.2km — 경로 점 문턱(4m) 경계를 피하려고 이동은 5m 이상으로 잡는다. */
 const M_PER_DEG = 111_195;
 
-function cell<T>(current: T) {
-  return { current };
-}
-
 function setup(initialPath: LatLng[] = []) {
   let path = initialPath;
-  const runtime = {
-    status: cell<WorkoutStatus>("running"),
-    sessionOwnerUid: cell<string | null>("runner"),
-    vehicleState: cell<VehicleDetectState>(initialVehicleDetectState()),
-    lastRawPosition: cell<LatLng | null>(null),
-    lastPositionTime: cell<number | null>(null),
-    lastPathPoint: cell<LatLng | null>(initialPath.at(-1) ?? null),
-    lastAppendWallMs: cell<number | null>(null),
-    lastGpsFixAt: cell<number | null>(null),
-    distanceAccum: cell(0),
-    runStarted: cell<number | null>(START_MS),
-    pausedAccum: cell(0),
-    idleAnchor: cell<IdleAnchor | null>({ timeMs: START_MS, distanceM: 0 }),
-    reanchorNext: cell(false),
+  const runtime: WorkoutRuntimeRef = {
+    current: {
+      ...createWorkoutRuntime(),
+      status: "running",
+      sessionOwnerUid: "runner",
+      path: initialPath,
+      lastPathPoint: initialPath.at(-1) ?? null,
+      runStarted: START_MS,
+      idleAnchor: { timeMs: START_MS, distanceM: 0 },
+    },
   };
   const append = createWorkoutPositionTracker({
-    runtime,
+    runtimeRef: runtime,
     isCurrentSessionOwner: () => true,
     autoPauseIfIdle: () => false,
     pauseLiveRun: vi.fn(),
@@ -78,23 +67,23 @@ describe("live distance uses the path credit rule", () => {
     }
     expect(path()).toHaveLength(5);
     expect(path().some((p) => p.breakBefore)).toBe(false);
-    expect(runtime.distanceAccum.current).toBeCloseTo(20, 0);
-    expect(runtime.distanceAccum.current).toBe(creditedPathDistanceMeters(path()));
+    expect(runtime.current.distanceAccum).toBeCloseTo(20, 0);
+    expect(runtime.current.distanceAccum).toBe(creditedPathDistanceMeters(path()));
   });
 
   it("does not credit a >120m jump between consecutive fixes and marks it as a break", () => {
     const { runtime, fixAt, path } = setup();
     fixAt(37.5, 3);
     fixAt(37.5 + 10 / M_PER_DEG, 3);
-    const before = runtime.distanceAccum.current;
+    const before = runtime.current.distanceAccum;
     // 위치가 끊겼다가 2km 떨어진 곳에서 다시 온다(재정박 신호 없이).
     fixAt(37.5 + 2_010 / M_PER_DEG, 3.3);
-    expect(runtime.distanceAccum.current).toBe(before);
+    expect(runtime.current.distanceAccum).toBe(before);
     expect(path().at(-1)).toMatchObject({ breakBefore: true });
     // 공백 뒤의 이동은 다시 더한다.
     fixAt(37.5 + 2_015 / M_PER_DEG, 3);
-    expect(runtime.distanceAccum.current).toBeCloseTo(before + 5, 0);
-    expect(runtime.distanceAccum.current).toBe(creditedPathDistanceMeters(path()));
+    expect(runtime.current.distanceAccum).toBeCloseTo(before + 5, 0);
+    expect(runtime.current.distanceAccum).toBe(creditedPathDistanceMeters(path()));
   });
 
   it("still credits a 100m segment (below the gap threshold)", () => {
@@ -102,36 +91,36 @@ describe("live distance uses the path credit rule", () => {
     fixAt(37.5, 3);
     fixAt(37.5 + 100 / M_PER_DEG, 3);
     expect(path().at(-1)?.breakBefore).toBeUndefined();
-    expect(runtime.distanceAccum.current).toBeCloseTo(100, 0);
+    expect(runtime.current.distanceAccum).toBeCloseTo(100, 0);
   });
 
   it("keeps anti-cheat blocked points on the path as breaks so path metrics skip them too", () => {
     const { runtime, fixAt, path } = setup();
     fixAt(37.5, 3);
     fixAt(37.5 + 5 / M_PER_DEG, 3);
-    const before = runtime.distanceAccum.current;
+    const before = runtime.current.distanceAccum;
     // 5.8m/s 초과 — 아직 suspect 확정 전이지만 거리는 막는다(경로 점은 남는다).
     fixAt(37.5 + 13 / M_PER_DEG, 6.2);
-    expect(runtime.vehicleState.current.tier).toBe("normal");
-    expect(runtime.distanceAccum.current).toBe(before);
+    expect(runtime.current.vehicleState.tier).toBe("normal");
+    expect(runtime.current.distanceAccum).toBe(before);
     expect(path().at(-1)).toMatchObject({ breakBefore: true });
     // 정상 속도로 돌아온 다음 점은 차단 점에서부터 센다(종전 라이브 규칙과 같다).
     fixAt(37.5 + 18 / M_PER_DEG, 3);
     expect(path().at(-1)?.breakBefore).toBeUndefined();
-    expect(runtime.distanceAccum.current).toBeCloseTo(before + 5, 0);
-    expect(runtime.distanceAccum.current).toBe(creditedPathDistanceMeters(path()));
+    expect(runtime.current.distanceAccum).toBeCloseTo(before + 5, 0);
+    expect(runtime.current.distanceAccum).toBe(creditedPathDistanceMeters(path()));
   });
 
   it("keeps a reanchored point at zero distance, as before", () => {
     const { runtime, fixAt, path } = setup();
     fixAt(37.5, 3);
     fixAt(37.5 + 5 / M_PER_DEG, 3);
-    const before = runtime.distanceAccum.current;
-    runtime.reanchorNext.current = true;
+    const before = runtime.current.distanceAccum;
+    runtime.current.reanchorNext = true;
     fixAt(37.5 + 60 / M_PER_DEG, 3);
-    expect(runtime.distanceAccum.current).toBe(before);
+    expect(runtime.current.distanceAccum).toBe(before);
     expect(path().at(-1)).toMatchObject({ breakBefore: true });
-    expect(runtime.reanchorNext.current).toBe(false);
+    expect(runtime.current.reanchorNext).toBe(false);
   });
 
   it("does not mark the first point of an empty path", () => {
@@ -139,7 +128,7 @@ describe("live distance uses the path credit rule", () => {
     fixAt(37.5, 7);
     expect(path()).toHaveLength(1);
     expect(path()[0].breakBefore).toBeUndefined();
-    expect(runtime.distanceAccum.current).toBe(0);
+    expect(runtime.current.distanceAccum).toBe(0);
   });
 
   it("matches km splits and ghost replay on a run with spikes and a tracking gap", () => {
@@ -154,7 +143,7 @@ describe("live distance uses the path credit rule", () => {
       fixAt(lat, spike ? 6.2 : 3);
     }
     const points = path();
-    const live = runtime.distanceAccum.current;
+    const live = runtime.current.distanceAccum;
     expect(points.filter((p) => p.breakBefore).length).toBeGreaterThanOrEqual(10);
     expect(live).toBe(creditedPathDistanceMeters(points));
     // 원거리(모든 점을 잇는 직선 합)보다 300m 공백과 차단 구간만큼 짧다.

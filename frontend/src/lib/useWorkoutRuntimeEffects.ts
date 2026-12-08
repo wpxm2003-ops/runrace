@@ -1,20 +1,14 @@
 import { useEffect } from "react";
 import { Capacitor } from "@capacitor/core";
 import { computeWorkoutElapsedSec } from "./workoutSessionMath";
+import type { WorkoutRuntimeRef } from "./workoutSessionRuntime";
 import { shouldRestartGpsWatch, type WorkoutStatus } from "./workoutTrack";
 
 const GPS_WATCHDOG_POLL_MS = 5_000;
 
-type Cell<T> = { current: T };
-
 type RuntimeEffectsInput = {
   status: WorkoutStatus;
-  statusRef: Cell<WorkoutStatus>;
-  watchStartedAtRef: Cell<number | null>;
-  lastGpsFixAtRef: Cell<number | null>;
-  runStartedRef: Cell<number | null>;
-  pausedAccumRef: Cell<number>;
-  pauseStartedRef: Cell<number | null>;
+  runtimeRef: WorkoutRuntimeRef;
   restartWatch: (reason: "foreground" | "stale") => void;
   autoPauseIfIdle: (nowMs: number) => boolean;
   setElapsedSec: (elapsedSec: number) => void;
@@ -23,12 +17,7 @@ type RuntimeEffectsInput = {
 /** 포그라운드 복귀, GPS 무응답 감시, 경과시간 갱신의 수명주기를 한곳에서 관리한다. */
 export function useWorkoutRuntimeEffects({
   status,
-  statusRef,
-  watchStartedAtRef,
-  lastGpsFixAtRef,
-  runStartedRef,
-  pausedAccumRef,
-  pauseStartedRef,
+  runtimeRef,
   restartWatch,
   autoPauseIfIdle,
   setElapsedSec,
@@ -68,36 +57,23 @@ export function useWorkoutRuntimeEffects({
   useEffect(() => {
     if (status !== "running") return;
     const id = window.setInterval(() => {
-      if (document.hidden || statusRef.current !== "running") return;
-      if (shouldRestartGpsWatch(
-        Date.now(),
-        watchStartedAtRef.current,
-        lastGpsFixAtRef.current,
-      )) {
+      const rt = runtimeRef.current;
+      if (document.hidden || rt.status !== "running") return;
+      if (shouldRestartGpsWatch(Date.now(), rt.watchStartedAt, rt.lastGpsFixAt)) {
         restartWatch("stale");
       }
     }, GPS_WATCHDOG_POLL_MS);
     return () => clearInterval(id);
-  }, [status, statusRef, watchStartedAtRef, lastGpsFixAtRef, restartWatch]);
+  }, [status, runtimeRef, restartWatch]);
 
   useEffect(() => {
     if (status !== "running") return;
     const id = window.setInterval(() => {
-      if (!runStartedRef.current) return;
+      const rt = runtimeRef.current;
+      if (!rt.runStarted) return;
       if (autoPauseIfIdle(Date.now())) return;
-      setElapsedSec(computeWorkoutElapsedSec(
-        runStartedRef.current,
-        pausedAccumRef.current,
-        pauseStartedRef.current,
-      ));
+      setElapsedSec(computeWorkoutElapsedSec(rt.runStarted, rt.pausedAccum, rt.pauseStarted));
     }, 1000);
     return () => clearInterval(id);
-  }, [
-    status,
-    runStartedRef,
-    pausedAccumRef,
-    pauseStartedRef,
-    autoPauseIfIdle,
-    setElapsedSec,
-  ]);
+  }, [status, runtimeRef, autoPauseIfIdle, setElapsedSec]);
 }

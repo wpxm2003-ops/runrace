@@ -4,10 +4,10 @@ import { useCallback, useEffect, type Dispatch, type MutableRefObject, type SetS
 import { createClientWorkoutId } from "./workoutRequestId";
 import { loadWorkoutForOwner, saveWorkout } from "./workoutPersistence";
 import { computeWorkoutElapsedSec } from "./workoutSessionMath";
+import type { WorkoutRuntimeRef } from "./workoutSessionRuntime";
 import { buildPersistedWorkout, inferIdlePauseAt } from "./workoutSessionTransitions";
 import {
   creditedPathDistanceMeters,
-  type IdleAnchor,
   type LatLng,
   type WorkoutStatus,
 } from "./workoutTrack";
@@ -18,20 +18,8 @@ type Setter<T> = Dispatch<SetStateAction<T>>;
 type RestoreOptions = {
   currentUid: string | null;
   authLoading: boolean;
-  statusRef: Ref<WorkoutStatus>;
-  runStartedRef: Ref<number | null>;
-  idleAnchorRef: Ref<IdleAnchor | null>;
-  pauseStartedRef: Ref<number | null>;
-  autoPausedRef: Ref<boolean>;
-  clientWorkoutIdRef: Ref<string | null>;
-  pathRef: Ref<LatLng[]>;
-  distanceAccumRef: Ref<number>;
-  pausedAccumRef: Ref<number>;
-  sessionOwnerUidRef: Ref<string | null>;
+  runtimeRef: WorkoutRuntimeRef;
   restoreAttemptedUidRef: Ref<string | null>;
-  lastPathPointRef: Ref<LatLng | null>;
-  reanchorNextRef: Ref<boolean>;
-  lastAppendWallMsRef: Ref<number | null>;
   clampIdlePauseAt: (timeMs: number) => number;
   clearWatch: () => void;
   resetRuntime: () => void;
@@ -47,125 +35,110 @@ type RestoreOptions = {
 /** Keeps persisted workout ownership aligned with Firebase authentication changes. */
 export function useWorkoutSessionRestore(options: RestoreOptions) {
   const {
-    currentUid, authLoading, statusRef, runStartedRef, idleAnchorRef,
-    pauseStartedRef, autoPausedRef, clientWorkoutIdRef, pathRef,
-    distanceAccumRef, pausedAccumRef, sessionOwnerUidRef, restoreAttemptedUidRef,
-    lastPathPointRef, reanchorNextRef, lastAppendWallMsRef, clampIdlePauseAt,
+    currentUid, authLoading, runtimeRef, restoreAttemptedUidRef, clampIdlePauseAt,
     clearWatch, resetRuntime, startWatch, setPath, setPosition, setDistanceM,
     setAutoPaused, setElapsedSec, setStatus,
   } = options;
 
   const suspendForAuthChange = useCallback((ownerUid: string) => {
-    if (statusRef.current !== "idle" && runStartedRef.current != null) {
+    const rt = runtimeRef.current;
+    if (rt.status !== "idle" && rt.runStarted != null) {
       const now = Date.now();
-      if (statusRef.current === "running") {
-        const inferred = inferIdlePauseAt(idleAnchorRef.current, now, clampIdlePauseAt);
-        pauseStartedRef.current = inferred ?? now;
-        autoPausedRef.current = inferred != null;
-        statusRef.current = "paused";
+      if (rt.status === "running") {
+        const inferred = inferIdlePauseAt(rt.idleAnchor, now, clampIdlePauseAt);
+        rt.pauseStarted = inferred ?? now;
+        rt.autoPaused = inferred != null;
+        rt.status = "paused";
       }
-      saveWorkout(buildPersistedWorkout(ownerUid, "paused", runStartedRef.current, {
-        clientWorkoutIdRef, pathRef, distanceAccumRef, pausedAccumRef,
-        pauseStartedRef, idleAnchorRef, autoPausedRef,
-      }));
+      saveWorkout(buildPersistedWorkout(ownerUid, "paused", rt.runStarted, rt));
     }
     clearWatch();
     restoreAttemptedUidRef.current = null;
     resetRuntime();
-  }, [
-    autoPausedRef, clampIdlePauseAt, clearWatch, clientWorkoutIdRef,
-    distanceAccumRef, idleAnchorRef, pathRef, pauseStartedRef, pausedAccumRef,
-    resetRuntime, restoreAttemptedUidRef, runStartedRef, statusRef,
-  ]);
+  }, [clampIdlePauseAt, clearWatch, resetRuntime, restoreAttemptedUidRef, runtimeRef]);
 
   useEffect(() => {
     if (authLoading) return;
-    const ownerUid = sessionOwnerUidRef.current;
+    const ownerUid = runtimeRef.current.sessionOwnerUid;
     if (ownerUid != null && ownerUid !== currentUid) {
       suspendForAuthChange(ownerUid);
     } else if (currentUid == null) {
       restoreAttemptedUidRef.current = null;
     }
-  }, [
-    authLoading, currentUid, restoreAttemptedUidRef, sessionOwnerUidRef,
-    suspendForAuthChange,
-  ]);
+  }, [authLoading, currentUid, restoreAttemptedUidRef, runtimeRef, suspendForAuthChange]);
 
   useEffect(() => {
     if (authLoading || currentUid == null) return;
     const ownerUid = currentUid;
-    if (statusRef.current !== "idle" || restoreAttemptedUidRef.current === ownerUid) return;
+    const rt = runtimeRef.current;
+    if (rt.status !== "idle" || restoreAttemptedUidRef.current === ownerUid) return;
     restoreAttemptedUidRef.current = ownerUid;
 
     const saved = loadWorkoutForOwner(ownerUid);
     if (!saved) return;
-    sessionOwnerUidRef.current = ownerUid;
-    clientWorkoutIdRef.current = saved.clientWorkoutId ?? createClientWorkoutId();
-    runStartedRef.current = saved.runStartedAt;
-    pausedAccumRef.current = saved.pausedAccumMs;
-    pathRef.current = saved.path;
+    rt.sessionOwnerUid = ownerUid;
+    rt.clientWorkoutId = saved.clientWorkoutId ?? createClientWorkoutId();
+    rt.runStarted = saved.runStartedAt;
+    rt.pausedAccum = saved.pausedAccumMs;
+    rt.path = saved.path;
     setPath(saved.path);
-    lastPathPointRef.current = saved.path[saved.path.length - 1] ?? null;
-    setPosition(lastPathPointRef.current);
-    reanchorNextRef.current = true;
+    rt.lastPathPoint = saved.path[saved.path.length - 1] ?? null;
+    setPosition(rt.lastPathPoint);
+    rt.reanchorNext = true;
     const restoredDistance = saved.distanceM ?? creditedPathDistanceMeters(saved.path);
-    distanceAccumRef.current = restoredDistance;
+    rt.distanceAccum = restoredDistance;
     setDistanceM(restoredDistance);
 
     const restoredAnchor = saved.idleAnchor ?? {
       timeMs: saved.lastMovementAt ?? saved.savedAt,
       distanceM: restoredDistance,
     };
-    idleAnchorRef.current = restoredAnchor.position || !lastPathPointRef.current
+    rt.idleAnchor = restoredAnchor.position || !rt.lastPathPoint
       ? restoredAnchor
       : {
           ...restoredAnchor,
           position: {
-            lat: lastPathPointRef.current.lat,
-            lng: lastPathPointRef.current.lng,
+            lat: rt.lastPathPoint.lat,
+            lng: rt.lastPathPoint.lng,
           },
         };
-    const lastT = lastPathPointRef.current?.t;
-    lastAppendWallMsRef.current = lastT != null
+    const lastT = rt.lastPathPoint?.t;
+    rt.lastAppendWallMs = lastT != null
       ? saved.runStartedAt + saved.pausedAccumMs + lastT
       : null;
 
     if (saved.status === "running") {
-      const idlePausedAt = inferIdlePauseAt(idleAnchorRef.current, Date.now(), clampIdlePauseAt);
+      const idlePausedAt = inferIdlePauseAt(rt.idleAnchor, Date.now(), clampIdlePauseAt);
       if (idlePausedAt != null) {
-        pauseStartedRef.current = idlePausedAt;
-        autoPausedRef.current = true;
+        rt.pauseStarted = idlePausedAt;
+        rt.autoPaused = true;
         setAutoPaused(true);
         setElapsedSec(computeWorkoutElapsedSec(
           saved.runStartedAt, saved.pausedAccumMs, idlePausedAt,
         ));
         setStatus("paused");
-        statusRef.current = "paused";
+        rt.status = "paused";
       } else {
-        pauseStartedRef.current = null;
-        autoPausedRef.current = false;
+        rt.pauseStarted = null;
+        rt.autoPaused = false;
         setAutoPaused(false);
         setElapsedSec(computeWorkoutElapsedSec(saved.runStartedAt, saved.pausedAccumMs, null));
         setStatus("running");
-        statusRef.current = "running";
+        rt.status = "running";
         startWatch();
       }
     } else {
-      autoPausedRef.current = saved.autoPaused === true;
+      rt.autoPaused = saved.autoPaused === true;
       setAutoPaused(saved.autoPaused === true);
-      pauseStartedRef.current = saved.pauseStartedAt;
+      rt.pauseStarted = saved.pauseStartedAt;
       setElapsedSec(computeWorkoutElapsedSec(
         saved.runStartedAt, saved.pausedAccumMs, saved.pauseStartedAt,
       ));
       setStatus("paused");
-      statusRef.current = "paused";
+      rt.status = "paused";
     }
   }, [
-    authLoading, autoPausedRef, clampIdlePauseAt, clientWorkoutIdRef, currentUid,
-    distanceAccumRef, idleAnchorRef, lastAppendWallMsRef, lastPathPointRef,
-    pathRef, pauseStartedRef, pausedAccumRef, reanchorNextRef,
-    restoreAttemptedUidRef, runStartedRef, sessionOwnerUidRef, setAutoPaused,
-    setDistanceM, setElapsedSec, setPath, setPosition, setStatus, startWatch,
-    statusRef,
+    authLoading, clampIdlePauseAt, currentUid, restoreAttemptedUidRef, runtimeRef,
+    setAutoPaused, setDistanceM, setElapsedSec, setPath, setPosition, setStatus, startWatch,
   ]);
 }

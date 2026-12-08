@@ -6,6 +6,7 @@ import { clearWorkout } from "./workoutPersistence";
 import { createClientWorkoutId } from "./workoutRequestId";
 import { computeWorkoutElapsedSec, initialVehicleDetectState } from "./workoutSessionMath";
 import { buildWorkoutFinishSnapshot } from "./workoutSessionPresentation";
+import type { WorkoutRuntimeRef } from "./workoutSessionRuntime";
 import { inferIdlePauseAt, pauseWorkoutRuntime, resumeWorkoutRuntime } from "./workoutSessionTransitions";
 import {
   geolocationBlockedCode,
@@ -14,9 +15,7 @@ import {
   pickWorkoutStartSeed,
   slideIdleAnchor,
   WORKOUT_START_FIX_MAX_AGE_MS,
-  type IdleAnchor,
   type LatLng,
-  type VehicleDetectState,
   type VehicleTier,
   type WorkoutFinishSnapshot,
   type WorkoutStartFix,
@@ -30,24 +29,9 @@ type Setter<T> = Dispatch<SetStateAction<T>>;
 type Options = {
   authLoadingRef: Ref<boolean>;
   currentUidRef: Ref<string | null>;
-  statusRef: Ref<WorkoutStatus>;
-  sessionOwnerUidRef: Ref<string | null>;
-  clientWorkoutIdRef: Ref<string | null>;
+  runtimeRef: WorkoutRuntimeRef;
   restoreAttemptedUidRef: Ref<string | null>;
   warmupFixesRef: Ref<WorkoutStartFix[]>;
-  pathRef: Ref<LatLng[]>;
-  distanceAccumRef: Ref<number>;
-  lastPathPointRef: Ref<LatLng | null>;
-  lastAppendWallMsRef: Ref<number | null>;
-  reanchorNextRef: Ref<boolean>;
-  vehicleStateRef: Ref<VehicleDetectState>;
-  pausedAccumRef: Ref<number>;
-  pauseStartedRef: Ref<number | null>;
-  runStartedRef: Ref<number | null>;
-  autoPausedRef: Ref<boolean>;
-  idleAnchorRef: Ref<IdleAnchor | null>;
-  lastRawPosRef: Ref<LatLng | null>;
-  lastPosTimeRef: Ref<number | null>;
   watchSeqRef: Ref<number>;
   currentPosition: LatLng | null;
   isCurrentSessionOwner: (expectedUid?: string) => boolean;
@@ -72,23 +56,20 @@ type Options = {
 /** 사용자가 호출하는 시작·일시정지·재개·종료 전이를 한곳에서 관리한다. */
 export function useWorkoutSessionControls(options: Options) {
   const {
-    authLoadingRef, currentUidRef, statusRef, sessionOwnerUidRef, clientWorkoutIdRef,
-    restoreAttemptedUidRef, warmupFixesRef, pathRef, distanceAccumRef,
-    lastPathPointRef, lastAppendWallMsRef, reanchorNextRef, vehicleStateRef,
-    pausedAccumRef, pauseStartedRef, runStartedRef, autoPausedRef, idleAnchorRef,
-    lastRawPosRef, lastPosTimeRef, watchSeqRef, currentPosition,
-    isCurrentSessionOwner, autoPauseIfIdle, clampIdlePauseAt, startWatch, clearWatch,
-    sendLivePing, pauseLiveRun, clearLiveRivalGaps, resetRuntime, setPath, setPosition,
-    setDistanceM, setElapsedSec, setVehicleTier, setAutoPaused, setStatus,
-    setGeoErrorState,
+    authLoadingRef, currentUidRef, runtimeRef, restoreAttemptedUidRef, warmupFixesRef,
+    watchSeqRef, currentPosition, isCurrentSessionOwner, autoPauseIfIdle, clampIdlePauseAt,
+    startWatch, clearWatch, sendLivePing, pauseLiveRun, clearLiveRivalGaps, resetRuntime,
+    setPath, setPosition, setDistanceM, setElapsedSec, setVehicleTier, setAutoPaused,
+    setStatus, setGeoErrorState,
   } = options;
 
   const start = useCallback((expectedUid: string): boolean => {
+    const rt = runtimeRef.current;
     if (
       authLoadingRef.current
       || expectedUid !== currentUidRef.current
       || currentUidRef.current == null
-      || statusRef.current !== "idle"
+      || rt.status !== "idle"
     ) return false;
 
     const blocked = geolocationBlockedCode();
@@ -100,31 +81,31 @@ export function useWorkoutSessionControls(options: Options) {
     const startSeed = pickWorkoutStartSeed(warmupFixesRef.current, expectedUid, now);
     warmupFixesRef.current = [];
     const initialPath = startSeed ? [startSeed] : [];
-    sessionOwnerUidRef.current = expectedUid;
-    clientWorkoutIdRef.current = createClientWorkoutId();
+    rt.sessionOwnerUid = expectedUid;
+    rt.clientWorkoutId = createClientWorkoutId();
     restoreAttemptedUidRef.current = expectedUid;
     setPath(initialPath);
-    pathRef.current = initialPath;
-    distanceAccumRef.current = 0;
-    lastPathPointRef.current = startSeed;
-    lastAppendWallMsRef.current = startSeed ? now : null;
-    reanchorNextRef.current = false;
+    rt.path = initialPath;
+    rt.distanceAccum = 0;
+    rt.lastPathPoint = startSeed;
+    rt.lastAppendWallMs = startSeed ? now : null;
+    rt.reanchorNext = false;
     setDistanceM(0);
     setElapsedSec(0);
-    vehicleStateRef.current = initialVehicleDetectState();
+    rt.vehicleState = initialVehicleDetectState();
     setVehicleTier("normal");
-    pausedAccumRef.current = 0;
-    pauseStartedRef.current = null;
-    runStartedRef.current = now;
-    autoPausedRef.current = false;
-    idleAnchorRef.current = startSeed
+    rt.pausedAccum = 0;
+    rt.pauseStarted = null;
+    rt.runStarted = now;
+    rt.autoPaused = false;
+    rt.idleAnchor = startSeed
       ? slideIdleAnchor({ timeMs: now, distanceM: 0 }, now, 0, startSeed)
       : { timeMs: now, distanceM: 0 };
     setAutoPaused(false);
-    lastRawPosRef.current = startSeed;
-    lastPosTimeRef.current = startSeed ? now : null;
+    rt.lastRawPos = startSeed;
+    rt.lastPosTime = startSeed ? now : null;
     setStatus("running");
-    statusRef.current = "running";
+    rt.status = "running";
     if (startSeed) setPosition(startSeed);
     startWatch();
     sendLivePing({ force: true });
@@ -134,11 +115,12 @@ export function useWorkoutSessionControls(options: Options) {
     if (startSeed) return true;
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        const current = runtimeRef.current;
         if (
           watchSeqRef.current !== seedWatchSequence
           || !isCurrentSessionOwner(expectedUid)
-          || statusRef.current !== "running"
-          || lastPathPointRef.current != null
+          || current.status !== "running"
+          || current.lastPathPoint != null
         ) return;
 
         const receivedAtMs = Date.now();
@@ -153,138 +135,110 @@ export function useWorkoutSessionControls(options: Options) {
         if (!selected) return;
         const point: LatLng = {
           ...selected,
-          t: runStartedRef.current != null ? receivedAtMs - runStartedRef.current : 0,
+          t: current.runStarted != null ? receivedAtMs - current.runStarted : 0,
         };
         setPosition(point);
-        lastPathPointRef.current = point;
-        lastAppendWallMsRef.current = receivedAtMs;
-        lastRawPosRef.current = point;
-        lastPosTimeRef.current = receivedAtMs;
-        idleAnchorRef.current = slideIdleAnchor(
-          { timeMs: runStartedRef.current ?? receivedAtMs, distanceM: 0 },
+        current.lastPathPoint = point;
+        current.lastAppendWallMs = receivedAtMs;
+        current.lastRawPos = point;
+        current.lastPosTime = receivedAtMs;
+        current.idleAnchor = slideIdleAnchor(
+          { timeMs: current.runStarted ?? receivedAtMs, distanceM: 0 },
           receivedAtMs,
           0,
           point,
         );
-        pathRef.current = [point];
+        current.path = [point];
         setPath([point]);
       },
       (error) => {
         if (
           watchSeqRef.current === seedWatchSequence
           && isCurrentSessionOwner(expectedUid)
-          && statusRef.current === "running"
+          && runtimeRef.current.status === "running"
         ) setGeoErrorState({ code: geolocationErrorCode(error) });
       },
       { enableHighAccuracy: true, maximumAge: WORKOUT_START_FIX_MAX_AGE_MS, timeout: 15_000 },
     );
     return true;
   }, [
-    authLoadingRef, autoPausedRef, clientWorkoutIdRef, currentUidRef,
-    distanceAccumRef, idleAnchorRef, isCurrentSessionOwner, lastAppendWallMsRef,
-    lastPathPointRef, lastPosTimeRef, lastRawPosRef, pathRef, pausedAccumRef,
-    pauseStartedRef, reanchorNextRef, restoreAttemptedUidRef, runStartedRef,
-    sendLivePing, sessionOwnerUidRef, setAutoPaused, setDistanceM, setElapsedSec,
-    setGeoErrorState, setPath, setPosition, setStatus, setVehicleTier, startWatch,
-    statusRef, vehicleStateRef, warmupFixesRef, watchSeqRef,
+    authLoadingRef, currentUidRef, isCurrentSessionOwner, restoreAttemptedUidRef, runtimeRef,
+    sendLivePing, setAutoPaused, setDistanceM, setElapsedSec, setGeoErrorState, setPath,
+    setPosition, setStatus, setVehicleTier, startWatch, warmupFixesRef, watchSeqRef,
   ]);
 
   const pause = useCallback((expectedUid: string) => {
-    if (!isCurrentSessionOwner(expectedUid) || statusRef.current !== "running") return;
+    const rt = runtimeRef.current;
+    if (!isCurrentSessionOwner(expectedUid) || rt.status !== "running") return;
     const now = Date.now();
     if (autoPauseIfIdle(now)) return;
-    pauseWorkoutRuntime({
-      pauseStarted: pauseStartedRef,
-      pausedAccum: pausedAccumRef,
-      autoPaused: autoPausedRef,
-      status: statusRef,
-    }, now);
+    pauseWorkoutRuntime(rt, now);
     setAutoPaused(false);
     setStatus("paused");
     clearWatch();
     pauseLiveRun(expectedUid);
     void track("running_pause");
-    if (runStartedRef.current) {
-      setElapsedSec(computeWorkoutElapsedSec(
-        runStartedRef.current,
-        pausedAccumRef.current,
-        pauseStartedRef.current,
-      ));
+    if (rt.runStarted) {
+      setElapsedSec(computeWorkoutElapsedSec(rt.runStarted, rt.pausedAccum, rt.pauseStarted));
     }
   }, [
-    autoPauseIfIdle, autoPausedRef, clearWatch, isCurrentSessionOwner,
-    pauseLiveRun, pausedAccumRef, pauseStartedRef, runStartedRef, setAutoPaused,
-    setElapsedSec, setStatus, statusRef,
+    autoPauseIfIdle, clearWatch, isCurrentSessionOwner, pauseLiveRun, runtimeRef,
+    setAutoPaused, setElapsedSec, setStatus,
   ]);
 
   const resume = useCallback((expectedUid: string) => {
-    if (!isCurrentSessionOwner(expectedUid) || statusRef.current !== "paused") return;
-    resumeWorkoutRuntime({
-      pauseStarted: pauseStartedRef,
-      pausedAccum: pausedAccumRef,
-      autoPaused: autoPausedRef,
-      status: statusRef,
-      idleAnchor: idleAnchorRef,
-      distanceAccum: distanceAccumRef,
-      vehicleState: vehicleStateRef,
-      reanchorNext: reanchorNextRef,
-      lastRawPos: lastRawPosRef,
-      lastPosTime: lastPosTimeRef,
-    }, Date.now());
+    if (!isCurrentSessionOwner(expectedUid) || runtimeRef.current.status !== "paused") return;
+    resumeWorkoutRuntime(runtimeRef.current, Date.now());
     setAutoPaused(false);
     setVehicleTier("normal");
     setStatus("running");
     startWatch();
     sendLivePing({ force: true });
   }, [
-    autoPausedRef, distanceAccumRef, idleAnchorRef, isCurrentSessionOwner,
-    lastPosTimeRef, lastRawPosRef, pausedAccumRef, pauseStartedRef,
-    reanchorNextRef, sendLivePing, setAutoPaused, setStatus, setVehicleTier,
-    startWatch, statusRef, vehicleStateRef,
+    isCurrentSessionOwner, runtimeRef, sendLivePing, setAutoPaused, setStatus, setVehicleTier,
+    startWatch,
   ]);
 
   const stop = useCallback((expectedUid: string): WorkoutFinishSnapshot | null => {
+    const rt = runtimeRef.current;
     if (
       !isCurrentSessionOwner(expectedUid)
-      || statusRef.current === "idle"
-      || runStartedRef.current == null
+      || rt.status === "idle"
+      || rt.runStarted == null
     ) return null;
 
     const now = Date.now();
-    if (statusRef.current === "running" && idleAnchorRef.current != null) {
-      const inferred = inferIdlePauseAt(idleAnchorRef.current, now, clampIdlePauseAt);
+    if (rt.status === "running" && rt.idleAnchor != null) {
+      const inferred = inferIdlePauseAt(rt.idleAnchor, now, clampIdlePauseAt);
       if (inferred != null) {
-        pauseStartedRef.current = inferred;
-        autoPausedRef.current = true;
+        rt.pauseStarted = inferred;
+        rt.autoPaused = true;
       }
     }
-    const endedAt = autoPausedRef.current && pauseStartedRef.current != null
-      ? pauseStartedRef.current
+    const endedAt = rt.autoPaused && rt.pauseStarted != null
+      ? rt.pauseStarted
       : now;
     const snapshot = buildWorkoutFinishSnapshot({
-      clientWorkoutId: clientWorkoutIdRef.current ?? createClientWorkoutId(),
-      runStartedAt: runStartedRef.current,
-      pausedAccumMs: pausedAccumRef.current,
-      pauseStartedAt: pauseStartedRef.current,
+      clientWorkoutId: rt.clientWorkoutId ?? createClientWorkoutId(),
+      runStartedAt: rt.runStarted,
+      pausedAccumMs: rt.pausedAccum,
+      pauseStartedAt: rt.pauseStarted,
       endedAtMs: endedAt,
-      distanceM: distanceAccumRef.current,
-      path: pathRef.current,
+      distanceM: rt.distanceAccum,
+      path: rt.path,
       position: currentPosition,
     });
 
     clearWatch();
     clearLiveRivalGaps();
     pauseLiveRun(expectedUid);
-    clearWorkout(runStartedRef.current ?? undefined);
+    clearWorkout(rt.runStarted ?? undefined);
     restoreAttemptedUidRef.current = expectedUid;
     resetRuntime();
     return snapshot;
   }, [
-    autoPausedRef, clampIdlePauseAt, clearLiveRivalGaps, clearWatch,
-    clientWorkoutIdRef, currentPosition, distanceAccumRef, idleAnchorRef,
-    isCurrentSessionOwner, pathRef, pauseLiveRun, pausedAccumRef,
-    pauseStartedRef, resetRuntime, restoreAttemptedUidRef, runStartedRef,
-    statusRef,
+    clampIdlePauseAt, clearLiveRivalGaps, clearWatch, currentPosition, isCurrentSessionOwner,
+    pauseLiveRun, resetRuntime, restoreAttemptedUidRef, runtimeRef,
   ]);
 
   return { start, pause, resume, stop };

@@ -1,14 +1,7 @@
-import {
-  idleAutoPauseAt,
-  type IdleAnchor,
-  type LatLng,
-  type VehicleDetectState,
-  type WorkoutStatus,
-} from "./workoutTrack";
+import { idleAutoPauseAt, type IdleAnchor } from "./workoutTrack";
 import { initialVehicleDetectState } from "./workoutSessionMath";
 import type { PersistedWorkout } from "./workoutPersistence";
-
-type Ref<T> = { current: T };
+import type { WorkoutRuntime } from "./workoutSessionRuntime";
 
 /**
  * 방치 자동 일시정지를 소급할 시각. 앵커가 없거나 아직 방치로 볼 수 없으면 null.
@@ -24,67 +17,43 @@ export function inferIdlePauseAt(
   return inferred != null ? clamp(inferred) : null;
 }
 
-export type PersistedWorkoutRefs = {
-  clientWorkoutIdRef: Ref<string | null>;
-  pathRef: Ref<LatLng[]>;
-  distanceAccumRef: Ref<number>;
-  pausedAccumRef: Ref<number>;
-  pauseStartedRef: Ref<number | null>;
-  idleAnchorRef: Ref<IdleAnchor | null>;
-  autoPausedRef: Ref<boolean>;
-};
-
-/** 진행 중 런의 저장 스냅샷(savedAt 제외)을 런타임 ref에서 만든다. */
+/** 진행 중 런의 저장 스냅샷(savedAt 제외)을 런타임에서 만든다. */
 export function buildPersistedWorkout(
   ownerUid: string,
   status: "running" | "paused",
   runStartedAt: number,
-  refs: PersistedWorkoutRefs,
+  runtime: WorkoutRuntime,
 ): Omit<PersistedWorkout, "savedAt"> {
   return {
     ownerUid,
-    clientWorkoutId: refs.clientWorkoutIdRef.current ?? undefined,
+    clientWorkoutId: runtime.clientWorkoutId ?? undefined,
     status,
-    path: refs.pathRef.current,
-    distanceM: refs.distanceAccumRef.current,
+    path: runtime.path,
+    distanceM: runtime.distanceAccum,
     runStartedAt,
-    pausedAccumMs: refs.pausedAccumRef.current,
-    pauseStartedAt: refs.pauseStartedRef.current,
-    idleAnchor: refs.idleAnchorRef.current ?? undefined,
-    autoPaused: refs.autoPausedRef.current,
+    pausedAccumMs: runtime.pausedAccum,
+    pauseStartedAt: runtime.pauseStarted,
+    idleAnchor: runtime.idleAnchor ?? undefined,
+    autoPaused: runtime.autoPaused,
   };
 }
 
-export type PauseTransitionRefs = {
-  pauseStarted: Ref<number | null>;
-  pausedAccum: Ref<number>;
-  autoPaused: Ref<boolean>;
-  status: Ref<WorkoutStatus>;
-};
-
-export function pauseWorkoutRuntime(refs: PauseTransitionRefs, nowMs: number) {
-  refs.pauseStarted.current = nowMs;
-  refs.autoPaused.current = false;
-  refs.status.current = "paused";
+export function pauseWorkoutRuntime(runtime: WorkoutRuntime, nowMs: number) {
+  runtime.pauseStarted = nowMs;
+  runtime.autoPaused = false;
+  runtime.status = "paused";
 }
 
-export function resumeWorkoutRuntime(refs: PauseTransitionRefs & {
-  idleAnchor: Ref<{ timeMs: number; distanceM: number } | null>;
-  distanceAccum: Ref<number>;
-  vehicleState: Ref<VehicleDetectState>;
-  reanchorNext: Ref<boolean>;
-  lastRawPos: Ref<LatLng | null>;
-  lastPosTime: Ref<number | null>;
-}, nowMs: number) {
-  if (refs.pauseStarted.current != null) {
-    refs.pausedAccum.current += nowMs - refs.pauseStarted.current;
-    refs.pauseStarted.current = null;
+export function resumeWorkoutRuntime(runtime: WorkoutRuntime, nowMs: number) {
+  if (runtime.pauseStarted != null) {
+    runtime.pausedAccum += nowMs - runtime.pauseStarted;
+    runtime.pauseStarted = null;
   }
-  refs.autoPaused.current = false;
-  refs.idleAnchor.current = { timeMs: nowMs, distanceM: refs.distanceAccum.current };
-  refs.vehicleState.current = initialVehicleDetectState();
-  refs.reanchorNext.current = true;
-  refs.lastRawPos.current = null;
-  refs.lastPosTime.current = null;
-  refs.status.current = "running";
+  runtime.autoPaused = false;
+  runtime.idleAnchor = { timeMs: nowMs, distanceM: runtime.distanceAccum };
+  runtime.vehicleState = initialVehicleDetectState();
+  runtime.reanchorNext = true;
+  runtime.lastRawPos = null;
+  runtime.lastPosTime = null;
+  runtime.status = "running";
 }
