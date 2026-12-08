@@ -10,7 +10,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 /**
  * 이미지 업로드(인증 필요). 세 엔드포인트 모두 같은 검증({@link ImageUploadService#validate})을 거치며
- * 크기 한도만 다르다 — 공개·비공개 10MB, 피드백 첨부 5MB.
+ * 크기 한도(공개·비공개 10MB, 피드백 첨부 5MB)와 형식 검사(피드백 첨부만)가 다르다.
  */
 @RestController
 @RequestMapping("/api/uploads")
@@ -27,7 +27,7 @@ public class ImageUploadController {
   public ResponseEntity<ImageUploadResponse> upload(
       AuthPrincipal principal,
       @RequestParam("file") MultipartFile file) {
-    imageUploadService.validate(file, ImageUploadService.IMAGE_MAX_BYTES);
+    imageUploadService.validate(file, ImageUploadService.IMAGE_MAX_BYTES, false);
     return ResponseEntity.ok(new ImageUploadResponse(imageUploadService.store(file)));
   }
 
@@ -35,7 +35,7 @@ public class ImageUploadController {
   public ResponseEntity<ImageUploadResponse> uploadFeedbackImage(
       AuthPrincipal principal,
       @RequestParam("file") MultipartFile file) {
-    imageUploadService.validate(file, ImageUploadService.FEEDBACK_IMAGE_MAX_BYTES);
+    imageUploadService.validate(file, ImageUploadService.FEEDBACK_IMAGE_MAX_BYTES, true);
     return ResponseEntity.ok(new ImageUploadResponse(imageUploadService.store(file)));
   }
 
@@ -47,7 +47,7 @@ public class ImageUploadController {
   public ResponseEntity<PrivateImageResponse> uploadPrivate(
       AuthPrincipal principal,
       @RequestParam("file") MultipartFile file) {
-    imageUploadService.validate(file, ImageUploadService.IMAGE_MAX_BYTES);
+    imageUploadService.validate(file, ImageUploadService.IMAGE_MAX_BYTES, false);
     return ResponseEntity.ok(new PrivateImageResponse(imageUploadService.storePrivate(file)));
   }
 

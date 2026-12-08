@@ -99,13 +99,13 @@ class ImageUploadServiceTest {
   }
 
   private String validateCode(MockMultipartFile f, long max) {
-    return assertThrows(ApiException.class, () -> service.validate(f, max)).code();
+    return assertThrows(ApiException.class, () -> service.validate(f, max, true)).code();
   }
 
   @Test void 검증_정상_이미지는_통과() {
-    service.validate(file("a.JPG", "image/jpeg", 10), 100);
-    service.validate(file("b.webp", "image/webp", 10), 100);
-    service.validate(file("c.gif", "image/gif", 10), 100);
+    service.validate(file("a.JPG", "image/jpeg", 10), 100, true);
+    service.validate(file("b.webp", "image/webp", 10), 100, true);
+    service.validate(file("c.gif", "image/gif", 10), 100, true);
   }
 
   @Test void 검증_빈_파일은_file_empty() {
@@ -121,5 +121,9 @@ class ImageUploadServiceTest {
     assertEquals("upload_invalid_type", validateCode(file("a.jpg", "text/html", 10), 100));
     assertEquals("upload_invalid_type", validateCode(file("a.svg", "image/jpeg", 10), 100));
     assertEquals("upload_invalid_type", validateCode(file("a.jpg", null, 10), 100));
+  }
+
+  @Test void 검증_형식을_묻지_않으면_HEIC도_통과() {
+    service.validate(file("IMG_0001.HEIC", "image/heic", 10), 100, false);
   }
 }

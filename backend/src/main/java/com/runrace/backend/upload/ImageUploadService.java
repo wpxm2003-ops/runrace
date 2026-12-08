@@ -77,16 +77,19 @@ public class ImageUploadService {
 
   /**
    * 업로드 파일 공통 검증 — 비었으면 file_empty, 한도 초과면 upload_too_large,
-   * 이미지 형식(Content-Type·확장자)이 아니면 upload_invalid_type(모두 400).
-   * 저장 Content-Type은 어차피 확장자에서 다시 도출하지만({@link #store}), 이미지가 아닌 파일이
-   * 확장자 없이 .jpg로 저장되는 것을 막는다.
+   * {@code requireImageType}이면 이미지 형식(Content-Type·확장자)이 아닐 때 upload_invalid_type(모두 400).
+   * 운동 사진·경품 이미지는 형식을 묻지 않는다 — 앱이 작은 HEIC 등은 변환 없이 그대로 올리고,
+   * 저장 Content-Type은 어차피 확장자에서 다시 도출한다({@link #store}).
    */
-  public void validate(MultipartFile file, long maxBytes) {
+  public void validate(MultipartFile file, long maxBytes, boolean requireImageType) {
     if (file == null || file.isEmpty()) {
       throw ApiException.badRequest("file_empty");
     }
     if (file.getSize() > maxBytes) {
       throw ApiException.badRequest("upload_too_large");
+    }
+    if (!requireImageType) {
+      return;
     }
     String contentType = file.getContentType();
     if (contentType == null
