@@ -3,6 +3,7 @@
 import { useNavProgress } from "@/app/_components/NavProgressProvider";
 import { useAuthUser } from "@/lib/useAuthUser";
 import { useLocale } from "@/lib/i18n";
+import { useSeoHref } from "@/lib/useSeoHref";
 import { usePathname } from "next/navigation";
 import { useMemo, type ReactNode } from "react";
 
@@ -81,13 +82,16 @@ export function BottomNavigation() {
   // 인증 복원 중에는 /my 로 보내 useRequireAuth 가 로딩을 기다리게 한다 (조기 /login 방지)
   const myHref = user || loading ? "/my" : "/login";
   const activePath = pendingHref?.split("?")[0].split("#")[0] ?? pathname;
+  // 언어별 공개 페이지(/en/guides 등)에서 홈 탭은 같은 언어의 홈으로. 나머지 탭은 앱 화면이라 그대로.
+  const seoHref = useSeoHref();
+  const homeHref = seoHref("/");
 
   const items: NavItem[] = useMemo(
     () => [
       {
         id: "home",
         label: t.nav_home,
-        href: "/",
+        href: homeHref,
         icon: ICONS.home,
         isActive: (p) => p === "/" || ["/en", "/es", "/ja", "/zh"].includes(p),
       },
@@ -120,7 +124,7 @@ export function BottomNavigation() {
         isActive: (p) => p === "/login" || p === "/my" || p.startsWith("/my/") || p === "/rivals" || p === "/shoes",
       },
     ],
-    [t, myHref],
+    [t, myHref, homeHref],
   );
 
   return (
