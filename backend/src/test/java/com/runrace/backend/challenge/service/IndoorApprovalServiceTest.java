@@ -297,6 +297,18 @@ class IndoorApprovalServiceTest {
         importedAt(RACE_END.plusDays(30)), member(open, u, null)));
   }
 
+  /** 가져오기 테스트용 진행 중 레이스 — 벽시계와 상관없이 지금 진행 중이다. */
+  private static Challenge ongoingRace() {
+    return Challenge.builder().id(10L).goalKm(BigDecimal.TEN)
+        .startAt(RACE_START).endAt(OffsetDateTime.now().plusDays(30)).build();
+  }
+
+  /** 가져오기 요청에서 activeRacesForImport로 한 번 푼 목록. */
+  private static List<ChallengeProgressService.ActiveMembership> resolved(
+      ChallengeMember me, List<ChallengeMember> all) {
+    return List.of(new ChallengeProgressService.ActiveMembership(me, all));
+  }
+
   @SuppressWarnings("unchecked")
   private void givenActiveMembers(UUID userId, ChallengeMember me, List<ChallengeMember> all) {
     org.mockito.Mockito.doAnswer(inv -> {
@@ -310,9 +322,8 @@ class IndoorApprovalServiceTest {
    * 투표자 없음: 승인 없이 바로 거리까지 반영한다. 예전에는 먼저 APPROVED로 바꾼 뒤
    * PENDING만 처리하는 반영 함수를 불러 거리가 빠졌다.
    *
-   * <p>페이서와 겨루는 1인 레이스(사람은 나뿐)가 이 경로다. 페이서 없는 1인 레이스는
-   * forEachActiveChallengeMember가 먼저 지운다(ChallengeProgressServiceTest의 deleteIfSolo 경로).
-   * 이 테스트는 그 콜백만 직접 실행해 반영 로직을 확인한다.
+   * <p>페이서와 겨루는 1인 레이스(사람은 나뿐)가 이 경로다. 페이서 없는 1인 레이스는 활성 레이스를
+   * 풀 때 먼저 지운다(ChallengeProgressServiceTest의 deleteIfSolo 경로).
    */
   @Test
   void 투표자가_없으면_바로_승인하고_거리까지_반영한다() {
@@ -320,7 +331,6 @@ class IndoorApprovalServiceTest {
     Challenge open = Challenge.builder().id(11L).goalKm(BigDecimal.TEN).pacerPaceSec(450)
         .startAt(RACE_START).endAt(OffsetDateTime.now().plusDays(30)).build();
     ChallengeMember mine = member(open, me, JOINED);
-    givenActiveMembers(me.getId(), mine, List.of(mine));
     java.util.concurrent.atomic.AtomicReference<ChallengeWorkout> saved = new java.util.concurrent.atomic.AtomicReference<>();
     when(challengeWorkoutRepository.save(any())).thenAnswer(inv -> {
       ChallengeWorkout cw = inv.getArgument(0);
@@ -331,7 +341,8 @@ class IndoorApprovalServiceTest {
     when(challengeWorkoutRepository.findById(500L)).thenAnswer(inv -> Optional.of(saved.get()));
     when(challengeRepository.getRequiredForUpdate(11L)).thenReturn(open);
 
-    service.createPendingImportApprovals(me.getId(), importedAt(JOINED.plusHours(1)), 5000);
+    service.createPendingImportApprovals(
+        me.getId(), importedAt(JOINED.plusHours(1)), 5000, resolved(mine, List.of(mine)));
 
     assertEquals(ApprovalStatus.APPROVED, saved.get().getApprovalStatus());
     verify(challengeProgressService)
@@ -341,10 +352,11 @@ class IndoorApprovalServiceTest {
   @Test
   void 참가_전에_뛴_운동을_가져오면_승인_대기를_만들지_않는다() {
     AppUser me = user("me");
-    Challenge c = race();
-    givenActiveMembers(me.getId(), member(c, me, JOINED), List.of(member(c, me, JOINED)));
+    Challenge c = ongoingRace();
+    ChallengeMember mine = member(c, me, JOINED);
 
-    service.createPendingImportApprovals(me.getId(), importedAt(JOINED.minusHours(1)), 5000);
+    service.createPendingImportApprovals(
+        me.getId(), importedAt(JOINED.minusHours(1)), 5000, resolved(mine, List.of(mine)));
 
     verify(challengeWorkoutRepository, never()).save(any());
     verifyNoInteractions(eventPublisher);
@@ -354,9 +366,8 @@ class IndoorApprovalServiceTest {
   void 참가_후에_뛴_운동을_가져오면_가져온_기록용_승인_요청을_보낸다() {
     AppUser me = user("me");
     AppUser friend = user("friend");
-    Challenge c = race();
+    Challenge c = ongoingRace();
     ChallengeMember mine = member(c, me, JOINED);
-    givenActiveMembers(me.getId(), mine, List.of(mine, member(c, friend, JOINED)));
     when(challengeWorkoutRepository.save(any())).thenAnswer(inv -> {
       ChallengeWorkout saved = inv.getArgument(0);
       return ChallengeWorkout.builder().id(5L).challenge(saved.getChallenge())
@@ -364,12 +375,36 @@ class IndoorApprovalServiceTest {
           .approvalStatus(saved.getApprovalStatus()).build();
     });
 
-    service.createPendingImportApprovals(me.getId(), importedAt(JOINED.plusHours(1)), 5000);
+    service.createPendingImportApprovals(me.getId(), importedAt(JOINED.plusHours(1)), 5000,
+        resolved(mine, List.of(mine, member(c, friend, JOINED))));
 
     var captor = org.mockito.ArgumentCaptor.forClass(WorkoutEvents.IndoorRunPendingApprovalEvent.class);
     verify(eventPublisher).publishEvent(captor.capture());
     assertTrue(captor.getValue().imported());
     assertEquals(List.of(friend.getId()), captor.getValue().voterUserIds());
+  }
+
+  /**
+   * 가져오기는 진행 중 레이스를 요청당 한 번만 푼다. 그 사이 앞 항목이 바로 반영돼(페이서 1인 레이스)
+   * 완주했거나 레이스가 끝났으면, 항목마다 다시 조회하던 때처럼 그 레이스는 건너뛴다.
+   */
+  @Test
+  void 같은_요청의_앞_항목으로_완주했거나_끝난_레이스는_건너뛴다() {
+    AppUser me = user("me");
+    Challenge finishedRace = ongoingRace();
+    ChallengeMember finished = member(finishedRace, me, JOINED);
+    finished.markFinished(OffsetDateTime.now());
+    Challenge endedRace = Challenge.builder().id(12L).goalKm(BigDecimal.TEN)
+        .startAt(RACE_START).endAt(OffsetDateTime.now().plusDays(30)).build();
+    endedRace.end();
+    ChallengeMember inEnded = member(endedRace, me, JOINED);
+
+    service.createPendingImportApprovals(me.getId(), importedAt(JOINED.plusHours(1)), 5000, List.of(
+        new ChallengeProgressService.ActiveMembership(finished, List.of(finished)),
+        new ChallengeProgressService.ActiveMembership(inEnded, List.of(inEnded))));
+
+    verify(challengeWorkoutRepository, never()).save(any());
+    verifyNoInteractions(eventPublisher);
   }
 
   @Test

@@ -1,6 +1,7 @@
 package com.runrace.backend.workout.service;
 
 import com.runrace.backend.auth.AuthPrincipal;
+import com.runrace.backend.challenge.service.ChallengeProgressService.ActiveMembership;
 import com.runrace.backend.challenge.service.IndoorApprovalService;
 import com.runrace.backend.common.ApiException;
 import com.runrace.backend.common.Distance;
@@ -25,9 +26,12 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -127,8 +131,13 @@ public class WorkoutImportService {
    * 항목을 요청 순서대로 분류한다. {@code principal}이 null이면 미리보기(저장 안 함)다.
    *
    * <p>같은 요청 안의 항목끼리도 중복·충돌을 본다(예: 삼성헬스와 Strava가 같은 러닝을 각각
-   * Health Connect에 쓴 경우). 저장 모드에서는 앞 항목이 이미 DB에 들어가 있어 조회로 잡히고,
+   * Health Connect에 쓴 경우). 저장 모드에서는 앞서 저장한 항목이 기존 기록 목록에 더해져 잡히고,
    * 미리보기에서는 앞서 "가져올 수 있음"으로 분류한 항목을 메모리에서 함께 비교한다.
+   *
+   * <p>사용자 행을 잠근 채 최대 {@link #MAX_ITEMS}건을 처리하므로 항목마다 조회하지 않는다. 기존 기록
+   * (외부 키·충돌 후보)은 요청 전체 범위로 한 번씩 읽어 두고({@link KnownRecords}) 요청 도중의 저장·삭제를
+   * 메모리에 반영한다. 진행 중 레이스·활성 신발은 첫 저장 때 한 번 푼다({@link SaveSideEffects}).
+   * 결과는 항목마다 조회하던 때와 같다.
    */
   private ImportOutcome classify(
       UUID userId, AuthPrincipal principal, AppUser user,
@@ -143,29 +152,26 @@ public class WorkoutImportService {
     long addedDistanceM = 0;
     long addedRuns = 0;
 
-    for (ImportWorkoutsRequest.Item raw : items) {
-      if (raw == null) {
-        skipped.add(new Skipped(null, null, "INVALID_ITEM"));
-        continue;
-      }
-      ParsedItem item;
-      try {
-        item = parse(raw, now);
-      } catch (InvalidItem e) {
-        skipped.add(new Skipped(raw.externalApp(), raw.externalId(), e.reason));
-        continue;
-      }
+    // 검증은 조회가 필요 없어 먼저 모두 한다 — 아래 일괄 조회의 범위(외부 ID·시간 구간)를 정하려고.
+    List<Parsed> parsedItems = parseAll(items, now);
+    KnownRecords known = KnownRecords.load(workoutSessionRepository, userId,
+        parsedItems.stream().map(Parsed::item).filter(Objects::nonNull).toList());
+    SaveSideEffects sideEffects = save ? new SaveSideEffects(userId) : null;
 
-      String key = item.externalApp() + "\n" + item.externalId();
-      if (!seenKeys.add(key)
-          || workoutSessionRepository
-              .findIdByUserIdAndExternalKey(userId, item.externalApp(), item.externalId())
-              .isPresent()) {
+    for (Parsed parsed : parsedItems) {
+      if (parsed.item() == null) {
+        skipped.add(parsed.skip());
+        continue;
+      }
+      ParsedItem item = parsed.item();
+
+      if (!seenKeys.add(externalKey(item.externalApp(), item.externalId()))
+          || known.hasExternalKey(item)) {
         skipped.add(new Skipped(item.externalApp(), item.externalId(), "DUPLICATE_EXTERNAL"));
         continue;
       }
 
-      List<Overlap> overlaps = findOverlaps(userId, item, save ? List.of() : acceptedInPreview);
+      List<Overlap> overlaps = findOverlaps(known, item, save ? List.of() : acceptedInPreview);
       if (!overlaps.isEmpty() && !replacementMatches(item, overlaps)) {
         conflicts.add(toConflict(item, overlaps));
         continue;
@@ -177,15 +183,18 @@ public class WorkoutImportService {
         continue;
       }
 
-      WorkoutSession saved = saveImported(user, item, now);
+      WorkoutSession saved = saveImported(user, item, now, sideEffects);
+      known.add(saved);
       // 사용자가 "가져온 기록으로 바꾸기"를 고른 경우 — 기존 기록을 일반 삭제와 똑같이 지운다(레이스 반영
       // 거리 차감 포함). 같은 트랜잭션이라 같은 운동이 두 번 남지 않는다. 그 기록이 세운 개인 기록은
       // 지우지 않고 방금 저장한 기록으로 옮긴다 — 가져온 기록은 경로가 없어 PB를 다시 세울 수 없다.
       for (Overlap overlap : overlaps) {
         workoutMutationService.replaceWith(principal, overlap.recordId(), saved.getId());
+        known.remove(overlap.recordId());
         addedDistanceM -= overlap.distanceM();
         addedRuns--;
       }
+      if (!overlaps.isEmpty()) sideEffects.afterDelete();
       addedDistanceM += saved.getDistanceM();
       addedRuns++;
       imported.add(new Imported(item.externalApp(), item.externalId(), saved.getId()));
@@ -198,7 +207,8 @@ public class WorkoutImportService {
         new AchievementService.Added(addedDistanceM, addedRuns));
   }
 
-  private WorkoutSession saveImported(AppUser user, ParsedItem item, OffsetDateTime now) {
+  private WorkoutSession saveImported(
+      AppUser user, ParsedItem item, OffsetDateTime now, SaveSideEffects sideEffects) {
     UUID userId = user.getId();
     WorkoutSession saved = workoutSessionRepository.save(WorkoutSession.builder()
         .user(user)
@@ -230,11 +240,140 @@ public class WorkoutImportService {
             "externalApp", item.externalApp()));
 
     // 레이스 반영은 실내런과 같은 구성원 승인 절차(그 레이스 기간·참가 이후 운동만).
-    indoorApprovalService.createPendingImportApprovals(userId, saved, item.distanceM());
+    indoorApprovalService.createPendingImportApprovals(
+        userId, saved, item.distanceM(), sideEffects.activeRaces());
 
     // 신발은 등록 이후에 뛴 운동만 귀속한다.
-    shoeService.attributeActiveShoeIfWornSince(userId, saved);
+    sideEffects.shoe().attribute(saved);
     return saved;
+  }
+
+  /**
+   * 저장 모드에서 요청 한 번 동안 재사용하는 부수효과 대상 — 진행 중 레이스(잠금·멤버 로드·1인 레이스
+   * 정리)와 활성 신발. 항목마다 풀지 않고 첫 저장 때 한 번 푼다(아무것도 저장하지 않으면 풀지 않는다).
+   *
+   * <p>기존 기록을 지우면(바꾸기) 그 기록의 레이스 거리 차감으로 끝났던 완주가 풀리거나 신발 누적
+   * 거리가 줄 수 있어 다음 저장 때 다시 푼다. 그 밖에 요청 도중 바뀔 수 있는 완주·종료는
+   * {@link IndoorApprovalService#createPendingImportApprovals}가 항목마다 거른다.
+   */
+  private final class SaveSideEffects {
+    private final UUID userId;
+    private List<ActiveMembership> activeRaces;
+    private ShoeService.ImportShoeAttribution shoe;
+
+    SaveSideEffects(UUID userId) {
+      this.userId = userId;
+    }
+
+    List<ActiveMembership> activeRaces() {
+      if (activeRaces == null) {
+        activeRaces = indoorApprovalService.activeRacesForImport(userId, OffsetDateTime.now());
+      }
+      return activeRaces;
+    }
+
+    ShoeService.ImportShoeAttribution shoe() {
+      if (shoe == null) shoe = shoeService.startImportAttribution(userId);
+      return shoe;
+    }
+
+    void afterDelete() {
+      activeRaces = null;
+      if (shoe != null) shoe.recount();
+    }
+  }
+
+  // ── 기존 기록 ─────────────────────────────────────────────────────────────
+
+  private static String externalKey(String externalApp, String externalId) {
+    return externalApp + "\n" + externalId;
+  }
+
+  /** 충돌 후보 한 건 — {@link WorkoutSessionRepository#findOverlapCandidates}의 행 또는 방금 저장한 기록. */
+  private record Candidate(
+      Long id, OffsetDateTime startedAt, OffsetDateTime endedAt, int distanceM, WorkoutType workoutType) {}
+
+  /** 충돌 후보 조회 구간 — 같은 운동 판정의 허용 오차만큼 넓힌다. 실제 판정은 규칙 클래스가 한다. */
+  private record CandidateWindow(OffsetDateTime startedFrom, OffsetDateTime from, OffsetDateTime to) {
+    static CandidateWindow of(ParsedItem item) {
+      OffsetDateTime from = item.startedAt().minus(ImportDuplicateRules.TIME_TOLERANCE).minusSeconds(1);
+      OffsetDateTime to = item.endedAt().plus(ImportDuplicateRules.TIME_TOLERANCE).plusSeconds(1);
+      // 운동 길이에 상한이 있으므로 from − 최대 운동 시간보다 먼저 시작한 운동은 [from, to)에 닿을 수 없다.
+      return new CandidateWindow(from.minusSeconds(Distance.MAX_DURATION_SEC), from, to);
+    }
+
+    /** 두 구간을 모두 덮는 구간. */
+    CandidateWindow span(CandidateWindow other) {
+      return new CandidateWindow(
+          startedFrom.isBefore(other.startedFrom) ? startedFrom : other.startedFrom,
+          from.isBefore(other.from) ? from : other.from,
+          to.isAfter(other.to) ? to : other.to);
+    }
+
+    /** findOverlapCandidates의 조건과 같다: startedFrom ≤ 시작 < to 그리고 종료 > from. */
+    boolean contains(Candidate c) {
+      return !c.startedAt().isBefore(startedFrom)
+          && c.startedAt().isBefore(to)
+          && c.endedAt().isAfter(from);
+    }
+  }
+
+  /**
+   * 이 요청이 비교할 사용자의 기존 기록 — 외부 키와 충돌 후보를 요청 전체 범위로 한 번씩만 조회한다.
+   * 저장 모드에서는 요청 도중 저장한 기록을 더하고({@link #add}) 바꾸기로 지운 기록을 빼서({@link #remove}),
+   * 항목마다 DB를 다시 조회하던 때와 같은 상태를 유지한다.
+   */
+  private static final class KnownRecords {
+    /** 외부 키(앱 + ID) → 기록 ID. */
+    private final Map<String, Long> externalKeys = new HashMap<>();
+    private final List<Candidate> candidates = new ArrayList<>();
+
+    static KnownRecords load(
+        WorkoutSessionRepository repository, UUID userId, List<ParsedItem> items) {
+      KnownRecords known = new KnownRecords();
+      if (items.isEmpty()) return known;
+
+      Set<String> externalIds = new HashSet<>();
+      for (ParsedItem item : items) externalIds.add(item.externalId());
+      for (var row : repository.findExternalKeys(userId, externalIds)) {
+        known.externalKeys.put(externalKey(row.getExternalApp(), row.getExternalId()), row.getId());
+      }
+
+      // 항목별 조회 구간을 모두 덮는 한 구간 — 각 항목의 후보는 이 결과 안에 모두 있다.
+      CandidateWindow all = items.stream().map(CandidateWindow::of)
+          .reduce(CandidateWindow::span).orElseThrow();
+      for (var c : repository.findOverlapCandidates(userId, all.startedFrom(), all.from(), all.to())) {
+        known.candidates.add(new Candidate(
+            c.getId(), c.getStartedAt(), c.getEndedAt(), c.getDistanceM(), c.getWorkoutType()));
+      }
+      return known;
+    }
+
+    boolean hasExternalKey(ParsedItem item) {
+      return externalKeys.containsKey(externalKey(item.externalApp(), item.externalId()));
+    }
+
+    /** 이 구간의 충돌 후보 — 조회와 같은 순서(시작 시각순). */
+    List<Candidate> candidatesIn(CandidateWindow window) {
+      return candidates.stream()
+          .filter(window::contains)
+          .sorted(Comparator.comparing((Candidate c) -> c.startedAt().toInstant())
+              .thenComparing(Candidate::id))
+          .toList();
+    }
+
+    /** 요청 도중 저장한 기록 — 다음 항목이 조회로 보던 것과 같게 더한다. */
+    void add(WorkoutSession saved) {
+      candidates.add(new Candidate(saved.getId(), saved.getStartedAt(), saved.getEndedAt(),
+          saved.getDistanceM(), saved.getWorkoutType()));
+      externalKeys.put(externalKey(saved.getExternalApp(), saved.getExternalId()), saved.getId());
+    }
+
+    /** 바꾸기로 지운 기록 — 다음 항목의 중복·충돌 비교에서 뺀다. */
+    void remove(Long recordId) {
+      candidates.removeIf(c -> c.id().equals(recordId));
+      externalKeys.values().removeIf(recordId::equals);
+    }
   }
 
   // ── 충돌 판정 ─────────────────────────────────────────────────────────────
@@ -246,20 +385,16 @@ public class WorkoutImportService {
   /** 미리보기에서 앞서 "가져올 수 있음"으로 분류한 같은 요청의 항목. */
   private record Accepted(ParsedItem item) {}
 
-  private List<Overlap> findOverlaps(UUID userId, ParsedItem item, List<Accepted> batch) {
-    // 같은 운동 판정의 허용 오차만큼 넓혀 후보를 찾는다. 실제 판정은 규칙 클래스가 한다.
-    OffsetDateTime from = item.startedAt().minus(ImportDuplicateRules.TIME_TOLERANCE).minusSeconds(1);
-    OffsetDateTime to = item.endedAt().plus(ImportDuplicateRules.TIME_TOLERANCE).plusSeconds(1);
-    OffsetDateTime startedFrom = from.minusSeconds(Distance.MAX_DURATION_SEC);
-
+  private static List<Overlap> findOverlaps(
+      KnownRecords known, ParsedItem item, List<Accepted> batch) {
     List<Overlap> out = new ArrayList<>();
-    for (var c : workoutSessionRepository.findOverlapCandidates(userId, startedFrom, from, to)) {
+    for (Candidate c : known.candidatesIn(CandidateWindow.of(item))) {
       ImportDuplicateRules.Verdict verdict = ImportDuplicateRules.judge(
           item.startedAt(), item.endedAt(), item.distanceM(),
-          c.getStartedAt(), c.getEndedAt(), c.getDistanceM());
+          c.startedAt(), c.endedAt(), c.distanceM());
       if (verdict != ImportDuplicateRules.Verdict.NONE) {
-        out.add(new Overlap(c.getId(), verdict.name(), c.getWorkoutType().name(),
-            c.getStartedAt(), c.getEndedAt(), c.getDistanceM()));
+        out.add(new Overlap(c.id(), verdict.name(), c.workoutType().name(),
+            c.startedAt(), c.endedAt(), c.distanceM()));
       }
     }
     for (Accepted a : batch) {
@@ -315,6 +450,26 @@ public class WorkoutImportService {
       int distanceM,
       int calories,
       Set<Long> replaceWorkoutIds) {}
+
+  /** 항목 하나의 검증 결과 — {@code item}이 null이면 {@code skip}이 건너뛴 이유다. */
+  private record Parsed(ParsedItem item, Skipped skip) {}
+
+  /** 요청 순서대로 모든 항목을 검증한다. 잘못된 항목은 그 항목만 건너뛴다. */
+  private static List<Parsed> parseAll(List<ImportWorkoutsRequest.Item> items, OffsetDateTime now) {
+    List<Parsed> out = new ArrayList<>(items.size());
+    for (ImportWorkoutsRequest.Item raw : items) {
+      if (raw == null) {
+        out.add(new Parsed(null, new Skipped(null, null, "INVALID_ITEM")));
+        continue;
+      }
+      try {
+        out.add(new Parsed(parse(raw, now), null));
+      } catch (InvalidItem e) {
+        out.add(new Parsed(null, new Skipped(raw.externalApp(), raw.externalId(), e.reason)));
+      }
+    }
+    return out;
+  }
 
   /** 항목 하나가 잘못됐을 때 — 요청 전체를 실패시키지 않고 그 항목만 건너뛴다. */
   static final class InvalidItem extends Exception {
