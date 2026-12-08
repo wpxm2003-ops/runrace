@@ -77,6 +77,22 @@ describe("ChallengeLeaderboard with a pacer bot", () => {
     expect(screen.getByText("최종 8.0km · 하루 4km씩 · 순위 밖")).toBeTruthy();
   });
 
+  it("does not call a solo runner the winner when the pacer beat them", () => {
+    render(
+      <ChallengeLeaderboard
+        members={[member("me", 5, 1)]}
+        goalKm={10}
+        hasStarted
+        hasEnded
+        myUserId="me"
+        pacer={{ ...PACER, totalKm: "8.000", progressPercent: "80.0" }}
+      />,
+    );
+    expect(screen.queryByText(/우승입니다/)).toBeNull();
+    expect(screen.getByText(`🤖 페이서(7'30"/km)까지 3.00 km! 다음 레이스에서 따라잡아요.`))
+      .toBeTruthy();
+  });
+
   it("renders no pacer row when the race has none", () => {
     render(
       <ChallengeLeaderboard

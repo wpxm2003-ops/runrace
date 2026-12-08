@@ -407,7 +407,8 @@ export const ChallengeLeaderboard = memo(function ChallengeLeaderboard({
     <Card className="mt-6">
       <div className="text-base font-semibold">{heading}</div>
       <div className="mt-4">
-        {hasEnded && myUserId ? (
+        {/* 사람이 나 혼자인 페이서 레이스는 1위가 곧 우승이 아니다 — 승부는 PacerResult 한 줄이 말한다. */}
+        {hasEnded && myUserId && !(pacer && members.length === 1) ? (
           <ResultSummary members={members} myUserId={myUserId} unit={unit} />
         ) : null}
         {hasEnded && me && pacer ? <PacerResult me={me} pacer={pacer} /> : null}
