@@ -270,6 +270,20 @@ class WorkoutImportServiceTest {
     assertTrue(outcome.response().conflicts().isEmpty());
   }
 
+  /** 성과 판정용 순증가분 — 새로 저장한 기록 합에서 바꾸기로 지운 기록을 뺀다. */
+  @Test
+  void 누적_성과용_순증가분은_바꾸기로_지운_기록을_뺀다() {
+    OffsetDateTime start = hoursAgo(2);
+    when(workoutRepository.findOverlapCandidates(eq(userId), any(), any(), any())).thenReturn(List.of(
+        new Candidate(7L, start, start.plusMinutes(50), 10_000, WorkoutType.GPS)));
+
+    var outcome = service.importWorkouts(principal, req(
+        replacing(item(SHEALTH, "hc-1", start, 50, 10_200), List.of(7L)),
+        item(SHEALTH, "hc-2", hoursAgo(30), 30, 5_000)));
+
+    assertEquals(new AchievementService.Added(5_200, 1), outcome.added());
+  }
+
   @Test
   void 바꿀_대상이_지금의_충돌_상대와_다르면_지우지_않고_다시_충돌로_돌려준다() {
     OffsetDateTime start = hoursAgo(2);

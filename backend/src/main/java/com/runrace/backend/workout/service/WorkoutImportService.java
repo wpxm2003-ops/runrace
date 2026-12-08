@@ -82,10 +82,12 @@ public class WorkoutImportService {
   private final ActivityHistoryService activityHistoryService;
 
   /**
-   * 가져오기 결과와, 성과 판정에 쓸 이번 요청의 가장 최근 운동(새로 저장한 것이 없으면 null).
+   * 가져오기 결과와, 성과 판정에 쓸 이번 요청의 가장 최근 운동(새로 저장한 것이 없으면 null)과
+   * 이번 요청이 누적 기록에 더한 순증가분(새로 저장한 기록 − 바꾸기로 지운 기록).
    * 성과 판정은 저장 트랜잭션 밖에서 호출자가 한다(GPS·실내런 저장과 같은 이유).
    */
-  public record ImportOutcome(ImportWorkoutsResponse response, WorkoutSession latestImported) {}
+  public record ImportOutcome(
+      ImportWorkoutsResponse response, WorkoutSession latestImported, AchievementService.Added added) {}
 
   /** 저장하지 않고 분류만 한다 — "가져올 운동 N건" 배너와 목록용. */
   @Transactional(readOnly = true)
@@ -138,6 +140,8 @@ public class WorkoutImportService {
     Set<String> seenKeys = new HashSet<>();
     List<Accepted> acceptedInPreview = new ArrayList<>();
     WorkoutSession latest = null;
+    long addedDistanceM = 0;
+    long addedRuns = 0;
 
     for (ImportWorkoutsRequest.Item raw : items) {
       if (raw == null) {
@@ -179,14 +183,19 @@ public class WorkoutImportService {
       // 지우지 않고 방금 저장한 기록으로 옮긴다 — 가져온 기록은 경로가 없어 PB를 다시 세울 수 없다.
       for (Overlap overlap : overlaps) {
         workoutMutationService.replaceWith(principal, overlap.recordId(), saved.getId());
+        addedDistanceM -= overlap.distanceM();
+        addedRuns--;
       }
+      addedDistanceM += saved.getDistanceM();
+      addedRuns++;
       imported.add(new Imported(item.externalApp(), item.externalId(), saved.getId()));
       if (latest == null || saved.getStartedAt().isAfter(latest.getStartedAt())) {
         latest = saved;
       }
     }
     return new ImportOutcome(
-        new ImportWorkoutsResponse(imported, skipped, conflicts, List.of()), latest);
+        new ImportWorkoutsResponse(imported, skipped, conflicts, List.of()), latest,
+        new AchievementService.Added(addedDistanceM, addedRuns));
   }
 
   private WorkoutSession saveImported(AppUser user, ParsedItem item, OffsetDateTime now) {

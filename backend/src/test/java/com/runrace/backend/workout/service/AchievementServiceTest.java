@@ -282,6 +282,60 @@ class AchievementServiceTest {
     }
   }
 
+  /**
+   * 가져오기는 여러 운동을 저장한 뒤 가장 최근 운동으로 한 번만 판정한다. 누적 마일스톤은 묶음 전체의
+   * 순증가분으로 봐야 묶음 중간 운동이 넘긴 100km·10회가 영영 사라지지 않는다.
+   */
+  @Nested class 가져오기_묶음 {
+
+    private Long valueOf(List<Achievement> list, String code) {
+      return list.stream().filter(a -> a.code().equals(code)).findFirst()
+          .map(Achievement::value).orElse(null);
+    }
+
+    @Test void 묶음_중간에_100km를_넘겨도_TOTAL_DISTANCE() {
+      // 92km → (9km, 3km 두 건 가져옴) → 104km. 마지막 운동만 보면 직전이 101km라 놓친다.
+      stubSummary(30, 104_000);
+      var result = service.evaluate(userId, run(3_000), new AchievementService.Added(12_000, 2));
+      assertEquals(100L, valueOf(result, "TOTAL_DISTANCE"));
+    }
+
+    @Test void 묶음이_10회를_건너뛰어도_TOTAL_RUNS() {
+      // 9회 → 3건 가져옴 → 12회. 정확히 10회인 순간의 판정이 없다.
+      stubSummary(12, 80_000);
+      var result = service.evaluate(userId, run(5_000), new AchievementService.Added(15_000, 3));
+      assertEquals(10L, valueOf(result, "TOTAL_RUNS"));
+    }
+
+    @Test void 한_번에_여러_마일스톤을_넘으면_가장_높은_하나만() {
+      // 70km·5회 → 30일치 백필 → 320km·55회
+      stubSummary(55, 320_000);
+      var result = service.evaluate(userId, run(5_000), new AchievementService.Added(250_000, 50));
+      assertEquals(300L, valueOf(result, "TOTAL_DISTANCE"));
+      assertEquals(50L, valueOf(result, "TOTAL_RUNS"));
+    }
+
+    @Test void 바꾸기로_지운_기록은_빼고_봐서_이미_넘은_마일스톤을_다시_띄우지_않는다() {
+      // 100.5km(10km GPS 포함)에서 그 10km를 가져온 10.2km로 바꿨다 → 100.7km. 순증가는 0.2km·0회.
+      stubSummary(30, 100_700);
+      var result = service.evaluate(userId, run(10_200), new AchievementService.Added(200, 0));
+      assertFalse(codes(result).contains("TOTAL_DISTANCE"));
+      assertFalse(codes(result).contains("TOTAL_RUNS"));
+    }
+
+    @Test void 기준_운동이_짧아도_묶음이_의미_있으면_판정한다() {
+      stubSummary(30, 101_000);
+      var result = service.evaluate(userId, run(200), new AchievementService.Added(12_000, 3));
+      assertEquals(100L, valueOf(result, "TOTAL_DISTANCE"));
+    }
+
+    @Test void 단건_저장은_그_운동_하나만큼_더한_것으로_본다() {
+      // 기존 판정과 같다 — 직전 96km에서 5km로 101km.
+      stubSummary(30, 101_000);
+      assertEquals(100L, valueOf(service.evaluate(userId, run(5_000)), "TOTAL_DISTANCE"));
+    }
+  }
+
   @Nested class 크루 {
 
     private void stubCrew(BigDecimal monthGoalKm, int memberCount,

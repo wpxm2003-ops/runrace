@@ -206,11 +206,12 @@ public class WorkoutController {
 
     // 저장 트랜잭션은 이미 커밋됐다. 성과 판정 실패로 500을 내면 클라이언트가 재시도해도
     // 모두 "이미 가져옴"으로 건너뛰어 결과를 잃으므로, 실패는 삼키고 저장 결과를 돌려준다.
-    // 여러 건을 한꺼번에 가져와도 성과는 가장 최근 운동 기준으로 한 번만 판정한다
-    // (누적 거리·횟수 마일스톤은 이미 모두 저장된 상태를 본다). PB는 구간 기록이 없어 판정하지 않는다.
+    // 여러 건을 한꺼번에 가져와도 성과는 가장 최근 운동 기준으로 한 번만 판정하되, 누적 거리·횟수
+    // 마일스톤은 이번 요청 전체의 순증가분으로 본다 — 묶음 중간에 100km·10회를 넘겨도 한 번 뜬다.
+    // PB는 구간 기록이 없어 판정하지 않는다.
     List<Achievement> achievements = List.of();
     try {
-      achievements = achievementService.evaluate(principal.userId(), latest);
+      achievements = achievementService.evaluate(principal.userId(), latest, outcome.added());
     } catch (RuntimeException e) {
       log.error("가져오기 성과 판정 실패 — 저장은 완료됨 (workoutId={})", latest.getId(), e);
     }
