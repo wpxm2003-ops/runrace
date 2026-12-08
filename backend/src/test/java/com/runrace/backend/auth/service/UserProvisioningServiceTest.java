@@ -136,7 +136,7 @@ class UserProvisioningServiceTest {
       Optional<AppUser> result = service.updateIfPresent(firebaseUid, "e@x.com", "이름", "google");
 
       assertTrue(result.isEmpty());
-      verify(appUserRepository, never()).findByEmailForUpdate(any());
+      verify(appUserRepository, never()).findMergeTargetByEmailForUpdate(any());
       verify(userInsertTx, never()).insert(any());
     }
   }
@@ -147,7 +147,7 @@ class UserProvisioningServiceTest {
     @Test void 검증된이메일로_기존계정있으면_병합() {
       when(appUserRepository.findByFirebaseUidForUpdate(firebaseUid)).thenReturn(Optional.empty());
       AppUser byEmail = existing("shared@x.com", "기존", "google");
-      when(appUserRepository.findByEmailForUpdate("shared@x.com")).thenReturn(Optional.of(byEmail));
+      when(appUserRepository.findMergeTargetByEmailForUpdate("shared@x.com")).thenReturn(Optional.of(byEmail));
       when(appUserRepository.save(byEmail)).thenReturn(byEmail);
 
       AppUser result = service.upsert(firebaseUid, "shared@x.com", "새이름", "google", true, "ko");
@@ -165,7 +165,7 @@ class UserProvisioningServiceTest {
 
       service.upsert(firebaseUid, "shared@x.com", "새이름", "google", false, "ko");
 
-      verify(appUserRepository, never()).findByEmailForUpdate(any());
+      verify(appUserRepository, never()).findMergeTargetByEmailForUpdate(any());
       verify(userInsertTx).insert(any());
     }
 
@@ -178,7 +178,7 @@ class UserProvisioningServiceTest {
       AppUser result = service.upsert(firebaseUid, null, "새이름", "google", false, "ko");
 
       assertSame(created, result);
-      verify(appUserRepository, never()).findByEmailForUpdate(any());
+      verify(appUserRepository, never()).findMergeTargetByEmailForUpdate(any());
     }
   }
 

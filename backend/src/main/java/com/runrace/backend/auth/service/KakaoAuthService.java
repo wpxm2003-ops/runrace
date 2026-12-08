@@ -116,7 +116,7 @@ public class KakaoAuthService {
    */
   private String mergeLoginByVerifiedEmail(KakaoUser kakaoUser) throws Exception {
     if (kakaoUser.email() == null || !kakaoUser.emailVerified()) return null;
-    AppUser existing = appUserRepository.findByEmail(kakaoUser.email()).orElse(null);
+    AppUser existing = appUserRepository.findMergeTargetByEmail(kakaoUser.email()).orElse(null);
     if (existing == null) return null;
 
     log.info("Kakao login merged into existing account [{}] by email", existing.getFirebaseUid());

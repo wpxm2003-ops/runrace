@@ -79,9 +79,10 @@ class WorkoutImportPostgresTest {
   }
 
   @Test
-  void migrationIsLatestAndExistingRowsKeepDefaults() {
-    assertEquals("80", jdbc.queryForObject(
-        "select max(version::int)::text from flyway_schema_history where success", String.class));
+  void migrationV80AppliedAndExistingRowsKeepDefaults() {
+    // 최신 번호를 고정하면 마이그레이션이 하나 늘 때마다 깨진다 — V80이 성공 적용됐는지만 본다.
+    assertEquals(Boolean.TRUE, jdbc.queryForObject(
+        "select bool_and(success) from flyway_schema_history where version = '80'", Boolean.class));
     UUID user = insertUser();
     long id = insertWorkout(user, "GPS", null, null, null, false);
     assertEquals(0, jdbc.queryForObject(

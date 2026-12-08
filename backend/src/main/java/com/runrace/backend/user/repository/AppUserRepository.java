@@ -7,6 +7,8 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -18,7 +20,7 @@ public interface AppUserRepository
     extends JpaRepository<AppUser, UUID>, AppUserRepositoryCustom {
 
   @Query("select u from AppUser u where u.withdrawnAt is null order by u.createdAt desc")
-  List<AppUser> findRecentActiveUsers(org.springframework.data.domain.Pageable pageable);
+  List<AppUser> findRecentActiveUsers(Pageable pageable);
 
   /**
    * 사용자 행을 잠그고 조회 — "이 사용자의 X를 세어보고 한도 미만이면 하나 더 만든다" 류의
@@ -39,12 +41,39 @@ public interface AppUserRepository
   @Query("select u from AppUser u where u.firebaseUid = :firebaseUid")
   Optional<AppUser> findByFirebaseUidForUpdate(@Param("firebaseUid") String firebaseUid);
 
-  Optional<AppUser> findByEmail(String email);
+  /** 같은 이메일의 활성 계정, 가입 순(동시각이면 id 순) — 병합 대상을 늘 같은 한 건으로 고르기 위한 순서. */
+  String ACTIVE_BY_EMAIL_OLDEST_FIRST = """
+      select u from AppUser u
+      where u.email = :email and u.withdrawnAt is null
+      order by u.createdAt asc, u.id asc
+      """;
 
-  /** 검증된 이메일 계정 병합도 같은 사용자 행의 탈퇴·설정 변경과 직렬화한다. */
+  @Query(ACTIVE_BY_EMAIL_OLDEST_FIRST)
+  List<AppUser> findActiveByEmailOldestFirst(@Param("email") String email, Pageable pageable);
+
   @Lock(LockModeType.PESSIMISTIC_WRITE)
-  @Query("select u from AppUser u where u.email = :email")
-  Optional<AppUser> findByEmailForUpdate(@Param("email") String email);
+  @Query(ACTIVE_BY_EMAIL_OLDEST_FIRST)
+  List<AppUser> findActiveByEmailOldestFirstForUpdate(
+      @Param("email") String email, Pageable pageable);
+
+  /**
+   * 이메일 병합 대상 — 같은 이메일의 활성 계정 중 가장 먼저 가입한 1건(카카오 로그인 병합용).
+   *
+   * <p>users.email은 유니크가 아니다. 미검증 이메일(예: 카카오 is_email_verified=false)로 들어오면
+   * 병합 없이 새 계정을 만들어 같은 이메일 행이 여럿일 수 있는데, 예전 단건 조회는 그때
+   * IncorrectResultSizeDataAccessException으로 로그인 자체를 실패시켰다.
+   */
+  default Optional<AppUser> findMergeTargetByEmail(String email) {
+    return findActiveByEmailOldestFirst(email, PageRequest.ofSize(1)).stream().findFirst();
+  }
+
+  /**
+   * {@link #findMergeTargetByEmail}의 잠금 조회 — 검증된 이메일 계정 병합(Firebase 로그인)이
+   * 같은 사용자 행의 탈퇴·설정 변경과 직렬화되도록 고른 한 건만 잠근다.
+   */
+  default Optional<AppUser> findMergeTargetByEmailForUpdate(String email) {
+    return findActiveByEmailOldestFirstForUpdate(email, PageRequest.ofSize(1)).stream().findFirst();
+  }
 
   /** 자체 JWT의 주체가 현재도 같은 활성 계정인지 중앙 인증 필터에서 확인한다. */
   boolean existsByIdAndFirebaseUidAndWithdrawnAtIsNull(UUID id, String firebaseUid);
