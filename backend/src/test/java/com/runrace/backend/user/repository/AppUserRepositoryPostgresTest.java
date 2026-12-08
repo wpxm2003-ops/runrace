@@ -113,6 +113,22 @@ class AppUserRepositoryPostgresTest {
     assertTrue(String.join("\n", plan).contains("idx_users_email"), String.join("\n", plan));
   }
 
+  // ── 푸시 수신자 정보(수신 선호·언어 한 번에) ────────────────────
+
+  @Test
+  void pushRecipientReadsPreferenceAndLanguageInOneRow() {
+    UUID on = insertUser(null, T0, null);
+    UUID off = insertUser(null, T0, null);
+    jdbc.update("update users set push_enabled = true, lang_cd = 'ja' where id = ?", on);
+    jdbc.update("update users set push_enabled = false, lang_cd = 'en' where id = ?", off);
+
+    assertEquals(new AppUserRepositoryCustom.PushRecipient(true, "ja"),
+        repository.findPushRecipient(on).orElseThrow());
+    assertEquals(new AppUserRepositoryCustom.PushRecipient(false, "en"),
+        repository.findPushRecipient(off).orElseThrow());
+    assertTrue(repository.findPushRecipient(UUID.randomUUID()).isEmpty());
+  }
+
   private UUID insertUser(String email, OffsetDateTime createdAt, OffsetDateTime withdrawnAt) {
     UUID id = UUID.randomUUID();
     jdbc.update("""

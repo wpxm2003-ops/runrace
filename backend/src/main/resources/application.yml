@@ -32,6 +32,11 @@ spring:
     open-in-view: false
   flyway:
     enabled: true
+  task:
+    execution:
+      # 푸시 전용 실행기(PushAsyncConfig)가 있어도 Boot 기본 실행기(applicationTaskExecutor)를 유지한다.
+      # 없으면 이름 없는 @Async가 포화 시 버리는 푸시 실행기로 흘러든다.
+      mode: force
   servlet:
     multipart:
       max-file-size: 10MB

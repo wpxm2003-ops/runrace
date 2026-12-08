@@ -13,6 +13,7 @@ import com.runrace.backend.push.domain.DeviceToken;
 import com.runrace.backend.push.domain.SystemPushHistory;
 import com.runrace.backend.push.repository.DeviceTokenRepository;
 import com.runrace.backend.user.repository.AppUserRepository;
+import com.runrace.backend.user.repository.AppUserRepositoryCustom.PushRecipient;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -70,8 +71,12 @@ public class PushService {
    */
   private void send(UUID userId, String titleKey, String bodyKey, String link, String pushType, String... args) {
     if (FirebaseApp.getApps().isEmpty()) return;
-    if (!appUserRepository.findPushEnabledById(userId).orElse(true)) return;
-    Locale locale = localeOf(userId);
+    // 수신 선호와 언어를 한 번에 읽는다(예전에는 수신 선호 2번 + 언어 1번, 수신자당 3쿼리).
+    PushRecipient recipient =
+        appUserRepository.findPushRecipient(userId).orElse(PushRecipient.UNKNOWN);
+    // 알림을 끈 사용자에게는 모든 푸시(이벤트·리텐션)를 보내지 않는다.
+    if (!recipient.pushEnabled()) return;
+    Locale locale = Locale.forLanguageTag(recipient.langCd() != null ? recipient.langCd() : "ko");
     String title = render(titleKey, locale, args.length > 0 ? args[0] : null);
     String body = render(bodyKey, locale, args);
     int sent = sendToUserTokens(userId, title, body, link, analyticsType(pushType, titleKey));
@@ -99,10 +104,6 @@ public class PushService {
         : titleKey;
   }
 
-  private Locale localeOf(UUID userId) {
-    return Locale.forLanguageTag(appUserRepository.findLangCdById(userId).orElse("ko"));
-  }
-
   /** {i} 자리표시자를 args[i](non-null)로 치환. MessageFormat 미사용(애포스트로피 이스케이프 불필요). */
   private String render(String key, Locale locale, String... args) {
     String msg = messageSource.getMessage(key, null, locale);
@@ -112,11 +113,13 @@ public class PushService {
     return msg;
   }
 
-  /** @return FCM 접수에 성공한 토큰 수(실제 전송된 건수). 0이면 전송 대상 없음. */
+  /**
+   * 이 사용자의 모든 기기 토큰으로 보낸다. 수신 선호 게이트는 호출 측({@link #send})이 이미 통과시켰다.
+   *
+   * @return FCM 접수에 성공한 토큰 수(실제 전송된 건수). 0이면 전송 대상 없음.
+   */
   int sendToUserTokens(UUID userId, String title, String body, String link, String type) {
     if (FirebaseApp.getApps().isEmpty()) return 0;
-    // 알림을 끈 사용자에게는 모든 푸시(이벤트·리텐션)를 보내지 않는다.
-    if (!appUserRepository.findPushEnabledById(userId).orElse(true)) return 0;
     List<DeviceToken> tokens = deviceTokenRepository.findAllByUserId(userId);
     int sent = 0;
     for (DeviceToken t : tokens) {

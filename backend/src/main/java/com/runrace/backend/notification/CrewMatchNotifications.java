@@ -1,9 +1,11 @@
 package com.runrace.backend.notification;
 
+import com.runrace.backend.config.PushAsyncConfig;
 import com.runrace.backend.event.CrewMatchEvents;
 import com.runrace.backend.push.service.PushService;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -17,6 +19,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class CrewMatchNotifications {
   private final PushService pushService;
 
+  @Async(PushAsyncConfig.PUSH_EXECUTOR)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
   public void onChallengeReceived(CrewMatchEvents.ChallengeReceived event) {
     pushService.sendLocalized(
@@ -27,6 +30,7 @@ public class CrewMatchNotifications {
         NotificationLinks.matchLink(event.matchId()));
   }
 
+  @Async(PushAsyncConfig.PUSH_EXECUTOR)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
   public void onMatchConfirmed(CrewMatchEvents.MatchConfirmed event) {
     for (var receiver : event.receivers()) {
@@ -39,6 +43,7 @@ public class CrewMatchNotifications {
     }
   }
 
+  @Async(PushAsyncConfig.PUSH_EXECUTOR)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
   public void onMatchEnded(CrewMatchEvents.MatchEnded event) {
     for (var receiver : event.receivers()) {
@@ -56,6 +61,7 @@ public class CrewMatchNotifications {
     }
   }
 
+  @Async(PushAsyncConfig.PUSH_EXECUTOR)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
   public void onMatchOvertake(CrewMatchEvents.MatchOvertake event) {
     for (UUID userId : event.overtakenUserIds()) {
@@ -68,6 +74,7 @@ public class CrewMatchNotifications {
     }
   }
 
+  @Async(PushAsyncConfig.PUSH_EXECUTOR)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
   public void onChallengeDeclined(CrewMatchEvents.ChallengeDeclined event) {
     pushService.sendLocalized(

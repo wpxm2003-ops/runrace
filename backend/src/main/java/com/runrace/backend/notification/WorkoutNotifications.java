@@ -1,6 +1,7 @@
 package com.runrace.backend.notification;
 
 import com.runrace.backend.activity.domain.UserTimeZones;
+import com.runrace.backend.config.PushAsyncConfig;
 import com.runrace.backend.event.WorkoutEvents;
 import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
 import com.runrace.backend.push.repository.SystemPushHistoryRepository;
@@ -17,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -37,6 +39,7 @@ public class WorkoutNotifications {
   private final SystemPushHistoryRepository systemPushHistoryRepository;
   private final AppUserRepository appUserRepository;
 
+  @Async(PushAsyncConfig.PUSH_EXECUTOR)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
   public void onIndoorRunPendingApproval(WorkoutEvents.IndoorRunPendingApprovalEvent event) {
     String name = event.submitterNickname() != null ? event.submitterNickname() : "";
@@ -47,6 +50,7 @@ public class WorkoutNotifications {
     }
   }
 
+  @Async(PushAsyncConfig.PUSH_EXECUTOR)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
   public void onIndoorRunApproved(WorkoutEvents.IndoorRunApprovedEvent event) {
     pushService.sendLocalized(
@@ -58,6 +62,7 @@ public class WorkoutNotifications {
    * 같은 라이벌의 알림은 하루 1회로 제한한다. "하루"는 받는 사람의 시간대(users.time_zone) 기준
    * 자정부터다 — 서버 JVM 시간대로 자르면 해외 사용자는 현지 낮에 한도가 초기화된다.
    */
+  @Async(PushAsyncConfig.PUSH_EXECUTOR)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
   public void onWorkoutSaved(WorkoutEvents.WorkoutSavedEvent event) {
     var toNotify = rivalRepository.findUserIdsWhoHaveMeAsRival(event.userId());
@@ -124,6 +129,7 @@ public class WorkoutNotifications {
    * 활성 신발이 교체 목표 거리에 도달하면 소유자에게 교체 권장 푸시를 보낸다.
    * 같은 신발에 대해서는 1회만 발송한다.
    */
+  @Async(PushAsyncConfig.PUSH_EXECUTOR)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
   public void onShoeReplacementDue(WorkoutEvents.ShoeReplacementDueEvent event) {
     String pushType = "shoe_replace:" + event.shoeId();
