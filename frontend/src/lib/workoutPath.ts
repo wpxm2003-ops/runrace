@@ -27,7 +27,7 @@ export function haversineMeters(a: LatLng, b: LatLng): number {
   return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(h));
 }
 
-export const MAP_GAP_THRESHOLD_M = 120;
+const MAP_GAP_THRESHOLD_M = 120;
 
 export function isPathBreak(previous: LatLng, current: LatLng, threshold = MAP_GAP_THRESHOLD_M) {
   return current.breakBefore === true || haversineMeters(previous, current) > threshold;
@@ -37,6 +37,7 @@ export function creditedSegmentMeters(previous: LatLng, current: LatLng, thresho
   return isPathBreak(previous, current, threshold) ? 0 : haversineMeters(previous, current);
 }
 
+/** 끊김 구간까지 직선으로 더한 원거리. 앱 코드는 credited 버전을 쓰며, 이건 테스트의 비교 기준용이다. */
 export function pathDistanceMeters(points: LatLng[]): number {
   let sum = 0;
   for (let i = 1; i < points.length; i++) sum += haversineMeters(points[i - 1], points[i]);

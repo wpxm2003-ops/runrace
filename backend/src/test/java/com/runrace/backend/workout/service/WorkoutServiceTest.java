@@ -25,24 +25,24 @@ class WorkoutServiceTest {
 
   @Nested class AvgPaceSecPerKm {
     @Test void km당_5분이면_300초_per_km() {
-      assertEquals(300, WorkoutService.avgPaceSecPerKm(1000, 300));
+      assertEquals(300, WorkoutInputValidation.avgPaceSecPerKm(1000, 300));
     }
 
     @Test void km당_5분_30분_러닝이면_360초_페이스() {
-      assertEquals(360, WorkoutService.avgPaceSecPerKm(5000, 1800));
+      assertEquals(360, WorkoutInputValidation.avgPaceSecPerKm(5000, 1800));
     }
 
     @Test void 거리_10m_미만이면_null() {
-      assertNull(WorkoutService.avgPaceSecPerKm(9, 300));
+      assertNull(WorkoutInputValidation.avgPaceSecPerKm(9, 300));
     }
 
     @Test void 거리_정확히_10m이면_계산() {
       // 10m 10초 → 1000m 1000초
-      assertEquals(1000, WorkoutService.avgPaceSecPerKm(10, 10));
+      assertEquals(1000, WorkoutInputValidation.avgPaceSecPerKm(10, 10));
     }
 
     @Test void 거리_0이면_null() {
-      assertNull(WorkoutService.avgPaceSecPerKm(0, 300));
+      assertNull(WorkoutInputValidation.avgPaceSecPerKm(0, 300));
     }
   }
 

@@ -106,6 +106,14 @@ public class CrewMatch {
     }
   }
 
+  /**
+   * PENDING 도전장이 아직 살아있는가 — 시작일시 전까지만 수락할 수 있다
+   * (레이스의 "시작 전까지만 참가 가능" 원칙과 동일). start_at이 없는 행(레거시)은 만료로 본다.
+   */
+  public boolean isAlivePending(OffsetDateTime now) {
+    return status == Status.PENDING && startAt != null && now.isBefore(startAt);
+  }
+
   public boolean involves(Long crewId) {
     return challengerCrew.getId().equals(crewId) || opponentCrew.getId().equals(crewId);
   }

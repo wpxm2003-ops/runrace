@@ -84,8 +84,7 @@ public class CrewMatchQueryService {
     RosterBoard board = buildRosterBoard(match, meId, now);
     boolean myCrewIsChallenger = match.getChallengerCrew().getId().equals(myCrewId);
     boolean isLeader = membership.getCrew().isLeader(meId);
-    boolean alivePending = match.getStatus() == CrewMatch.Status.PENDING
-        && isAlivePending(match, now);
+    boolean alivePending = match.isAlivePending(now);
     return new CrewMatchDetailResponse(
         match.getId(), derivedStatus(match, now),
         match.getChallengerCrew().getName(), match.getOpponentCrew().getName(),
@@ -123,7 +122,11 @@ public class CrewMatchQueryService {
           ? match.getChallengerDistanceM() : match.getOpponentDistanceM();
       opponentDistance = myCrewIsChallenger
           ? match.getOpponentDistanceM() : match.getChallengerDistanceM();
-    } else if (match.getStartAt() != null) {
+    } else if (match.getStatus() == CrewMatch.Status.ACCEPTED
+        && !match.isEnded()
+        && match.getStartAt() != null) {
+      // 진행 중인 수락 매치만 실시간 합산한다. 거절·만료된 도전장은 뛴 거리가 없으니 0으로 두고,
+      // 기록 목록에서 행마다 로스터·운동을 조회하지 않게 한다(N+1 방지).
       List<CrewMatchRoster> rosters = crewMatchRosterRepository.findAllByMatchId(match.getId());
       CrewMatchScoringService.CrewSums sums = scoringService.crewSums(match, rosters, now);
       myDistance = myCrewIsChallenger ? sums.challenger() : sums.opponent();
@@ -167,7 +170,7 @@ public class CrewMatchQueryService {
   private String derivedStatus(CrewMatch match, OffsetDateTime now) {
     return switch (match.getStatus()) {
       case DECLINED -> "DECLINED";
-      case PENDING -> isAlivePending(match, now) ? "PENDING" : "EXPIRED";
+      case PENDING -> match.isAlivePending(now) ? "PENDING" : "EXPIRED";
       case ACCEPTED -> {
         if (match.isEnded()) yield "ENDED";
         if (match.getStartAt() == null || match.getEndAt() == null) yield "IN_PROGRESS";
@@ -181,10 +184,6 @@ public class CrewMatchQueryService {
     if (!match.isEnded()) return null;
     if (match.getWinnerCrewId() == null) return "DRAW";
     return match.getWinnerCrewId().equals(myCrewId) ? "WIN" : "LOSS";
-  }
-
-  private static boolean isAlivePending(CrewMatch match, OffsetDateTime now) {
-    return match.getStartAt() != null && now.isBefore(match.getStartAt());
   }
 
   private record RosterBoard(

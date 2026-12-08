@@ -2,6 +2,7 @@ package com.runrace.backend.challenge.repository;
 
 import com.runrace.backend.challenge.domain.ChallengePrize;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -12,6 +13,14 @@ import org.springframework.data.repository.query.Param;
 public interface ChallengePrizeRepository extends JpaRepository<ChallengePrize, Long> {
 
   List<ChallengePrize> findByChallengeIdOrderByRank(Long challengeId);
+
+  /** 레이스 경품 이미지 저장 키(없는 것 제외) — 레이스 삭제 뒤 이미지 정리 이벤트용. */
+  default List<String> findImageKeysByChallengeId(Long challengeId) {
+    return findByChallengeIdOrderByRank(challengeId).stream()
+        .map(ChallengePrize::getImageKey)
+        .filter(Objects::nonNull)
+        .toList();
+  }
 
   Optional<ChallengePrize> findByChallengeIdAndRank(Long challengeId, int rank);
 

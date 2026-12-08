@@ -231,7 +231,7 @@ public class ChallengeController {
   @GetMapping("/{id:" + ID_PATH + "}")
   public ResponseEntity<ChallengeDetailResponse> detail(
       Optional<AuthPrincipal> principal, @PathVariable("id") Long id) {
-    ChallengeService.ChallengeDetailView detail =
+    ChallengeQueryService.ChallengeDetailView detail =
         challengeQueryService.getDetail(principal.map(AuthPrincipal::userId), id);
     return ResponseEntity.ok(toDetailResponse(detail, principal.isPresent()));
   }
@@ -285,7 +285,6 @@ public class ChallengeController {
         IsoTime.format(challenge.getStartAt()),
         IsoTime.formatOrNull(challenge.getEndAt()),
         memberCount,
-        IsoTime.format(challenge.getCreatedAt()),
         isOwner,
         memberIds.contains(challenge.getId()),
         prizeIds.contains(challenge.getId()),
@@ -295,9 +294,8 @@ public class ChallengeController {
   }
 
   private ChallengeDetailResponse toDetailResponse(
-      ChallengeService.ChallengeDetailView detail, boolean authenticated) {
+      ChallengeQueryService.ChallengeDetailView detail, boolean authenticated) {
     Challenge challenge = detail.challenge();
-    BigDecimal goal = challenge.getGoalKm();
     OffsetDateTime now = OffsetDateTime.now();
 
     // 판정 근거는 ChallengeDetailView.mayFoldLive 참조(프라이버시 경계라 그쪽에서 테스트한다).
@@ -307,7 +305,7 @@ public class ChallengeController {
         detail.members().stream()
             .sorted(memberDisplayOrder(
                 detail.hasStarted(), foldLive, challenge.getCrewId() != null, now))
-            .map(member -> toMemberRow(member, challenge, goal, detail.rivalUserIds(),
+            .map(member -> toMemberRow(member, challenge, detail.rivalUserIds(),
                 foldLive && member.sharesLive(challenge.getCrewId() != null), now))
             .toList();
 
@@ -346,7 +344,6 @@ public class ChallengeController {
         IsoTime.formatOrNull(challenge.getEndAt()),
         challenge.getStake(),
         detail.crewName(),
-        challenge.getCreator().getId(),
         detail.currentUserId(),
         detail.isMember(),
         detail.isOwner(),
@@ -409,7 +406,7 @@ public class ChallengeController {
    * 무관하게 즉시 반영된다.
    */
   private MemberRow toMemberRow(
-      ChallengeMember member, Challenge challenge, BigDecimal goal, java.util.Set<UUID> rivalUserIds,
+      ChallengeMember member, Challenge challenge, java.util.Set<UUID> rivalUserIds,
       boolean foldLive, OffsetDateTime now) {
     UUID memberUserId = member.getUser().getId();
     // 뱃지는 "지금 달리는 중"만 — 거리는 유지하되 쉬는 동안에는 표시하지 않는다.
@@ -419,7 +416,6 @@ public class ChallengeController {
         memberUserId,
         member.getUser().getNickname(),
         effectiveKm,
-        goal.subtract(effectiveKm).max(BigDecimal.ZERO),
         challengeQueryService.progressPercent(effectiveKm, challenge),
         member.getFinishedAt() != null,
         IsoTime.formatOrNull(member.getFinishedAt()),

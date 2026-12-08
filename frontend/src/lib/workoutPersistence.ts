@@ -1,5 +1,6 @@
 import type { IdleAnchor, LatLng } from "./workoutTrack";
 import { localJson, sessionJson } from "./safeStorage";
+import { getStoredAuthUid } from "./accessToken";
 
 export type PersistedWorkout = {
   /** 운동 시작 시점의 Firebase UID. 다른 계정으로는 복원·저장할 수 없다. */
@@ -142,23 +143,47 @@ export function clearWorkout(runStartedAt?: number): void {
   }
   store.remove();
   legacySessionStore.remove();
+  ghostStore.remove();
+  legacyGhostSessionStore.remove();
 }
 
 /**
  * 유령 선택 — 러닝 본체(path 등)와 별개 저장소.
  * 백그라운드 전환으로 WebView가 재구성돼도(런 자체는 위 store가 복원) 고른 유령을 잃지 않게
  * id만 저장해두고, 복귀 시 상세를 다시 조회해 복원한다.
+ *
+ * <p>런 스냅샷과 같은 이유로 localStorage에 둔다(sessionStorage는 WebView가 회수되면 사라진다).
+ * 대신 기기에 오래 남으므로 저장 당시 계정(ownerUid)과, 진행 중 런이 있었다면 그 런 식별자를
+ * 함께 적어 다른 계정·다른 런의 선택은 복원하지 않는다. 런 스냅샷을 지울 때 함께 지운다.
  */
-const ghostStore = sessionJson<{ workoutId: number }>("runrace_workout_ghost");
+type GhostSelectionRecord = { workoutId: number; ownerUid: string | null; clientWorkoutId?: string };
+const ghostStore = localJson<GhostSelectionRecord>("runrace_workout_ghost");
+/** 예전(sessionStorage) 저장본 — 소유자 정보가 없어 복원하지 않고 지우기만 한다. */
+const legacyGhostSessionStore = sessionJson<{ workoutId: number }>("runrace_workout_ghost");
 
 export function saveGhostSelection(workoutId: number): void {
-  ghostStore.set({ workoutId });
+  const clientWorkoutId = store.get()?.clientWorkoutId;
+  ghostStore.set({
+    workoutId,
+    ownerUid: getStoredAuthUid(),
+    ...(clientWorkoutId ? { clientWorkoutId } : {}),
+  });
 }
 
 export function loadGhostSelection(): number | null {
-  return ghostStore.get()?.workoutId ?? null;
+  const saved = ghostStore.get();
+  if (!saved) return null;
+  const ownerUid = getStoredAuthUid();
+  if (!saved.ownerUid || saved.ownerUid !== ownerUid) return null;
+  // 런 도중에 고른 유령은 그 런에서만 복원한다(이후 다른 런이 저장돼 있으면 낡은 선택이다).
+  if (saved.clientWorkoutId) {
+    const run = store.get();
+    if (run && run.clientWorkoutId && run.clientWorkoutId !== saved.clientWorkoutId) return null;
+  }
+  return saved.workoutId;
 }
 
 export function clearGhostSelection(): void {
   ghostStore.remove();
+  legacyGhostSessionStore.remove();
 }

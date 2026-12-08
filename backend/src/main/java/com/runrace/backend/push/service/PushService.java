@@ -113,11 +113,7 @@ public class PushService {
   }
 
   /** @return FCM 접수에 성공한 토큰 수(실제 전송된 건수). 0이면 전송 대상 없음. */
-  public int sendToUserTokens(UUID userId, String title, String body, String link) {
-    return sendToUserTokens(userId, title, body, link, null);
-  }
-
-  private int sendToUserTokens(UUID userId, String title, String body, String link, String type) {
+  int sendToUserTokens(UUID userId, String title, String body, String link, String type) {
     if (FirebaseApp.getApps().isEmpty()) return 0;
     // 알림을 끈 사용자에게는 모든 푸시(이벤트·리텐션)를 보내지 않는다.
     if (!appUserRepository.findPushEnabledById(userId).orElse(true)) return 0;

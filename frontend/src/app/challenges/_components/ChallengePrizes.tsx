@@ -174,7 +174,7 @@ export function ChallengePrizes({
                         : prize.viewed
                           ? t.prize_view_again
                           : t.prize_view_image
-                      : "잠김"}
+                      : t.prize_locked_label}
                   </button>
                 ) : null}
               </li>

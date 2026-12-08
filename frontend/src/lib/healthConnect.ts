@@ -6,7 +6,7 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
  * WebView가 원격 URL을 띄우므로 웹 배포가 APK보다 먼저 나간다. 플러그인이 없는 기존 APK에서는
  * "plugin_missing"(앱 업데이트 필요)으로, 웹·iOS에서는 "web"으로 돌려 호출부가 화면을 숨기게 한다.
  */
-export const HEALTH_CONNECT_PLUGIN = "HealthConnect";
+const HEALTH_CONNECT_PLUGIN = "HealthConnect";
 
 /** 네이티브가 알려 주는 Health Connect 상태 + 브리지 자체가 없는 경우. */
 export type HealthConnectStatus =

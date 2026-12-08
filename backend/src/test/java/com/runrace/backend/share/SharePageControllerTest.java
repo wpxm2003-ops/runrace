@@ -8,7 +8,6 @@ import static org.mockito.Mockito.when;
 
 import com.runrace.backend.challenge.domain.Challenge;
 import com.runrace.backend.challenge.service.ChallengeQueryService;
-import com.runrace.backend.challenge.service.ChallengeService;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -34,7 +33,7 @@ class SharePageControllerTest {
         .goalKm(BigDecimal.valueOf(5))
         .maxMembers(2)
         .build();
-    when(queryService.getDetail(Optional.empty(), 7L)).thenReturn(new ChallengeService.ChallengeDetailView(
+    when(queryService.getDetail(Optional.empty(), 7L)).thenReturn(new ChallengeQueryService.ChallengeDetailView(
         challenge, List.of(), null, false, false, false, false, 1, Set.of(), null, true));
     return controller;
   }

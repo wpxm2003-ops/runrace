@@ -58,12 +58,6 @@ public interface ChallengeMemberRepository
       @Param("sentAt") long sentAt,
       @Param("clientWorkoutId") UUID clientWorkoutId);
 
-  /** 구버전 앱 호환 — 런 UUID가 없는 요청에도 나머지 원자 조건은 동일하게 적용한다. */
-  default int updateLiveProgress(
-      UUID id, BigDecimal liveKm, OffsetDateTime now, BigDecimal expectedTotalKm, long sentAt) {
-    return updateLiveProgress(id, liveKm, now, expectedTotalKm, sentAt, null);
-  }
-
   /**
    * 확정 반영 시점의 라이브 정리 — 서버 권위 경로 전용이라 순서 토큰을 보지도, 올리지도 않는다.
    *

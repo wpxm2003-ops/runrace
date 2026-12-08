@@ -1,5 +1,6 @@
 package com.runrace.backend.acquisition.domain;
 
+import java.time.Duration;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -21,6 +22,13 @@ public record SignupSource(String source, String medium, String campaign, String
   public static final int CAMPAIGN_MAX = 150;
   public static final int REFERRER_DOMAIN_MAX = 255;
 
+  /**
+   * 가입 뒤 이 시간 안에 온 보고만 받는다(가입 경로·대결 초대 공통 경계). 클라이언트는 로그인 직후
+   * 보내지만, 보내기 전에 앱을 닫거나 네트워크가 끊기면 다음 실행 때 보낸다. 기존 가입자가 새
+   * 기기에서 UTM·초대 링크로 로그인해도 소급되지 않게 하는 경계이기도 하다.
+   */
+  public static final Duration REPORT_WINDOW = Duration.ofHours(24);
+
   private static final Pattern CONTROL_CHARS = Pattern.compile("[\\p{Cc}\\p{Cf}]");
   /** 라벨(영숫자·하이픈)을 점으로 이은 호스트 이름. punycode(xn--) 도메인도 이 형식이다. */
   private static final Pattern DOMAIN = Pattern.compile(
@@ -33,11 +41,6 @@ public record SignupSource(String source, String medium, String campaign, String
         lower(clean(medium, MEDIUM_MAX)),
         clean(campaign, CAMPAIGN_MAX),
         domain(referrerDomain));
-  }
-
-  /** 모든 칸이 비었으면 직접 유입(주소창·북마크·앱 바로 열기 등). */
-  public boolean isDirect() {
-    return source == null && medium == null && campaign == null && referrerDomain == null;
   }
 
   static String clean(String raw, int max) {

@@ -1,7 +1,7 @@
 package com.runrace.backend.goal.service;
 
+import com.runrace.backend.activity.domain.UserTimeZones;
 import com.runrace.backend.common.ApiException;
-import com.runrace.backend.common.KstTime;
 import com.runrace.backend.goal.domain.WeekWindow;
 import com.runrace.backend.goal.domain.WeeklyGoal;
 import com.runrace.backend.goal.domain.WeeklyGoalType;
@@ -12,7 +12,6 @@ import com.runrace.backend.goal.repository.WeeklyGoalRepository.LatestStreak;
 import com.runrace.backend.goal.repository.WeeklyGoalRepository.PeriodTotals;
 import com.runrace.backend.workout.domain.WorkoutSession;
 import com.runrace.backend.workout.dto.Achievement;
-import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -146,7 +145,7 @@ public class WeeklyGoalService {
   }
 
   private LocalDate todayFor(UUID userId, Instant now) {
-    ZoneId zone = safeZone(weeklyGoalRepository.findUserTimeZone(userId).orElse(null));
+    ZoneId zone = UserTimeZones.resolve(weeklyGoalRepository.findUserTimeZone(userId).orElse(null));
     return now.atZone(zone).toLocalDate();
   }
 
@@ -155,13 +154,5 @@ public class WeeklyGoalService {
     if (streak == null || streak.getLastDate() == null) return 0;
     if (streak.getLastDate().isBefore(today.minusDays(1))) return 0;
     return streak.getStreak();
-  }
-
-  private static ZoneId safeZone(String timeZone) {
-    try {
-      return timeZone == null ? KstTime.ZONE : ZoneId.of(timeZone);
-    } catch (DateTimeException ignored) {
-      return KstTime.ZONE;
-    }
   }
 }

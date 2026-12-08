@@ -37,6 +37,7 @@ import { clearWorkoutWatch, resetWorkoutRuntimeRefs } from "./workoutSessionRunt
 import { startWorkoutGpsWatch } from "./workoutGpsWatch";
 import { createWorkoutPositionTracker } from "./useWorkoutPositionTracking";
 import { useWorkoutSessionControls } from "./useWorkoutSessionControls";
+import { inferIdlePauseAt } from "./workoutSessionTransitions";
 
 // ── 퍼시스턴스 ────────────────────────────────────────────────────────────────
 const GPS_RESTART_DEBOUNCE_MS = 2_000;
@@ -254,9 +255,8 @@ export function useWorkoutSession(
     // 포그라운드 복귀 직후 공백 원인을 확인하는 중이면 판정을 미룬다 — 확인해 보기도 전에
     // 1초 타이머가 먼저 돌아 실제 러닝을 잘라내는 것을 막는다.
     if (nowMs < idleCheckDeferredUntilRef.current) return false;
-    const rawPausedAt = idleAutoPauseAt(idleAnchorRef.current, nowMs);
-    if (rawPausedAt == null) return false;
-    const pausedAt = clampIdlePauseAt(rawPausedAt);
+    const pausedAt = inferIdlePauseAt(idleAnchorRef.current, nowMs, clampIdlePauseAt);
+    if (pausedAt == null) return false;
 
     pauseStartedRef.current = pausedAt;
     autoPausedRef.current = true;

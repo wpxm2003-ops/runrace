@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNativeBack } from "@/lib/useNativeBack";
 import { useLocale } from "@/lib/i18n";
-import { daysInMonth, pad2 } from "@/lib/format";
-import { DrumCol, drumRange } from "@/app/_components/ui/DrumPicker";
+import { daysInMonth, formatDateOnly, pad2 } from "@/lib/format";
+import { DrumCol, drumRange, flushDrum, type DrumHandle } from "@/app/_components/ui/DrumPicker";
 
 function parseValue(s: string) {
   if (!s || s.length < 16) return null;
@@ -17,10 +17,10 @@ function parseValue(s: string) {
   };
 }
 
-function formatDisplay(s: string): string {
+function formatDisplay(s: string, locale: string): string {
   const p = parseValue(s);
   if (!p) return "";
-  return `${p.year}. ${p.month}. ${p.day}.  ${pad2(p.hour)}:${pad2(p.minute)}`;
+  return `${formatDateOnly(s.slice(0, 10), locale)}  ${pad2(p.hour)}:${pad2(p.minute)}`;
 }
 
 function buildValue(y: number, mo: number, d: number, h: number, mi: number): string {
@@ -46,8 +46,13 @@ type Props = {
 };
 
 export function DateTimePickerSheet({ value, onChange, min, label }: Props) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [open, setOpen] = useState(false);
+  const yearDrum = useRef<DrumHandle>(null);
+  const monthDrum = useRef<DrumHandle>(null);
+  const dayDrum = useRef<DrumHandle>(null);
+  const hourDrum = useRef<DrumHandle>(null);
+  const minuteDrum = useRef<DrumHandle>(null);
   const [year, setYear] = useState(YEAR_START);
   const [month, setMonth] = useState(NOW.getMonth() + 1);
   const [day, setDay] = useState(NOW.getDate());
@@ -88,7 +93,13 @@ export function DateTimePickerSheet({ value, onChange, min, label }: Props) {
   }
 
   function confirm() {
-    const result = buildValue(year, month, day, hour, minute);
+    // 플링 직후 바로 확인을 눌러도 지금 보이는 칸을 쓴다(디바운스 대기 중인 state 대신).
+    const y = parseInt(YEARS[flushDrum(yearDrum, Math.max(0, YEARS.indexOf(String(year))))], 10);
+    const mo = flushDrum(monthDrum, month - 1) + 1;
+    const d = Math.min(flushDrum(dayDrum, day - 1) + 1, daysInMonth(y, mo));
+    const h = flushDrum(hourDrum, hour);
+    const mi = flushDrum(minuteDrum, minute);
+    const result = buildValue(y, mo, d, h, mi);
     const now = new Date();
     const fallbackMin = buildValue(
       now.getFullYear(), now.getMonth() + 1, now.getDate(),
@@ -113,7 +124,7 @@ export function DateTimePickerSheet({ value, onChange, min, label }: Props) {
     setOpen(false);
   }
 
-  const displayText = formatDisplay(value);
+  const displayText = formatDisplay(value, locale);
 
   return (
     <>
@@ -145,6 +156,7 @@ export function DateTimePickerSheet({ value, onChange, min, label }: Props) {
                 selectedIdx={Math.max(0, YEARS.indexOf(String(year)))}
                 onSelect={(i) => setYear(parseInt(YEARS[i], 10))}
                 width={64}
+                handleRef={yearDrum}
               />
               <DrumCol
                 label={t.dtp_month}
@@ -152,6 +164,7 @@ export function DateTimePickerSheet({ value, onChange, min, label }: Props) {
                 selectedIdx={month - 1}
                 onSelect={(i) => setMonth(i + 1)}
                 width={36}
+                handleRef={monthDrum}
               />
               <DrumCol
                 label={t.dtp_day}
@@ -159,6 +172,7 @@ export function DateTimePickerSheet({ value, onChange, min, label }: Props) {
                 selectedIdx={Math.min(day - 1, days.length - 1)}
                 onSelect={(i) => setDay(i + 1)}
                 width={36}
+                handleRef={dayDrum}
               />
               <div className="mx-1 self-center text-zinc-200 text-lg">|</div>
               <DrumCol
@@ -167,6 +181,7 @@ export function DateTimePickerSheet({ value, onChange, min, label }: Props) {
                 selectedIdx={hour}
                 onSelect={(i) => setHour(i)}
                 width={40}
+                handleRef={hourDrum}
               />
               <DrumCol
                 label={t.dtp_minute}
@@ -174,6 +189,7 @@ export function DateTimePickerSheet({ value, onChange, min, label }: Props) {
                 selectedIdx={minute}
                 onSelect={(i) => setMinute(i)}
                 width={40}
+                handleRef={minuteDrum}
               />
             </div>
 

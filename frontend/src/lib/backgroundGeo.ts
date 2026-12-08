@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import type { BackgroundGeolocationPlugin } from "@capacitor-community/background-geolocation";
+import { geolocationErrorCode, type GeoErrorCode } from "./workoutGpsWatchdog";
 
 const BackgroundGeolocation = registerPlugin<BackgroundGeolocationPlugin>(
   "BackgroundGeolocation",
@@ -13,7 +14,8 @@ export type GeoCoords = {
 };
 
 type PositionCallback = (coords: GeoCoords) => void;
-type ErrorCallback = (msg: string) => void;
+/** 오류는 코드로만 넘긴다 — 화면은 코드별 번역 문구를 보여 준다(원문 메시지는 언어가 섞인다). */
+type ErrorCallback = (code: GeoErrorCode) => void;
 
 /**
  * 백그라운드 GPS 감시 시작.
@@ -39,7 +41,8 @@ export async function startBackgroundWatch(
       },
       (position, error) => {
         if (error) {
-          onError(error.message ?? "위치 오류");
+          // 플러그인은 권한 거부만 코드(NOT_AUTHORIZED)로 구분한다. 나머지는 일반 오류로 본다.
+          onError(error.code === "NOT_AUTHORIZED" ? "permission" : "unknown");
           return;
         }
         if (position) {
@@ -71,7 +74,7 @@ export async function startBackgroundWatch(
         speed: pos.coords.speed,
       });
     },
-    (err) => onError(err.message),
+    (err) => onError(geolocationErrorCode(err)),
     { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 },
   );
 

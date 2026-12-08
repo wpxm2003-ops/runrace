@@ -5,11 +5,35 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface NsmSessionLogRepository extends JpaRepository<NsmSessionLog, Long> {
 
-  /** 같은 운동 기록으로 이미 로깅했는지 — 저장 재시도 시 중복 방지. */
-  boolean existsByWorkoutId(Long workoutId);
+  /**
+   * 운동 기록에 묶인 세션 로그를 넣는다. 같은 운동으로 이미 로깅됐으면(저장 재시도·동시 전송) 아무것도
+   * 하지 않고 0을 반환한다 — 부분 유니크 인덱스 uq_nsm_session_log_workout을 on conflict로 흡수해
+   * 트랜잭션을 rollback-only로 만들지 않는다. nullable 정수는 null 바인딩 타입 추론에 기대지 않게 캐스트한다.
+   */
+  @Modifying(flushAutomatically = true)
+  @Query(value = """
+      insert into nsm_session_log (user_id, workout_id, session_day, session_kind,
+                                   target_pace_sec, reps_planned, reps_done, completed, completed_at)
+      values (:userId, :workoutId, :day, :kind,
+              cast(:targetPaceSec as integer), cast(:repsPlanned as integer), cast(:repsDone as integer),
+              :completed, now())
+      on conflict (workout_id) where workout_id is not null do nothing
+      """, nativeQuery = true)
+  int insertForWorkoutIgnoringDuplicate(
+      @Param("userId") UUID userId,
+      @Param("workoutId") long workoutId,
+      @Param("day") short day,
+      @Param("kind") String kind,
+      @Param("targetPaceSec") Integer targetPaceSec,
+      @Param("repsPlanned") Integer repsPlanned,
+      @Param("repsDone") Integer repsDone,
+      @Param("completed") boolean completed);
 
   /** 기간 내 완주한 sub-T 세션 수(주간 진척 표시용). */
   long countByUserIdAndCompletedIsTrueAndCompletedAtGreaterThanEqual(

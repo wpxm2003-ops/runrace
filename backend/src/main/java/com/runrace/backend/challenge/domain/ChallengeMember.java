@@ -72,10 +72,10 @@ public class ChallengeMember {
   /**
    * 러닝 도중(정지·저장 전) 잠정 진행률 — total_km과 분리된 표시 전용 값.
    * 완주·우승자·경품 판정에는 절대 관여하지 않는다. total_km이 확정 반영되는 순간
-   * (addDistance 직후) {@link #clearLiveProgress()}로 리셋해 이중합산을 막는다.
+   * (addDistance 직후) {@code ChallengeMemberRepository#clearLiveOnConfirm}으로 리셋해 이중합산을 막는다.
    *
-   * <p>쓰기 경로가 엔티티에 없는 것은 의도적이다 — 라이브 갱신은 두 컬럼만 건드리는 벌크
-   * UPDATE({@code ChallengeMemberRepository#updateLiveProgress})로만 한다. 엔티티를 변경해
+   * <p>쓰기 경로가 엔티티에 없는 것은 의도적이다 — 라이브 갱신·리셋은 라이브 컬럼만 건드리는 벌크
+   * UPDATE({@code ChallengeMemberRepository#updateLiveProgress}·{@code #clearLiveOnConfirm})로만 한다. 엔티티를 변경해
    * save()하면 전체 컬럼 UPDATE가 나가 확정 경로가 올린 total_km을 덮어쓸 수 있다.
    */
   @Column(name = "live_km", precision = 10, scale = 3)
@@ -149,24 +149,6 @@ public class ChallengeMember {
   /** 종료 시 확정 순위를 기록한다(1=우승). */
   public void assignFinalRank(int rank) {
     this.finalRank = rank;
-  }
-
-  /** 확정 순위를 초기화한다(레이스 되돌림용). */
-  public void clearFinalRank() {
-    this.finalRank = null;
-  }
-
-  /**
-   * 잠정 진행률을 초기화한다. total_km이 확정 반영되는 시점(addDistance 직후)에 호출해
-   * 다음 GET 조회에서 total_km + live_km 이중합산을 막는다(완주·저장 시 필수).
-   */
-  public void clearLiveProgress() {
-    this.liveKm = null;
-    this.liveUpdatedAt = null;
-    this.livePaused = false;
-    // liveSentAt은 건드리지 않는다. 클라이언트 시각으로 래칫되는 값이라 서버 시각으로 올리면
-    // 시계가 느린 기기의 다음 런이 스큐만큼 통째로 막힌다(200을 받아 실패도 못 알아챈다).
-    // 종료 직전에 발신된 지각 핑은 클라이언트가 보내는 일시정지의 더 큰 토큰이 떨군다.
   }
 
   /**

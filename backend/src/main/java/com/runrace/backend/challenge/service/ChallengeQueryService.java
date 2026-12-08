@@ -81,7 +81,7 @@ public class ChallengeQueryService {
   }
 
   @Transactional(readOnly = true)
-  public ChallengeService.ChallengeDetailView getDetail(Optional<UUID> currentUserId, Long id) {
+  public ChallengeDetailView getDetail(Optional<UUID> currentUserId, Long id) {
     Challenge challenge = requireChallenge(id);
     List<ChallengeMember> members = challengeMemberRepository.findAllForChallenge(id);
     OffsetDateTime now = OffsetDateTime.now();
@@ -98,7 +98,7 @@ public class ChallengeQueryService {
         || (userId != null
             && crewMemberRepository.findByCrewIdAndUserId(challenge.getCrewId(), userId).isPresent());
 
-    return new ChallengeService.ChallengeDetailView(
+    return new ChallengeDetailView(
         challenge, members, userId, isMember, isOwner,
         ChallengeService.hasStarted(challenge, now), ChallengeService.isEnded(challenge, now),
         members.size(), rivalUserIds, crewName, crewInsider);
@@ -167,5 +167,41 @@ public class ChallengeQueryService {
             || "in_progress".equals(phase) || "ended".equals(phase))
         ? phase
         : "all";
+  }
+
+  public record ChallengeDetailView(
+      Challenge challenge,
+      List<ChallengeMember> members,
+      UUID currentUserId,
+      boolean isMember,
+      boolean isOwner,
+      boolean hasStarted,
+      boolean hasEnded,
+      int memberCount,
+      Set<UUID> rivalUserIds,
+      String crewName,
+      /** 크루 레이스면 그 크루 멤버인지, 일반 레이스면 항상 true. 참가 버튼·라이브 공개 기준. */
+      boolean crewInsider) {
+
+    /**
+     * 라이브(잠정) 진행률을 이 조회자에게 보여줘도 되는지 — 표시 여부를 가르는 단일 판정.
+     *
+     * <p>셋 다 만족해야 한다.
+     * <ul>
+     *   <li>인증: 비인증 조회자에게는 개인 식별 가능한 실시간 신호를 절대 내보내지 않는다.
+     *   <li>미종료: 끝난 레이스는 확정값만 보여야 한다. final_rank는 확정값 기준으로 매겨지므로
+     *       종료 화면에서 라이브를 접으면 순서·메달·추격 문구가 확정 순위와 어긋난다
+     *       (종료 확정 경로는 live_km을 지우지 않아 15분간 남는다).
+     *   <li>내부자: 크루 레이스 상세는 크루 밖 로그인 사용자도 조회할 수 있다. 인증만으로 열면
+     *       크루 공유를 기본 허용한 근거인 "이미 서로 아는 폐쇄 로스터"가 성립하지 않는다.
+     *       크루를 나간 뒤에도 그 레이스를 뛰는 참가자는 isMember로 함께 통과시킨다.
+     * </ul>
+     *
+     * <p>컨트롤러 인라인 조건이 아니라 여기 둔 이유: 이 판정이 프라이버시 경계라 단위 테스트로
+     * 잠글 수 있어야 한다. 조건 하나가 조용히 빠져도 컨트롤러 테스트가 없어 아무도 못 잡는다.
+     */
+    public boolean mayFoldLive(boolean authenticated) {
+      return authenticated && !hasEnded && (crewInsider || isMember);
+    }
   }
 }

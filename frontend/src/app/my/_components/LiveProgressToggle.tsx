@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { User } from "firebase/auth";
 import { Card } from "@/app/_components/ui/Card";
+import { Switch } from "@/app/_components/ui/Switch";
 import { useLiveProgressSetting, setLiveProgressSetting } from "@/lib/api";
 import type { LiveProgressSetting } from "@/lib/api/types";
 import { track } from "@/lib/analytics";
@@ -57,23 +58,12 @@ export function LiveProgressToggle({ user }: { user: User }) {
           return (
             <div key={key} className="flex items-center justify-between gap-3">
               <div className="min-w-0 text-sm text-zinc-900">{label}</div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={enabled}
-                aria-label={label}
+              <Switch
+                checked={enabled}
+                label={label}
                 disabled={isLoading || saving != null}
-                onClick={() => onToggle(key)}
-                className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50 ${
-                  enabled ? "bg-brand" : "bg-zinc-300"
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
-                    enabled ? "left-[1.375rem]" : "left-0.5"
-                  }`}
-                />
-              </button>
+                onToggle={() => onToggle(key)}
+              />
             </div>
           );
         })}

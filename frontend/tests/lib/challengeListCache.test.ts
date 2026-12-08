@@ -17,7 +17,6 @@ const item = (id: number): ChallengeListItem => ({
   startAt: "2026-08-10T00:00:00Z",
   endAt: null,
   memberCount: 1,
-  createdAt: "2026-08-09T00:00:00Z",
   isOwner: false,
   isMember: false,
   hasPrize: false,

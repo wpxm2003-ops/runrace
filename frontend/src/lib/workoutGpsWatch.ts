@@ -46,8 +46,8 @@ export function startWorkoutGpsWatch({
         setGeoErrorState(null);
         appendPosition(coords);
       },
-      (message) => {
-        if (isLiveWatch()) setGeoErrorState({ text: message });
+      (code) => {
+        if (isLiveWatch()) setGeoErrorState({ code });
       },
       notification?.title ?? "운동 기록 중",
       notification?.message ?? "RunRace가 백그라운드에서 경로를 기록하고 있습니다.",
@@ -59,10 +59,9 @@ export function startWorkoutGpsWatch({
         }
         stopWatch.current = stop;
       })
-      .catch((error: unknown) => {
-        if (isLiveWatch()) {
-          setGeoErrorState({ text: error instanceof Error ? error.message : String(error) });
-        }
+      .catch(() => {
+        // 감시 시작 실패(플러그인 등록 오류 등) — 원문 대신 번역 문구로 보여 준다.
+        if (isLiveWatch()) setGeoErrorState({ code: "unknown" });
       });
   });
 }

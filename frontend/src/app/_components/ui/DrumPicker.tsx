@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 
 /**
  * 네이티브 `<select>` 대신 쓰는 스크롤 드럼(년/월/일/시/분 등 숫자 컬럼 선택).
@@ -10,6 +10,20 @@ import { useEffect, useRef } from "react";
 const ITEM_H = 44;
 const VISIBLE = 5;
 const PAD = Math.floor(VISIBLE / 2); // 2
+
+/**
+ * 확인 버튼이 플링 직후(150ms 디바운스가 끝나기 전) 눌려도 지금 보이는 칸을 쓰도록,
+ * 부모가 드럼의 현재 위치를 즉시 확정해 읽는 핸들.
+ */
+export type DrumHandle = {
+  /** 대기 중인 디바운스를 취소하고 scrollTop 기준 인덱스를 확정(onSelect 호출)해 돌려준다. */
+  flush: () => number;
+};
+
+/** 핸들이 있으면 확정한 인덱스를, 없으면 fallback(현재 state)을 돌려준다. */
+export function flushDrum(ref: { current: DrumHandle | null }, fallback: number): number {
+  return ref.current ? ref.current.flush() : fallback;
+}
 
 export function drumRange(from: number, to: number, fmt?: (n: number) => string): string[] {
   const out: string[] = [];
@@ -22,16 +36,37 @@ function Drum({
   selectedIdx,
   onSelect,
   width,
+  handleRef,
 }: {
   items: string[];
   selectedIdx: number;
   onSelect: (idx: number) => void;
   width: number;
+  handleRef?: Ref<DrumHandle>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const userScrolling = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mountedRef = useRef(false);
+
+  // 언마운트(시트 닫힘) 뒤 늦게 도는 디바운스가 onSelect를 부르지 않게 정리한다.
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
+  function currentIdx(el: HTMLDivElement): number {
+    return Math.max(0, Math.min(Math.round(el.scrollTop / ITEM_H), items.length - 1));
+  }
+
+  useImperativeHandle(handleRef, () => ({
+    flush() {
+      const el = ref.current;
+      if (!el || !userScrolling.current) return selectedIdx;
+      clearTimeout(timerRef.current);
+      userScrolling.current = false;
+      const idx = currentIdx(el);
+      onSelect(idx);
+      return idx;
+    },
+  }));
 
   useEffect(() => {
     const el = ref.current;
@@ -51,10 +86,7 @@ function Drum({
       userScrolling.current = false;
       const el = ref.current;
       if (!el) return;
-      const idx = Math.max(
-        0,
-        Math.min(Math.round(el.scrollTop / ITEM_H), items.length - 1),
-      );
+      const idx = currentIdx(el);
       el.scrollTo({ top: idx * ITEM_H, behavior: "smooth" });
       onSelect(idx);
     }, 150);
@@ -120,17 +152,20 @@ export function DrumCol({
   selectedIdx,
   onSelect,
   width,
+  handleRef,
 }: {
   label: string;
   items: string[];
   selectedIdx: number;
   onSelect: (idx: number) => void;
   width: number;
+  /** 확인 시 플링 중인 값을 즉시 확정하려면 넘긴다(DrumHandle). */
+  handleRef?: Ref<DrumHandle>;
 }) {
   return (
     <div className="flex flex-col items-center gap-1">
       <span className="text-xs text-zinc-400">{label}</span>
-      <Drum items={items} selectedIdx={selectedIdx} onSelect={onSelect} width={width} />
+      <Drum items={items} selectedIdx={selectedIdx} onSelect={onSelect} width={width} handleRef={handleRef} />
     </div>
   );
 }

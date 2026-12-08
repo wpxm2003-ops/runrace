@@ -71,7 +71,6 @@ export const zh: Translations = {
     kakao_callback_retry: "重试",
 
     // ── 比赛列表 ──────────────────────────
-    races_title: "比赛",
     races_create_btn: "创建",
     races_list_heading: "比赛列表",
     races_filter_label: "状态",
@@ -154,8 +153,6 @@ export const zh: Translations = {
     tpl_weekend10_desc: "截至周日23:59 · 10km",
     tpl_week30: "7 Days 30K",
     tpl_week30_desc: "7天 · 30km",
-    tpl_commute: "下班跑挑战",
-    tpl_diet2w: "2周减肥",
 
     // ── 比赛详情 ──────────────────────────
     detail_title: "比赛详情",
@@ -363,7 +360,7 @@ export const zh: Translations = {
     crew_profile_meetup_time_placeholder: "例如：早上7点",
     crew_profile_founded_label: "成立日期",
     crew_profile_founded_hint: "战队实际成立的日期。留空则显示应用注册日期。",
-    crew_profile_founded_clear: "清除",
+    date_picker_clear: "清除",
     crew_profile_saved_toast: "已保存资料。",
     crew_err_profile_invalid: "输入内容包含不允许使用的字符。",
 
@@ -660,7 +657,6 @@ export const zh: Translations = {
     my_title: "我的",
     my_settings_btn: "个人设置",
     my_settings_title: "个人设置",
-    my_account_label: "登录账号",
     my_nickname_label: "昵称",
     my_nickname_edit: "修改",
     my_nickname_save: "保存",
@@ -782,7 +778,6 @@ export const zh: Translations = {
     my_live_sharing_title: "实时进度共享",
     my_live_sharing_public_label: "公开比赛",
     my_live_sharing_crew_label: "跑团比赛",
-    push_no_token_message: "首次安装时未允许推送通知，无法更改此设置。请重新安装应用并允许通知。",
     push_ios_unavailable_message:
       "iPhone 正式应用仍在准备中，目前无法接收推送通知。抱歉给您带来不便，我们会尽快解决。🙏",
     // 通知权限预先说明弹层与手机设置引导 — 文案依据实际发送的推送（被超越、比赛结束、对手/同场跑友跑步）。
@@ -911,7 +906,6 @@ export const zh: Translations = {
     guide_noti_enable_btn: "查看通知设置",
     guide_noti_enabling: "请求中…",
     guide_noti_granted: "已允许通知 ✓",
-    guide_noti_denied: "通知被拒绝。请删除应用后重新安装，并允许通知。",
     guide_noti_unsupported: "当前环境无法使用通知。",
     guide_noti_login: "登录后可允许通知。",
     guide_app_title: "RunRace 使用指南",
@@ -1001,7 +995,6 @@ export const zh: Translations = {
     workout_delete_title: "删除记录",
     workout_delete_message: "确定删除这条运动记录吗？删除后无法恢复。",
     indoor_title: "室内跑步登记",
-    indoor_subtitle: "今天跑步机上跑了吗？来记录一下吧",
     indoor_field_duration: "运动时长",
     indoor_field_distance_placeholder: "例：5.0",
     indoor_field_duration_h: "时",
@@ -1014,7 +1007,7 @@ export const zh: Translations = {
     indoor_submit: "登记",
     indoor_submitting: "登记中...",
     indoor_err_distance: "请正确输入距离（大于0km）。",
-    indoor_err_distance_max: "距离必须在100公里以内。",
+    indoor_err_distance_max: (max: string) => `距离必须在 ${max} 以内。`,
     indoor_err_duration: "请正确输入时长（至少1秒）。",
     indoor_err_duration_range: "分钟/秒须在0~59之间，总时长不超过24小时。",
     indoor_err_image: "请附上跑步机的照片。",
@@ -1151,7 +1144,6 @@ export const zh: Translations = {
     home_quick_menu_label: "快捷菜单",
     home_quick_races: "比赛",
     home_quick_training: "训练计划",
-    home_quick_records: "记录分析",
     home_quick_crew: "跑团",
     home_quick_rivals: "劲敌",
     home_current_race: "进行中的比赛",
@@ -1174,14 +1166,6 @@ export const zh: Translations = {
     home_rivals_empty_desc: "添加常常较量的跑者，积累你的对战记录。",
     home_add_rival: "添加劲敌",
     home_more_title: "跑步工具",
-    home_month_label: "本月",
-    home_stats_empty: "还没有记录",
-    home_month_runs: (n: number) => `${n} 次跑步`,
-    home_streak_label: "连续跑步",
-    home_streak_empty: "一起开始吧",
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- en/es의 단수 분기와 시그니처 정합용
-    home_streak_unit: (_n: number) => "天",
-    home_streak_longest: (n: number) => `最长 ${n} 天`,
     home_tools_card_title: "跑步计算工具",
     nsm_seo_title: "什么是挪威式训练(NSM)?",
     nsm_seo_body1:
@@ -1277,4 +1261,11 @@ export const zh: Translations = {
       "回到 RunRace，点“查看可导入的跑步”。",
     ],
     hc_samsung_note: "不同版本的三星健康菜单名称可能略有不同。三星健康把记录传给 Health Connect 可能需要几分钟。",
+    // ── 공통 접근성·미리보기 ──────────────────────────────
+    prize_locked_label: "已锁定",
+    lightbox_prev: "上一张图片",
+    lightbox_next: "下一张图片",
+    header_home_aria: "RunRace 首页",
+    rival_preview_sample_rival: "勇敢的狐狸6720",
+    rival_preview_sample_me: "慢吞吞的熊5495",
 };

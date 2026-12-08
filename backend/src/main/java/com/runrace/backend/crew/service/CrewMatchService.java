@@ -19,7 +19,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -281,7 +280,7 @@ public class CrewMatchService {
 
     // 이 운동까지 반영된 양측 합산 거리
     List<CrewMatchRoster> rosters = crewMatchRosterRepository.findAllByMatchId(match.getId());
-    CrewSums sums = crewSums(match, rosters, now);
+    CrewMatchScoringService.CrewSums sums = scoringService.crewSums(match, rosters, now);
 
     boolean mySideIsChallenger = myRoster.getCrewId().equals(match.getChallengerCrew().getId());
     long myNextSum = mySideIsChallenger ? sums.challenger() : sums.opponent();
@@ -292,24 +291,6 @@ public class CrewMatchService {
     if (myPrevSum > otherSum || myNextSum <= otherSum) return;
 
     publishOvertake(match, rosters, mySideIsChallenger);
-  }
-
-  /** 양측 크루의 로스터 합산 거리. */
-  private record CrewSums(long challenger, long opponent) {}
-
-  private CrewSums crewSums(CrewMatch match, List<CrewMatchRoster> rosters, OffsetDateTime now) {
-    CrewMatchScoringService.CrewSums sums = scoringService.crewSums(match, rosters, now);
-    return new CrewSums(sums.challenger(), sums.opponent());
-  }
-
-  /**
-   * 도전자/상대 합산 규칙의 단일 출처 — 승패 판정·상세 합계·요약이 전부 여기를 거친다.
-   * 한쪽만 고치면 확정 승자와 화면 합계가 어긋나므로 사본을 만들지 말 것.
-   */
-  private CrewSums sumByCrew(
-      CrewMatch match, List<CrewMatchRoster> rosters, Map<UUID, Long> byUser) {
-    CrewMatchScoringService.CrewSums sums = scoringService.sumByCrew(match, rosters, byUser);
-    return new CrewSums(sums.challenger(), sums.opponent());
   }
 
   /** 추월당한 크루 로스터 전원에게 추월 푸시 이벤트를 발행한다. 대상이 없으면 생략. */
@@ -334,7 +315,8 @@ public class CrewMatchService {
   /** 기간 종료된 ACCEPTED 매치의 승자를 확정하고, 로스터 전원에게 결과 푸시를 발행한다. */
   private void finalizeEnded(CrewMatch match) {
     List<CrewMatchRoster> rosters = crewMatchRosterRepository.findAllByMatchId(match.getId());
-    CrewSums sums = crewSums(match, rosters, match.getEndAt());
+    CrewMatchScoringService.CrewSums sums =
+        scoringService.crewSums(match, rosters, match.getEndAt());
     long challengerSum = sums.challenger();
     long opponentSum = sums.opponent();
     Long winner = challengerSum > opponentSum
@@ -364,19 +346,11 @@ public class CrewMatchService {
     eventPublisher.publishEvent(new CrewMatchEvents.MatchEnded(match.getId(), receivers));
   }
 
-  /**
-   * PENDING 도전장이 아직 살아있는가 — 시작일시 전까지만 수락할 수 있다
-   * (레이스의 "시작 전까지만 참가 가능" 원칙과 동일). start_at이 없는 행(레거시)은 만료로 본다.
-   */
-  private static boolean isAlivePending(CrewMatch match, OffsetDateTime now) {
-    return match.getStartAt() != null && now.isBefore(match.getStartAt());
-  }
-
   private void requireAlivePending(CrewMatch match, OffsetDateTime now) {
     if (match.getStatus() != CrewMatch.Status.PENDING) {
       throw ApiException.conflict("match_not_pending");
     }
-    if (!isAlivePending(match, now)) {
+    if (!match.isAlivePending(now)) {
       throw ApiException.conflict("match_expired");
     }
   }

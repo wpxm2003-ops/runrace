@@ -24,7 +24,6 @@ function member(
     userId,
     nickname: userId,
     totalKm: String(totalKm),
-    remainingKm: "0",
     progressPercent: 0,
     finished: finishedAt != null,
     finishedAt,

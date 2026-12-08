@@ -16,14 +16,22 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * 모든 컨트롤러 예외를 {@code {"error": code, "requestId": ...}} JSON 한 가지 형태로 직렬화한다.
  *
- * <p>도메인 예외는 자신이 가진 상태 코드로, 엔티티 조회 실패는 404로, 그 외 예기치 못한
+ * <p>도메인 예외는 자신이 가진 상태 코드로, 엔티티 조회 실패는 404로, Spring MVC의 요청 단계
+ * 거절(파라미터 누락·형식 오류·업로드 한도 등)은 해당 4xx로, 그 외 예기치 못한
  * 예외는 스택트레이스를 로그·DB(error_log)에 남기고 500으로 응답한다(내부 구현 노출 방지).
  * requestId는 사용자가 본 에러를 로그/DB 행과 연결하는 추적 키다.
  */
@@ -95,6 +103,47 @@ public class ApiExceptionHandler {
   @ExceptionHandler(NoResourceFoundException.class)
   public ResponseEntity<ApiError> handleNoResource(NoResourceFoundException e) {
     return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error("not_found"));
+  }
+
+  // ── Spring MVC가 요청을 컨트롤러에 넘기기 전에 거절한 클라이언트 오류(4xx) ──────────────
+  // 처리하지 않으면 아래 catch-all로 떨어져 500 + error_log(내부 결함)로 잘못 기록된다.
+
+  /** multipart 한도(spring.servlet.multipart) 초과. 프론트 업로드 코어가 413을 upload_too_large로 본다. */
+  @ExceptionHandler(MaxUploadSizeExceededException.class)
+  public ResponseEntity<ApiError> handleUploadTooLarge(MaxUploadSizeExceededException e) {
+    return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(error("upload_too_large"));
+  }
+
+  /** 깨진 multipart 본문(경계 누락 등). */
+  @ExceptionHandler(MultipartException.class)
+  public ResponseEntity<ApiError> handleMultipart(MultipartException e) {
+    return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error("malformed_request"));
+  }
+
+  /** 필수 쿼리 파라미터·multipart 파트 누락. */
+  @ExceptionHandler({
+      MissingServletRequestParameterException.class,
+      MissingServletRequestPartException.class
+  })
+  public ResponseEntity<ApiError> handleMissingParameter(Exception e) {
+    return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error("missing_parameter"));
+  }
+
+  /** 경로·쿼리 값의 형식 오류(숫자 자리에 문자 등). */
+  @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+  public ResponseEntity<ApiError> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
+    return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error("invalid_parameter"));
+  }
+
+  @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+  public ResponseEntity<ApiError> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
+    return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).body(error("method_not_allowed"));
+  }
+
+  @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+  public ResponseEntity<ApiError> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException e) {
+    return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
+        .body(error("unsupported_media_type"));
   }
 
   @ExceptionHandler(Exception.class)

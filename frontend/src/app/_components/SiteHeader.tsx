@@ -103,7 +103,7 @@ export function AppHeader() {
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-white/95 backdrop-blur-xl">
       <div className="mx-auto flex h-14 max-w-2xl items-center justify-between px-5 sm:px-6">
-        <Link href="/" className="flex min-h-11 items-center" aria-label="RunRace home">
+        <Link href="/" className="flex min-h-11 items-center" aria-label={t.header_home_aria}>
           <BrandMark />
         </Link>
         <div className="flex items-center gap-1.5 text-sm">
@@ -131,6 +131,3 @@ export function AppHeader() {
     </header>
   );
 }
-
-/** Backward-compatible name for existing imports. */
-export const SiteHeader = AppHeader;

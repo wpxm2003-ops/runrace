@@ -71,7 +71,6 @@ export const ja: Translations = {
     kakao_callback_retry: "再試行",
 
     // ── レース一覧 ────────────────────────
-    races_title: "レース",
     races_create_btn: "作成",
     races_list_heading: "レース一覧",
     races_filter_label: "状態",
@@ -154,8 +153,6 @@ export const ja: Translations = {
     tpl_weekend10_desc: "日曜23:59まで · 10km",
     tpl_week30: "7 Days 30K",
     tpl_week30_desc: "7日間 · 30km",
-    tpl_commute: "退勤ランチャレンジ",
-    tpl_diet2w: "ダイエット2週間",
 
     // ── レース詳細 ────────────────────────
     detail_title: "レース詳細",
@@ -363,7 +360,7 @@ export const ja: Translations = {
     crew_profile_meetup_time_placeholder: "例：午前7時",
     crew_profile_founded_label: "設立日",
     crew_profile_founded_hint: "クルーが実際に始まった日付です。未入力の場合はアプリの登録日が表示されます。",
-    crew_profile_founded_clear: "選択解除",
+    date_picker_clear: "選択解除",
     crew_profile_saved_toast: "プロフィールを保存しました。",
     crew_err_profile_invalid: "入力内容に使用できない文字が含まれています。",
 
@@ -660,7 +657,6 @@ export const ja: Translations = {
     my_title: "マイページ",
     my_settings_btn: "マイページ設定",
     my_settings_title: "マイページ設定",
-    my_account_label: "ログイン中のアカウント",
     my_nickname_label: "ニックネーム",
     my_nickname_edit: "変更",
     my_nickname_save: "保存",
@@ -782,7 +778,6 @@ export const ja: Translations = {
     my_live_sharing_title: "リアルタイム進行状況の共有",
     my_live_sharing_public_label: "公開レース",
     my_live_sharing_crew_label: "クルーレース",
-    push_no_token_message: "アプリの初回起動時にプッシュ通知を許可しなかったため、設定を変更できません。アプリを再インストールして通知を許可してください。",
     push_ios_unavailable_message:
       "iPhoneは正式アプリを準備中のため、現在プッシュ通知を受け取れません。ご不便をおかけして申し訳ありません。早急に対応いたします。🙏",
     // 通知許可の事前説明シート・端末設定の案内 — 実際に送るプッシュ（追い抜き・レース終了・ライバル/レース仲間のラン）に基づく。
@@ -911,8 +906,6 @@ export const ja: Translations = {
     guide_noti_enable_btn: "通知設定を確認する",
     guide_noti_enabling: "リクエスト中…",
     guide_noti_granted: "通知が許可されました ✓",
-    guide_noti_denied:
-      "通知が拒否されました。アプリを削除して再インストールし、通知を許可してください。",
     guide_noti_unsupported: "この環境では通知を利用できません。",
     guide_noti_login: "ログイン後に通知を許可できます。",
     guide_app_title: "RunRace 利用ガイド",
@@ -1002,7 +995,6 @@ export const ja: Translations = {
     workout_delete_title: "記録を削除",
     workout_delete_message: "この運動記録を削除しますか？削除すると元に戻せません。",
     indoor_title: "室内ラン登録",
-    indoor_subtitle: "今日ランニングマシンで走りましたか？記録してみましょう",
     indoor_field_duration: "運動時間",
     indoor_field_distance_placeholder: "例：5.0",
     indoor_field_duration_h: "時間",
@@ -1015,7 +1007,7 @@ export const ja: Translations = {
     indoor_submit: "登録",
     indoor_submitting: "登録中...",
     indoor_err_distance: "距離を正しく入力してください（0kmより大きい値）。",
-    indoor_err_distance_max: "距離は100km以下で入力してください。",
+    indoor_err_distance_max: (max: string) => `距離は${max}以下で入力してください。`,
     indoor_err_duration: "時間を正しく入力してください（1秒以上）。",
     indoor_err_duration_range: "分・秒は0〜59、合計24時間以内で入力してください。",
     indoor_err_image: "ランニングマシンの写真を添付してください。",
@@ -1152,7 +1144,6 @@ export const ja: Translations = {
     home_quick_menu_label: "クイックメニュー",
     home_quick_races: "レース",
     home_quick_training: "トレーニング",
-    home_quick_records: "記録分析",
     home_quick_crew: "クルー",
     home_quick_rivals: "ライバル",
     home_current_race: "進行中のレース",
@@ -1175,14 +1166,6 @@ export const ja: Translations = {
     home_rivals_empty_desc: "よく競うランナーを登録して対戦成績を積み上げましょう。",
     home_add_rival: "ライバル登録",
     home_more_title: "ランニングツール",
-    home_month_label: "今月",
-    home_stats_empty: "まだ記録がありません",
-    home_month_runs: (n: number) => `${n}回のラン`,
-    home_streak_label: "連続ラン",
-    home_streak_empty: "一緒に始めてみませんか？",
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- en/es의 단수 분기와 시그니처 정합용
-    home_streak_unit: (_n: number) => "日",
-    home_streak_longest: (n: number) => `最長 ${n}日`,
     home_tools_card_title: "ランニング計算ツール",
     nsm_seo_title: "ノルウェー式トレーニング(NSM)とは?",
     nsm_seo_body1:
@@ -1278,4 +1261,11 @@ export const ja: Translations = {
       "RunRaceに戻って「取り込めるランを確認」をタップします。",
     ],
     hc_samsung_note: "メニュー名はSamsung Healthのバージョンによって少し異なる場合があります。Samsung HealthがHealth Connectに記録を渡すまで数分かかることもあります。",
+    // ── 공통 접근성·미리보기 ──────────────────────────────
+    prize_locked_label: "ロック中",
+    lightbox_prev: "前の画像",
+    lightbox_next: "次の画像",
+    header_home_aria: "RunRace ホーム",
+    rival_preview_sample_rival: "元気なキツネ6720",
+    rival_preview_sample_me: "のんびりクマ5495",
 };

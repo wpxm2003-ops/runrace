@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import {
   invalidateChallengeWorkouts,
+  reportAndDisplay,
   usePendingApprovals,
   useRejectedApprovals,
   voteIndoorRun,
@@ -12,6 +13,7 @@ import type { ApprovalKey } from "@/lib/api/challengeHooks";
 import type { ChallengeDetail, PendingApproval, RejectedApproval } from "@/lib/api/types";
 import { currentAuthGeneration, isLoggingOut } from "@/lib/accessToken";
 import { appMutate } from "@/lib/swrMutate";
+import { handleAuthFailure } from "@/lib/auth";
 
 /** 투표를 시작할 때 잡아 두는 문맥 — 늦게 온 성공·실패는 이 문맥이 아직 현재일 때만 반영한다. */
 type VoteContext = {
@@ -219,7 +221,9 @@ export function useIndoorRunApprovals({
             );
           }
         }
-        onError(String(e));
+        if (!handleAuthFailure(e, ctx.raceId != null ? `/challenges/${ctx.raceId}` : undefined)) {
+          onError(reportAndDisplay(e));
+        }
         // 되돌린 뒤 서버 상태로 맞춘다(다른 구성원의 투표로 바뀌었을 수 있다).
         void refreshApprovalViews(ctx).catch(() => undefined);
       }

@@ -2,7 +2,6 @@ package com.runrace.backend.challenge.domain;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.runrace.backend.user.domain.AppUser;
@@ -80,23 +79,6 @@ class ChallengeMemberTest {
       assertFalse(paused(5, 1.5, NOW.minusMinutes(20)).isLiveRunning(NOW));
       assertFalse(withLive(5, 1.5, NOW.minusMinutes(20)).isLiveRunning(NOW));
     }
-
-    @Test void clearLiveProgress는_순서_토큰을_건드리지_않는다() {
-      // 회귀 잠금: 토큰은 클라이언트 시각으로 래칫되는 값이라, 서버가 올리면 시계가 느린
-      // 기기의 다음 런이 스큐만큼 통째로 막힌다(200을 받아 실패도 못 알아챈다).
-      ChallengeMember m = ChallengeMember.builder()
-          .totalKm(BigDecimal.valueOf(5)).liveSentAt(1_000L).build();
-
-      m.clearLiveProgress();
-
-      assertEquals(1_000L, m.getLiveSentAt());
-    }
-
-    @Test void clearLiveProgress는_일시정지_플래그도_되돌린다() {
-      ChallengeMember m = paused(5, 1.5, NOW.minusMinutes(1));
-      m.clearLiveProgress();
-      assertFalse(m.isLivePaused());
-    }
   }
 
   @Nested class SharesLive {
@@ -133,16 +115,6 @@ class ChallengeMemberTest {
 
     @Test void 신선하지_않으면_raw_total_km만() {
       ChallengeMember m = withLive(5, 1.5, NOW.minusMinutes(20));
-      assertEquals(0, BigDecimal.valueOf(5).compareTo(m.effectiveTotalKm(NOW)));
-    }
-
-    @Test void clearLiveProgress_이후에는_raw_total_km만_이중합산_방지() {
-      ChallengeMember m = withLive(5, 1.5, NOW.minusMinutes(1));
-
-      m.clearLiveProgress();
-
-      assertNull(m.getLiveKm());
-      assertNull(m.getLiveUpdatedAt());
       assertEquals(0, BigDecimal.valueOf(5).compareTo(m.effectiveTotalKm(NOW)));
     }
   }

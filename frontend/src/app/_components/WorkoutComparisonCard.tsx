@@ -7,7 +7,7 @@ import { deltaPercent } from "@/lib/format";
 import { useLocale } from "@/lib/i18n";
 import { formatHms } from "@/lib/paceMath";
 import { useUnit } from "@/lib/UnitContext";
-import { formatDistance, formatPace } from "@/lib/units";
+import { METERS_PER_MI, formatDistance, formatPace } from "@/lib/units";
 
 type Props = {
   workoutId: number;
@@ -16,8 +16,6 @@ type Props = {
   currentDurationSec: number;
   user: User;
 };
-
-const METERS_PER_MI = 1609.344;
 
 export function WorkoutComparisonCard({
   workoutId,

@@ -25,6 +25,7 @@ function hasListKeyName(
 /**
  * Classifies race-list cache key shapes. Do not pass this directly to a filtered
  * SWR mutation: SWR excludes `$inf$` keys before it invokes the predicate.
+ * Not used by app code — kept so tests can pin the key shapes the invalidation relies on.
  */
 export function isChallengeListCacheKey(key: unknown): boolean {
   return Array.isArray(key)

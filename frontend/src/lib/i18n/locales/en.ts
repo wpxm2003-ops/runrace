@@ -71,7 +71,6 @@ export const en: Translations = {
     kakao_callback_retry: "Try again",
 
     // ── 레이스 목록 ─────────────────────────
-    races_title: "Races",
     races_create_btn: "New Race",
     races_list_heading: "Race List",
     races_filter_label: "Status",
@@ -154,8 +153,6 @@ export const en: Translations = {
     tpl_weekend10_desc: "Until Sunday 23:59 · 10km",
     tpl_week30: "7 Days 30K",
     tpl_week30_desc: "7 days · 30km",
-    tpl_commute: "Commute Run",
-    tpl_diet2w: "2-week Diet",
 
     // ── 레이스 상세 ─────────────────────────
     detail_title: "Race Details",
@@ -363,7 +360,7 @@ export const en: Translations = {
     crew_profile_meetup_time_placeholder: "e.g. 7am",
     crew_profile_founded_label: "Founded on",
     crew_profile_founded_hint: "The date your crew actually started. If left blank, the app registration date is shown instead.",
-    crew_profile_founded_clear: "Clear",
+    date_picker_clear: "Clear",
     crew_profile_saved_toast: "Profile saved.",
     crew_err_profile_invalid: "Your input contains characters that aren't allowed.",
 
@@ -660,7 +657,6 @@ export const en: Translations = {
     my_title: "Profile",
     my_settings_btn: "Profile settings",
     my_settings_title: "Profile settings",
-    my_account_label: "Signed in as",
     my_nickname_label: "Nickname",
     my_nickname_edit: "Edit",
     my_nickname_save: "Save",
@@ -781,7 +777,6 @@ export const en: Translations = {
     my_live_sharing_title: "Live progress sharing",
     my_live_sharing_public_label: "Public races",
     my_live_sharing_crew_label: "Crew races",
-    push_no_token_message: "You didn't allow push notifications when you first installed the app, so this can't be changed. Please reinstall the app and allow notifications.",
     push_ios_unavailable_message:
       "Push notifications aren't available on iPhone yet — the iOS app is still in the works. Sorry for the inconvenience; we're working to bring them to you soon. 🙏",
     // Push permission pre-prompt sheet and phone-settings guidance — copy is based on pushes we actually send.
@@ -910,8 +905,6 @@ export const en: Translations = {
     guide_noti_enable_btn: "Check notification settings",
     guide_noti_enabling: "Requesting…",
     guide_noti_granted: "Notifications enabled ✓",
-    guide_noti_denied:
-      "Notifications were denied. Delete the app, reinstall it, and allow notifications when prompted.",
     guide_noti_unsupported: "Notifications aren't available in this environment.",
     guide_noti_login: "Log in to enable notifications.",
     guide_app_title: "RunRace guide",
@@ -1001,7 +994,6 @@ export const en: Translations = {
     workout_delete_title: "Delete Workout",
     workout_delete_message: "Delete this workout? This cannot be undone.",
     indoor_title: "Indoor Run",
-    indoor_subtitle: "Did you run on the treadmill today? Log it now",
     indoor_field_duration: "Duration",
     indoor_field_distance_placeholder: "e.g. 5.0",
     indoor_field_duration_h: "h",
@@ -1014,7 +1006,7 @@ export const en: Translations = {
     indoor_submit: "Save",
     indoor_submitting: "Saving...",
     indoor_err_distance: "Enter a valid distance (greater than 0).",
-    indoor_err_distance_max: "Distance must be 100 km or less.",
+    indoor_err_distance_max: (max: string) => `Distance must be ${max} or less.`,
     indoor_err_duration: "Enter a valid duration (at least 1 second).",
     indoor_err_duration_range: "Minutes/seconds must be 0–59 and total must be 24 hours or less.",
     indoor_err_image: "Please attach a photo of the treadmill.",
@@ -1151,7 +1143,6 @@ export const en: Translations = {
     home_quick_menu_label: "Quick menu",
     home_quick_races: "Races",
     home_quick_training: "Training",
-    home_quick_records: "Analysis",
     home_quick_crew: "Crew",
     home_quick_rivals: "Rivals",
     home_current_race: "Current race",
@@ -1174,13 +1165,6 @@ export const en: Translations = {
     home_rivals_empty_desc: "Add runners you compete with often and build your record.",
     home_add_rival: "Add a rival",
     home_more_title: "Running tools",
-    home_month_label: "This month",
-    home_stats_empty: "No records yet",
-    home_month_runs: (n: number) => (n === 1 ? "1 run" : `${n} runs`),
-    home_streak_label: "Streak",
-    home_streak_empty: "Let's build one together",
-    home_streak_unit: (n: number) => (n === 1 ? "day" : "days"),
-    home_streak_longest: (n: number) => (n === 1 ? "Best 1 day" : `Best ${n} days`),
     home_tools_card_title: "Running Calculators",
     nsm_seo_title: "What is Norwegian singles training (NSM)?",
     nsm_seo_body1:
@@ -1276,4 +1260,11 @@ export const en: Translations = {
       "Come back to RunRace and tap 'Check runs to import'.",
     ],
     hc_samsung_note: "Menu names may differ slightly by Samsung Health version. It can take a few minutes for Samsung Health to pass runs to Health Connect.",
+    // ── 공통 접근성·미리보기 ──────────────────────────────
+    prize_locked_label: "Locked",
+    lightbox_prev: "Previous image",
+    lightbox_next: "Next image",
+    header_home_aria: "RunRace home",
+    rival_preview_sample_rival: "BraveFox6720",
+    rival_preview_sample_me: "SlowBear5495",
 };

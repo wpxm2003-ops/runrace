@@ -14,7 +14,6 @@ export type ChallengeListItem = {
   startAt: string;
   endAt: string | null;
   memberCount: number;
-  createdAt: string;
   isOwner: boolean;
   /** 로그인 사용자가 이 레이스에 참여 중인지 — 공개 목록의 참여 라벨용. */
   isMember: boolean;
@@ -38,7 +37,6 @@ export type ChallengeMember = {
   userId: string;
   nickname: string | null;
   totalKm: string;
-  remainingKm: string;
   progressPercent: number | string;
   finished: boolean;
   /** 완주 시각(ISO). 미완주면 null — 승부 요약 시간 차 계산용. */
@@ -108,7 +106,6 @@ export type ChallengeDetail = {
   stake: string | null;
   /** 크루 내부 레이스면 크루명(뱃지 표시용). 일반 레이스면 null. */
   crewName: string | null;
-  creatorUserId: string;
   /** 로그인 사용자 UUID. 비로그인이면 null */
   currentUserId: string | null;
   isMember: boolean;
@@ -152,7 +149,6 @@ export type ChallengeWorkoutListItem = {
   endedAt: string;
   durationSec: number;
   distanceM: number;
-  appliedDistanceM: number;
   workoutType: WorkoutType;
 };
 

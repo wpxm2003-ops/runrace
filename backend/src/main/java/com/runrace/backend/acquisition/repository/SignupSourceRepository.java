@@ -1,6 +1,7 @@
 package com.runrace.backend.acquisition.repository;
 
 import com.runrace.backend.acquisition.domain.SignupSource;
+import com.runrace.backend.common.OperatorExclusion;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -86,12 +87,10 @@ public class SignupSourceRepository {
         ) fw
         where u.signup_source_tracked
         """
-        + operatorFilter(excludedNames)
+        + OperatorExclusion.predicate(excludedNames)
         + " group by 1, 2, 3, 4";
-    MapSqlParameterSource params = new MapSqlParameterSource("eligibleBefore", eligibleBefore);
-    if (excludedNames != null && !excludedNames.isEmpty()) {
-      params.addValue("excludedNames", excludedNames);
-    }
+    MapSqlParameterSource params = OperatorExclusion.bind(
+        new MapSqlParameterSource("eligibleBefore", eligibleBefore), excludedNames);
     return jdbc.query(sql, params, (rs, rowNum) -> new GroupRow(
         rs.getString("source"),
         rs.getString("medium"),
@@ -101,15 +100,6 @@ public class SignupSourceRepository {
         rs.getLong("eligible"),
         rs.getLong("first_workout"),
         rs.getLong("first_workout_eligible")));
-  }
-
-  /**
-   * 탈퇴 익명화로 display_name이 null인 사용자도 포함해야 한다 — {@code NULL NOT IN (...)}은
-   * NULL이라 조건만 걸면 탈퇴 회원이 통째로 빠진다(재방문 지표와 같은 기준).
-   */
-  private static String operatorFilter(List<String> excludedNames) {
-    if (excludedNames == null || excludedNames.isEmpty()) return "";
-    return " and (u.display_name is null or u.display_name not in (:excludedNames))";
   }
 
   /**

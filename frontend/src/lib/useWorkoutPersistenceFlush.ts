@@ -2,6 +2,7 @@
 
 import { useEffect, type RefObject } from "react";
 import { saveWorkout } from "./workoutPersistence";
+import { buildPersistedWorkout } from "./workoutSessionTransitions";
 import type { IdleAnchor, LatLng, WorkoutStatus } from "./workoutTrack";
 
 const SAVE_INTERVAL_MS = 10_000;
@@ -23,18 +24,7 @@ function saveSnapshot(status: WorkoutStatus, refs: WorkoutPersistenceRefs) {
   const ownerUid = refs.sessionOwnerUidRef.current;
   if (status === "idle" || refs.runStartedRef.current == null || ownerUid == null) return;
 
-  saveWorkout({
-    ownerUid,
-    clientWorkoutId: refs.clientWorkoutIdRef.current ?? undefined,
-    status,
-    path: refs.pathRef.current,
-    distanceM: refs.distanceAccumRef.current,
-    runStartedAt: refs.runStartedRef.current,
-    pausedAccumMs: refs.pausedAccumRef.current,
-    pauseStartedAt: refs.pauseStartedRef.current,
-    idleAnchor: refs.idleAnchorRef.current ?? undefined,
-    autoPaused: refs.autoPausedRef.current,
-  });
+  saveWorkout(buildPersistedWorkout(ownerUid, status, refs.runStartedRef.current, refs));
 }
 
 /** Persists lifecycle changes immediately and path snapshots at safe browser boundaries. */

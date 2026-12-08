@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { updateWorkoutMemo, invalidateWorkoutDetail } from "@/lib/api";
+import { updateWorkoutMemo, invalidateWorkoutDetail, reportAndDisplay } from "@/lib/api";
+import { handleAuthFailure } from "@/lib/auth";
 import { useLocale } from "@/lib/i18n";
 import { toast } from "sonner";
 import type { User } from "firebase/auth";
@@ -32,6 +33,8 @@ export function WorkoutMemoEditor({ workoutId, initialMemo, user, onDone }: Prop
       invalidateWorkoutDetail(workoutId, user.uid);
       toast.success(t.toast_memo_saved);
       onDone(draft);
+    } catch (e) {
+      if (!handleAuthFailure(e)) toast.error(reportAndDisplay(e) || t.error_occurred);
     } finally {
       setSaving(false);
     }

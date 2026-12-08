@@ -29,10 +29,10 @@ export function RivalPreviewSection() {
                   <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-xs font-semibold text-zinc-500">1</span>
                   <div>
                     <div className="flex items-center gap-1.5">
-                      <span className="text-sm font-semibold text-amber-900">씩씩한여우6720</span>
+                      <span className="text-sm font-semibold text-amber-900">{t.rival_preview_sample_rival}</span>
                       <Badge tone="amber">{t.rival_label}</Badge>
                     </div>
-                    <div className="mt-0.5 text-[11px] font-medium text-amber-700">3승 2패</div>
+                    <div className="mt-0.5 text-[11px] font-medium text-amber-700">{t.home_rival_record(3, 2)}</div>
                   </div>
                 </div>
                 <div className="shrink-0 text-right">
@@ -49,7 +49,7 @@ export function RivalPreviewSection() {
                 <div className="flex items-center gap-2">
                   <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-xs font-semibold text-zinc-500">2</span>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-semibold text-emerald-900">느린곰5495</span>
+                    <span className="text-sm font-semibold text-emerald-900">{t.rival_preview_sample_me}</span>
                     <Badge tone="emerald">{t.me_label}</Badge>
                   </div>
                 </div>

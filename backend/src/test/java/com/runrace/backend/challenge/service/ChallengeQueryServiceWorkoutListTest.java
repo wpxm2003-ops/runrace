@@ -47,7 +47,7 @@ class ChallengeQueryServiceWorkoutListTest {
   private static ChallengeWorkoutListItem row(String type, int distanceM) {
     return new ChallengeWorkoutListItem(
         UUID.randomUUID(), "러너", "2026-12-03T21:00:00Z", "2026-12-03T22:00:00Z",
-        3600, distanceM, distanceM, type);
+        3600, distanceM, type);
   }
 
   @Test

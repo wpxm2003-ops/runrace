@@ -22,6 +22,11 @@ import { fetchPrizeImageObjectUrl } from "@/lib/api/prizes";
 import { fetchChallengeWorkouts } from "@/lib/api/challenges";
 import { fetchWorkoutShare } from "@/lib/api/workouts";
 import { logout } from "@/lib/auth";
+import {
+  currentRegisteredPushToken,
+  forgetRegisteredPushToken,
+  rememberRegisteredPushToken,
+} from "@/lib/pushPermission";
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
@@ -301,5 +306,45 @@ describe("직접 토큰을 쓰는 요청도 로그아웃이 시작되면 이전 
     expect((errorCall![1].headers as Record<string, string>).Authorization).toBeUndefined();
     signOutDone.resolve();
     await loggingOut;
+  });
+});
+
+describe("로그아웃 시 푸시 토큰 해제", () => {
+  afterEach(() => {
+    const left = currentRegisteredPushToken();
+    if (left) forgetRegisteredPushToken(left);
+  });
+
+  it("인증 토큰을 지우기 전에 등록한 푸시 토큰을 해제한다", async () => {
+    storeAccessToken("jwt-a", "user-a");
+    state.firebaseAuth.currentUser = userA as unknown as { uid: string };
+    state.signOut.mockResolvedValue(undefined);
+    rememberRegisteredPushToken("fcm-1", "android");
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(logout()).resolves.toBe("done");
+
+    const call = (fetchMock.mock.calls as unknown as [string, RequestInit][]).find(([url]) =>
+      String(url).includes("/api/me/device-tokens"),
+    );
+    expect(call).toBeDefined();
+    expect(call![1].method).toBe("DELETE");
+    expect(JSON.parse(String(call![1].body))).toEqual({ fcmToken: "fcm-1", platform: "android" });
+    expect((call![1].headers as Record<string, string>).Authorization).toBe("Bearer jwt-a");
+    expect(currentRegisteredPushToken()).toBeNull();
+    expect(getAccessToken()).toBeNull();
+  });
+
+  it("해제가 실패해도 로그아웃은 끝난다", async () => {
+    storeAccessToken("jwt-a", "user-a");
+    state.firebaseAuth.currentUser = userA as unknown as { uid: string };
+    state.signOut.mockResolvedValue(undefined);
+    rememberRegisteredPushToken("fcm-1", "android");
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("network down"); }));
+
+    await expect(logout()).resolves.toBe("done");
+    expect(getAccessToken()).toBeNull();
+    expect(state.nativeNavigate).toHaveBeenCalledWith("/");
   });
 });

@@ -5,7 +5,7 @@ import {
 } from "./workoutTrack";
 
 /** 의미 있는 고스트 레이스 결과로 인정할 최소 공통 주행 거리. */
-export const MIN_GHOST_RESULT_OVERLAP_M = 500;
+const MIN_GHOST_RESULT_OVERLAP_M = 500;
 
 /**
  * 유령 후보 최소 거리 — 결과 판정 최소 겹침과 같게 둔다.
@@ -17,14 +17,13 @@ function activePoints(path: LatLng[]): (LatLng & { t: number })[] {
   return path.filter((p): p is LatLng & { t: number } => p.t != null);
 }
 
-/**
- * 추적 끊김(>120m) 구간은 거리 0으로 취급 — 내 라이브 거리·스플릿·PB와 동일 규칙.
+/*
+ * 유령 거리는 경로 기준 creditedSegmentMeters로 센다 — 추적 끊김(>120m) 구간은 거리 0.
+ * 경로 기반 km 스플릿·베스트 구간(workoutPathAnalysis)과 같은 규칙이다. 내 라이브 거리는
+ * 이 규칙이 아니라 수신 시점의 가산 판정(안티치트 차단 포함)으로 쌓이므로 값이 다를 수 있다.
  * 유령 쪽만 갭을 직선으로 이으면, 갭 있는 기록(지하철·앱 재시작)이 그 구간을 순간에
  * "주파"한 것으로 계산돼 이길 수 없는 유령이 된다(공정성 붕괴).
  */
-function creditedSegMeters(a: LatLng, b: LatLng): number {
-  return creditedSegmentMeters(a, b);
-}
 
 /**
  * 경로에 t(시작 후 경과 ms)가 없는 구형 기록을 유령으로 쓸 수 있게, 총 소요시간을
@@ -42,7 +41,7 @@ export function ensureGhostTimestamps(path: LatLng[], durationSec: number): LatL
   const totalMs = durationSec * 1000;
   let cum = 0;
   return path.map((p, i) => {
-    if (i > 0) cum += creditedSegMeters(path[i - 1], path[i]);
+    if (i > 0) cum += creditedSegmentMeters(path[i - 1], path[i]);
     return { ...p, t: Math.round((cum / totalM) * totalMs) };
   });
 }
@@ -77,11 +76,11 @@ export function ghostDistanceAtElapsed(ghostPath: LatLng[], elapsedMs: number): 
     const t0 = pts[i - 1].t;
     const t1 = pts[i].t;
     if (at <= t1) {
-      const segM = creditedSegMeters(pts[i - 1], pts[i]);
+      const segM = creditedSegmentMeters(pts[i - 1], pts[i]);
       const frac = t1 > t0 ? (at - t0) / (t1 - t0) : 0;
       return cum + frac * segM;
     }
-    cum += creditedSegMeters(pts[i - 1], pts[i]);
+    cum += creditedSegmentMeters(pts[i - 1], pts[i]);
   }
   return cum;
 }
@@ -97,7 +96,7 @@ export function timeAtDistanceMs(path: LatLng[], targetM: number): number | null
 
   let cum = 0;
   for (let i = 1; i < pts.length; i++) {
-    const segM = creditedSegMeters(pts[i - 1], pts[i]);
+    const segM = creditedSegmentMeters(pts[i - 1], pts[i]);
     const prevCum = cum;
     cum += segM;
     if (cum >= targetM) {

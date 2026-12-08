@@ -3,7 +3,7 @@
 export type DistanceUnit = "km" | "mi";
 
 const METERS_PER_KM = 1000;
-const METERS_PER_MI = 1609.344;
+export const METERS_PER_MI = 1609.344;
 export const KM_PER_MI = 1.609344;
 
 /** 미터 → 선택 단위 거리 문자열 (소수 2자리 + 단위 라벨). 예: "1.23 km" / "0.76 mi" */

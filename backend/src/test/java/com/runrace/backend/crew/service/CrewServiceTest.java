@@ -62,7 +62,7 @@ class CrewServiceTest {
     lenient().when(appUserRepository.getRequiredForUpdate(meId)).thenReturn(user(meId));
     lenient().when(crewProfileImages.validate(any(), any(), org.mockito.ArgumentMatchers.anyInt()))
         .thenReturn(List.of());
-    lenient().when(crewProfileImages.from(any(), org.mockito.ArgumentMatchers.anyInt()))
+    lenient().when(crewProfileImages.from(any()))
         .thenReturn(List.of());
   }
 
@@ -105,7 +105,7 @@ class CrewServiceTest {
         .thenReturn(Optional.of(applicantId));
     when(crewJoinRequestRepository.findCrewId(requestId))
         .thenReturn(Optional.of(crew.getId()));
-    when(appUserRepository.getRequiredForUpdate(applicantId)).thenReturn(user(applicantId));
+    when(appUserRepository.getRequiredActiveForUpdate(applicantId)).thenReturn(user(applicantId));
     allowCrewLock(crew);
   }
 
@@ -246,6 +246,20 @@ class CrewServiceTest {
       when(crewRepository.getRequired(1L)).thenReturn(c);
       ApiException ex = assertThrows(ApiException.class, () -> service.disband(meId, 1L));
       assertEquals("not_leader", ex.code());
+    }
+
+    @Test void 해체하면_크루를_지우고_프로필_이미지_정리를_예약한다() {
+      Crew c = crew(meId);
+      when(crewRepository.getRequired(1L)).thenReturn(c);
+      when(crewProfileImages.from(c)).thenReturn(List.of("https://b/u/a.jpg", "https://b/u/b.jpg"));
+
+      service.disband(meId, 1L);
+
+      InOrder order = inOrder(crewProfileImages, crewRepository, eventPublisher);
+      order.verify(crewProfileImages).from(c);
+      order.verify(crewRepository).delete(c);
+      order.verify(eventPublisher).publishEvent(new CrewEvents.CrewImageReplacedEvent("https://b/u/a.jpg"));
+      order.verify(eventPublisher).publishEvent(new CrewEvents.CrewImageReplacedEvent("https://b/u/b.jpg"));
     }
 
     @Test void 자기_자신은_내보낼_수_없다() {
@@ -442,7 +456,6 @@ class CrewServiceTest {
           ArgumentCaptor.forClass(CrewEvents.CrewApplyReceived.class);
       verify(eventPublisher).publishEvent(captor.capture());
       assertEquals(leaderId, captor.getValue().leaderId());
-      assertEquals(1L, captor.getValue().crewId());
     }
   }
 
@@ -532,7 +545,7 @@ class CrewServiceTest {
           inOrder(crewJoinRequestRepository, appUserRepository, crewRepository);
       lockOrder.verify(crewJoinRequestRepository).findApplicantUserId(10L);
       lockOrder.verify(crewJoinRequestRepository).findCrewId(10L);
-      lockOrder.verify(appUserRepository).getRequiredForUpdate(applicantId);
+      lockOrder.verify(appUserRepository).getRequiredActiveForUpdate(applicantId);
       lockOrder.verify(crewRepository).findAllByIdsForUpdate(List.of(c.getId()));
       lockOrder.verify(crewJoinRequestRepository).findPendingIdsByUserId(applicantId);
       lockOrder.verify(crewJoinRequestRepository).findAllByIdsForUpdate(List.of(10L, 20L));
@@ -548,7 +561,6 @@ class CrewServiceTest {
           ArgumentCaptor.forClass(CrewEvents.CrewApplyApproved.class);
       verify(eventPublisher).publishEvent(captor.capture());
       assertEquals(applicantId, captor.getValue().applicantId());
-      assertEquals(c.getId(), captor.getValue().crewId());
     }
   }
 
@@ -673,10 +685,14 @@ class CrewServiceTest {
       when(crewMemberRepository.findAllByCrewIdOrderByJoinedAtAsc(c.getId()))
           .thenReturn(List.of(mine));
 
+      when(crewProfileImages.from(c)).thenReturn(List.of("https://b/u/x.jpg"));
+
       service.removeMembershipForWithdrawal(meId);
 
       verify(crewRepository).delete(c);
       verify(crewMemberRepository, never()).delete(any());
+      // 크루가 사라지면 프로필 이미지도 커밋 뒤 S3에서 정리된다.
+      verify(eventPublisher).publishEvent(new CrewEvents.CrewImageReplacedEvent("https://b/u/x.jpg"));
     }
 
     @Test void 리더_탈퇴는_가장_오래된_멤버에게_승계() {

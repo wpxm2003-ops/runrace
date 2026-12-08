@@ -29,7 +29,7 @@ class CrewInsightsReader {
   private final CrewMemberRepository crewMemberRepository;
 
   CrewInsightsResponse read(long crewId, List<CrewMember> members) {
-    OffsetDateTime heatmapFrom = monthStartKst();
+    OffsetDateTime heatmapFrom = CrewRules.monthStartKst();
     List<CrewInsightsResponse.DayCell> heatmap = buildHeatmap(crewId, members, heatmapFrom);
     List<CrewInsightsResponse.HallEntry> hallOfFame =
         buildHallOfFame(crewId, members, heatmapFrom.minusMonths(HALL_OF_FAME_MONTHS));
@@ -80,9 +80,5 @@ class CrewInsightsReader {
         .sorted(Comparator.comparing(CrewInsightsResponse.HallEntry::month).reversed())
         .limit(HALL_OF_FAME_MONTHS)
         .toList();
-  }
-
-  private static OffsetDateTime monthStartKst() {
-    return LocalDate.now(KST).withDayOfMonth(1).atStartOfDay(KST).toOffsetDateTime();
   }
 }

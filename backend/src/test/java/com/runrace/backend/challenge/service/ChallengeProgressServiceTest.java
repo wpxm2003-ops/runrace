@@ -158,22 +158,78 @@ class ChallengeProgressServiceTest {
         .approvalStatus(ApprovalStatus.APPROVED)
         .build();
 
-    when(challengeWorkoutRepository.findAllByWorkoutSessionId(100L)).thenReturn(List.of(link));
+    when(challengeWorkoutRepository.findAllByWorkoutSessionIdForUpdate(100L)).thenReturn(List.of(link));
+    when(challengeRepository.getRequiredForUpdate(1L)).thenReturn(c);
     when(challengeMemberRepository.findByChallengeIdAndUserId(1L, me.getId()))
         .thenReturn(Optional.of(mine));
 
     service.reverseWorkoutDistance(100L);
 
+    assertEquals(0, BigDecimal.valueOf(7).compareTo(mine.getTotalKm()), "5km 차감");
     assertNull(mine.getFinishedAt(), "목표 미달로 완주 해제");
     assertNull(c.getWinner(), "승자 초기화");
-    assertFalse(c.isEnded(), "종료 상태 해제");
-    verify(raceFinalization).clearFinalRanks(1L);
+    assertFalse(c.isEnded(), "진행 중 레이스라 종료 상태 그대로");
+    verify(challengeRepository).save(c);
+    verify(challengeWorkoutRepository).deleteAll(List.of(link));
+    // 레이스 행을 잠근 뒤에 멤버를 읽는다 — 동시 완주·종료 확정과 직렬화.
+    InOrder order = inOrder(challengeWorkoutRepository, challengeRepository, challengeMemberRepository);
+    order.verify(challengeWorkoutRepository).findAllByWorkoutSessionIdForUpdate(100L);
+    order.verify(challengeRepository).getRequiredForUpdate(1L);
+    order.verify(challengeMemberRepository).findByChallengeIdAndUserId(1L, me.getId());
+  }
+
+  /**
+   * 링크에 딸려 온 Challenge가 아니라 잠금으로 다시 읽은 레이스 상태로 판정한다. 잠금 대기 중 다른
+   * 트랜잭션이 레이스를 끝냈다면(전원 완주) 거리·완주·우승자를 건드리지 않는다.
+   */
+  @Test
+  void 잠금_대기_중_끝난_레이스는_잠금_후_상태로_판정해_되돌리지_않는다() {
+    AppUser me = user("me");
+    Challenge stale = Challenge.builder().id(1L).goalKm(BigDecimal.valueOf(10)).build();
+    Challenge locked = Challenge.builder().id(1L).goalKm(BigDecimal.valueOf(10)).build();
+    locked.declareWinner(me);
+    locked.end();
+    ChallengeWorkout link = ChallengeWorkout.builder()
+        .id(1L)
+        .challenge(stale)
+        .user(me)
+        .appliedDistanceM(5000)
+        .approvalStatus(ApprovalStatus.APPROVED)
+        .build();
+    when(challengeWorkoutRepository.findAllByWorkoutSessionIdForUpdate(100L)).thenReturn(List.of(link));
+    when(challengeRepository.getRequiredForUpdate(1L)).thenReturn(locked);
+
+    service.reverseWorkoutDistance(100L);
+
+    assertTrue(locked.isEnded());
+    assertSame(me, locked.getWinner());
+    verify(challengeMemberRepository, never()).findByChallengeIdAndUserId(anyLong(), any());
+    verify(challengeRepository, never()).save(any());
+    verify(challengeWorkoutRepository).deleteAll(List.of(link));
+  }
+
+  @Test
+  void 승인되지_않은_링크는_레이스를_잠그지_않고_지우기만_한다() {
+    AppUser me = user("me");
+    Challenge c = Challenge.builder().id(1L).goalKm(BigDecimal.valueOf(10)).build();
+    ChallengeWorkout link = ChallengeWorkout.builder()
+        .id(1L)
+        .challenge(c)
+        .user(me)
+        .appliedDistanceM(5000)
+        .approvalStatus(ApprovalStatus.PENDING)
+        .build();
+    when(challengeWorkoutRepository.findAllByWorkoutSessionIdForUpdate(100L)).thenReturn(List.of(link));
+
+    service.reverseWorkoutDistance(100L);
+
+    verify(challengeRepository, never()).getRequiredForUpdate(anyLong());
     verify(challengeWorkoutRepository).deleteAll(List.of(link));
   }
 
   /**
    * 기간 만료로 끝난 레이스는 남의 기록이 삭제돼도 종료 상태와 우승자를 유지해야 한다.
-   * 예전에는 경로 구분 없이 resetEnded + clearFinalRanks를 실행해,
+   * 예전에는 경로 구분 없이 종료 해제 + 확정 순위 초기화를 실행해,
    * A의 기록 삭제만으로 이미 끝난 레이스가 되살아나고 B의 우승과 전원의 확정 순위가 지워졌다.
    */
   @Test
@@ -197,7 +253,8 @@ class ChallengeProgressServiceTest {
         .approvalStatus(ApprovalStatus.APPROVED)
         .build();
 
-    when(challengeWorkoutRepository.findAllByWorkoutSessionId(100L)).thenReturn(List.of(link));
+    when(challengeWorkoutRepository.findAllByWorkoutSessionIdForUpdate(100L)).thenReturn(List.of(link));
+    when(challengeRepository.getRequiredForUpdate(1L)).thenReturn(c);
     service.reverseWorkoutDistance(100L);
 
     assertEquals(BigDecimal.valueOf(12.0), mine.getTotalKm(), "종료 레이스 거리는 고정");
@@ -205,7 +262,7 @@ class ChallengeProgressServiceTest {
     assertTrue(c.isEnded(), "종료 상태 유지");
     assertSame(other, c.getWinner(), "기존 우승자 유지");
     verify(challengeMemberRepository, never()).save(any());
-    verify(raceFinalization, never()).clearFinalRanks(anyLong());
+    verify(challengeRepository, never()).save(any());
     verify(raceFinalization, never()).assignFinalRanks(anyList());
     verify(challengeWorkoutRepository).deleteAll(List.of(link));
   }
@@ -295,7 +352,8 @@ class ChallengeProgressServiceTest {
         .appliedDistanceM(5000)
         .approvalStatus(ApprovalStatus.APPROVED)
         .build();
-    when(challengeWorkoutRepository.findAllByWorkoutSessionId(200L)).thenReturn(List.of(link));
+    when(challengeWorkoutRepository.findAllByWorkoutSessionIdForUpdate(200L)).thenReturn(List.of(link));
+    when(challengeRepository.getRequiredForUpdate(2L)).thenReturn(challenge);
 
     service.reverseWorkoutDistance(200L);
 
@@ -303,7 +361,6 @@ class ChallengeProgressServiceTest {
     assertNotNull(mine.getFinishedAt());
     verify(challengeMemberRepository, never()).save(any());
     verify(raceFinalization, never()).assignFinalRanks(anyList());
-    verify(raceFinalization, never()).clearFinalRanks(anyLong());
     verify(challengeWorkoutRepository).deleteAll(List.of(link));
   }
 }

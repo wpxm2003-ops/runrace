@@ -22,7 +22,7 @@ import org.springframework.stereotype.Service;
  * 레이스 종료 확정과 순위·우승자 결정 전담.
  * 순위/우승자 계산은 순수 함수(정적)로, DB 반영·이벤트 발행은 인스턴스 메서드로 분리해
  * 핵심 규칙을 단위 테스트할 수 있게 한다.
- * 기간 만료 경로({@link ChallengeService#processRaceLifecycle})와
+ * 기간 만료 경로({@link ChallengeLifecycleService#processRaceLifecycle})와
  * 전원 완주 경로({@link ChallengeProgressService})가 공통으로 사용한다.
  */
 @Service
@@ -46,14 +46,12 @@ public class RaceFinalizationService {
 
   /**
    * 화면 표시용 정렬 — {@link #RACE_RESULT_ORDER}와 규칙은 같되 누적 거리에 신선한 라이브 값을
-   * 접어 비교한다. 라이브로 추월하면 순서도 함께 바뀌어 표시값과 정렬이 일치한다.
+   * 접어 비교한다. 라이브로 추월하면 순서도 함께 바뀌어 표시값과 정렬이 일치한다. 라이브는
+   * {@code mayFoldLive}가 허락한 멤버만 접는다 — 공개하지 않는 멤버에게 지각 핑이 남아 있어도
+   * 숨긴 거리 때문에 순서가 바뀌지 않는다.
    *
    * <p>확정 순위(final_rank) 부여에는 절대 쓰지 않는다 — 그 경로는 라이브가 이미 리셋된
    * total_km만 봐야 한다. 비인증 조회도 라이브를 볼 수 없으므로 이 정렬을 쓰지 않는다.
-   */
-  /**
-   * 화면 표시용 정렬이되, 멤버별 라이브 공개 여부까지 반영한다. 공개하지 않는 멤버에게 지각 핑이
-   * 남아 있어도 숨긴 거리 때문에 순서가 바뀌지 않아 표시값과 정렬이 항상 일치한다.
    */
   public static Comparator<ChallengeMember> displayOrder(
       OffsetDateTime now, Predicate<ChallengeMember> mayFoldLive) {
@@ -201,14 +199,5 @@ public class RaceFinalizationService {
       // totalKm == 0 이면 finalRank를 null로 유지 (참여했지만 기록 없음)
     }
     challengeMemberRepository.saveAll(ordered);
-  }
-
-  /** 확정 순위를 초기화한다(레이스 되돌림 — 운동 삭제로 종료가 풀릴 때). */
-  public void clearFinalRanks(Long challengeId) {
-    List<ChallengeMember> members = challengeMemberRepository.findAllForChallenge(challengeId);
-    for (ChallengeMember m : members) {
-      m.clearFinalRank();
-    }
-    challengeMemberRepository.saveAll(members);
   }
 }

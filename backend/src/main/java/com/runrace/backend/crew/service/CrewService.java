@@ -17,17 +17,13 @@ import com.runrace.backend.user.domain.AppUser;
 import com.runrace.backend.user.repository.AppUserRepository;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
-import java.util.ArrayList;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -49,15 +45,8 @@ public class CrewService {
   static final int INTRO_MAX = 500;
   static final int MEETUP_PLACE_MAX = 60;
   static final int MEETUP_TIME_MAX = 30;
-  static final int PROFILE_IMAGE_MAX = 4;
 
-  /** 시도 지역 코드 — 발견 목록 필터·크루 프로필의 유효값 화이트리스트. ETC=기타(백필 sentinel), ONLINE=온라인/전국. */
-  static final Set<String> VALID_REGIONS = Set.of(
-      "SEOUL", "BUSAN", "DAEGU", "INCHEON", "GWANGJU", "DAEJEON", "ULSAN", "SEJONG",
-      "GYEONGGI_SOUTH", "GYEONGGI_NORTH", "GANGWON", "CHUNGBUK", "CHUNGNAM", "JEONBUK", "JEONNAM",
-      "GYEONGBUK", "GYEONGNAM", "JEJU", "ONLINE", "ETC");
-
-  /** 월간 보드 경계의 단일 기준 — 기존 운동일 집계와 동일하게 KST를 쓴다. */
+  /** 창설일 "미래 날짜" 판정 기준 — 월간 보드와 같은 KST. */
   private static final ZoneId KST = KstTime.ZONE;
 
   /** 초대 코드 문자 — 혼동되는 I·L·O·0·1 제외. */
@@ -159,16 +148,16 @@ public class CrewService {
       String rawMeetupPlace, int[] meetupDays, String rawMeetupTime, LocalDate rawFoundedAt) {
     Crew crew = requireLeader(meId, crewId);
     String region = validateRegion(rawRegion);
-    List<String> imageUrls = crewProfileImages.validate(rawImageUrls, rawImageUrl, PROFILE_IMAGE_MAX);
+    List<String> imageUrls = crewProfileImages.validate(rawImageUrls, rawImageUrl, CrewRules.PROFILE_IMAGE_MAX);
     String imageUrl = imageUrls.isEmpty() ? null : imageUrls.get(0);
     String imageUrlsJson = crewProfileImages.toJson(imageUrls);
-    String intro = validateBoundedText(rawIntro, INTRO_MAX, "invalid_intro");
-    String meetupPlace = validateBoundedText(rawMeetupPlace, MEETUP_PLACE_MAX, "invalid_meetup_place");
-    String meetupTime = validateBoundedText(rawMeetupTime, MEETUP_TIME_MAX, "invalid_meetup_time");
+    String intro = CrewRules.validateBoundedText(rawIntro, INTRO_MAX, "invalid_intro");
+    String meetupPlace = CrewRules.validateBoundedText(rawMeetupPlace, MEETUP_PLACE_MAX, "invalid_meetup_place");
+    String meetupTime = CrewRules.validateBoundedText(rawMeetupTime, MEETUP_TIME_MAX, "invalid_meetup_time");
     String meetupDaysCsv = normalizeMeetupDays(meetupDays);
     LocalDate foundedAt = validateFoundedAt(rawFoundedAt);
 
-    List<String> previousImageUrls = crewProfileImages.from(crew, PROFILE_IMAGE_MAX);
+    List<String> previousImageUrls = crewProfileImages.from(crew);
     crew.updateProfile(region, imageUrl, imageUrlsJson, intro, meetupPlace, meetupDaysCsv, meetupTime, foundedAt);
     crewRepository.save(crew);
 
@@ -183,7 +172,7 @@ public class CrewService {
   @Transactional
   public void disband(UUID meId, long crewId) {
     Crew crew = requireLeader(meId, crewId);
-    crewRepository.delete(crew);
+    deleteCrew(crew);
     activityHistoryService.recordSelf(
         meId, ActivityAction.CREW_DISBANDED, ActivityTargetType.CREW, crewId);
   }
@@ -226,7 +215,7 @@ public class CrewService {
               .filter(m -> !m.getUser().getId().equals(userId))
               .findFirst();
       if (successor.isEmpty()) {
-        crewRepository.delete(crew); // cascade로 내 멤버십도 삭제
+        deleteCrew(crew); // cascade로 내 멤버십도 삭제
         activityHistoryService.recordSelf(
             userId, ActivityAction.CREW_DISBANDED, ActivityTargetType.CREW, crew.getId());
         return;
@@ -246,7 +235,28 @@ public class CrewService {
         userId, ActivityAction.CREW_LEFT, ActivityTargetType.CREW, crew.getId());
   }
 
+  /**
+   * 계정 탈퇴(익명화) 시 대기중 가입 신청을 취소한다. 남겨두면 리더 인박스에 탈퇴 회원이 남고,
+   * 승인되면 익명 계정이 크루 멤버가 된다. 호출자(탈퇴 트랜잭션)가 사용자 행을 먼저 잠근다.
+   */
+  @Transactional
+  public void cancelPendingApplicationsForWithdrawal(UUID userId) {
+    cancelOtherPendingApplications(userId);
+  }
+
   // ── 내부 헬퍼 ─────────────────────────────────────────────────
+
+  /**
+   * 크루 행을 지우고 프로필 이미지 S3 정리를 커밋 뒤로 예약한다. 이벤트는 삭제 전에 모은 URL로
+   * 발행하되 리스너가 AFTER_COMMIT이라, 롤백되면 이미지는 그대로 남는다.
+   */
+  private void deleteCrew(Crew crew) {
+    List<String> imageUrls = crewProfileImages.from(crew);
+    crewRepository.delete(crew);
+    for (String url : imageUrls) {
+      eventPublisher.publishEvent(new CrewEvents.CrewImageReplacedEvent(url));
+    }
+  }
 
   private Crew findByCode(String rawCode) {
     String code = rawCode == null ? "" : rawCode.trim().toUpperCase();
@@ -286,25 +296,7 @@ public class CrewService {
   }
 
   private static String validateNotice(String raw) {
-    return validateBoundedText(raw, NOTICE_MAX, "invalid_notice");
-  }
-
-  /**
-   * 공통 선택 텍스트 검증 — trim 후 빈 문자열은 null(미입력)로, 길이·금지문자 위반은 400.
-   * notice·intro·meetup 필드·신청 한마디·거절 사유가 전부 이 형태(선택, 짧은 자유텍스트)라 공유한다.
-   */
-  private static String validateBoundedText(String raw, int maxLen, String errorCode) {
-    if (raw == null) {
-      return null;
-    }
-    String text = raw.trim();
-    if (text.isEmpty()) {
-      return null;
-    }
-    if (text.length() > maxLen || containsForbiddenChar(text)) {
-      throw ApiException.badRequest(errorCode);
-    }
-    return text;
+    return CrewRules.validateBoundedText(raw, NOTICE_MAX, "invalid_notice");
   }
 
   /** 창설일 검증 — 선택값(null=미입력, createdAt으로 대체 표시). 미래 날짜만 막는다. */
@@ -321,7 +313,7 @@ public class CrewService {
   /** 지역 코드 검증 — 생성·프로필수정 둘 다 필수(빈 값 불허, updateProfile도 항상 유효 지역을 유지). */
   private static String validateRegion(String raw) {
     String region = raw == null ? "" : raw.trim().toUpperCase();
-    if (!VALID_REGIONS.contains(region)) {
+    if (!CrewRules.VALID_REGIONS.contains(region)) {
       throw ApiException.badRequest("invalid_region");
     }
     return region;

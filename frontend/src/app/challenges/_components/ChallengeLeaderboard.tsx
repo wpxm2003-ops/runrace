@@ -239,9 +239,7 @@ const PacerBoardRow = memo(function PacerBoardRow({
               <span className="truncate text-sm font-medium text-zinc-700">
                 {t.pacer_name(formatPacerPace(pacer.paceSecPerKm, unit))}
               </span>
-              <span className="shrink-0 rounded-pill bg-zinc-200 px-2 py-0.5 text-[10px] font-bold text-zinc-600">
-                {t.pacer_bot_badge}
-              </span>
+              <Badge tone="neutral">{t.pacer_bot_badge}</Badge>
             </div>
             <div className="mt-0.5 text-[11px] text-zinc-500">
               {desc}

@@ -16,6 +16,7 @@ import com.runrace.backend.crew.domain.Crew;
 import com.runrace.backend.crew.domain.CrewMember;
 import com.runrace.backend.common.KstTime;
 import com.runrace.backend.crew.repository.CrewMemberRepository;
+import com.runrace.backend.goal.repository.WeeklyGoalRepository;
 import com.runrace.backend.goal.service.WeeklyGoalService;
 import com.runrace.backend.goal.service.WeeklyGoalService.WeeklyGoalReach;
 import com.runrace.backend.workout.domain.WorkoutSession;
@@ -36,8 +37,9 @@ class AchievementServiceTest {
   private final WorkoutSessionRepository workoutRepo = mock(WorkoutSessionRepository.class);
   private final CrewMemberRepository crewRepo = mock(CrewMemberRepository.class);
   private final WeeklyGoalService weeklyGoalService = mock(WeeklyGoalService.class);
+  private final WeeklyGoalRepository weeklyGoalRepo = mock(WeeklyGoalRepository.class);
   private final AchievementService service =
-      new AchievementService(workoutRepo, crewRepo, weeklyGoalService);
+      new AchievementService(workoutRepo, crewRepo, weeklyGoalService, weeklyGoalRepo);
   private final UUID userId = UUID.randomUUID();
 
   private static WorkoutSession run(int distanceM) {
@@ -64,6 +66,14 @@ class AchievementServiceTest {
     when(workoutRepo.aggregateForUser(userId)).thenReturn(agg);
   }
 
+  /** 가장 최근 운동일까지의 연속일 스텁. */
+  private static WeeklyGoalRepository.LatestStreak streak(int days) {
+    return new WeeklyGoalRepository.LatestStreak() {
+      @Override public LocalDate getLastDate() { return LocalDate.now(KstTime.ZONE); }
+      @Override public int getStreak() { return days; }
+    };
+  }
+
   private static List<String> codes(List<Achievement> list) {
     return list.stream().map(Achievement::code).toList();
   }
@@ -72,7 +82,7 @@ class AchievementServiceTest {
     // 기본값: 기록 아님, 연속일 없음, 크루 미소속.
     when(workoutRepo.countRunsAtLeastDistanceSince(any(), any(), anyInt(), any())).thenReturn(5L);
     when(workoutRepo.countByUserIdAndStartedAtLocalGreaterThanEqual(any(), any())).thenReturn(1L);
-    when(workoutRepo.currentStreakDaysForUser(any())).thenReturn(1);
+    when(weeklyGoalRepo.findLatestStreak(any())).thenReturn(streak(1));
     when(crewRepo.findByUserId(any())).thenReturn(Optional.empty());
   }
 
@@ -96,7 +106,7 @@ class AchievementServiceTest {
       // 역대 최장 + 연속 7일 + 누적 100km 돌파 → 최대 3개로 잘림
       stubSummary(30, 100_000);
       when(workoutRepo.countRunsAtLeastDistanceSince(any(), any(), anyInt(), any())).thenReturn(0L);
-      when(workoutRepo.currentStreakDaysForUser(userId)).thenReturn(7);
+      when(weeklyGoalRepo.findLatestStreak(userId)).thenReturn(streak(7));
       when(workoutRepo.countByUserIdAndStartedAtLocalGreaterThanEqual(any(), any())).thenReturn(1L, 3L);
 
       assertEquals(3, service.evaluate(userId, run(10_000)).size());
@@ -139,14 +149,14 @@ class AchievementServiceTest {
 
     @Test void 마일스톤_도달시_STREAK() {
       stubSummary(10, 50_000);
-      when(workoutRepo.currentStreakDaysForUser(userId)).thenReturn(7);
+      when(weeklyGoalRepo.findLatestStreak(userId)).thenReturn(streak(7));
 
       assertTrue(codes(service.evaluate(userId, run(5_000))).contains("STREAK"));
     }
 
     @Test void 마일스톤이_아닌_연속일은_노출하지_않는다() {
       stubSummary(10, 50_000);
-      when(workoutRepo.currentStreakDaysForUser(userId)).thenReturn(5);
+      when(weeklyGoalRepo.findLatestStreak(userId)).thenReturn(streak(5));
 
       assertFalse(codes(service.evaluate(userId, run(5_000))).contains("STREAK"));
     }
@@ -154,7 +164,7 @@ class AchievementServiceTest {
     @Test void 같은_날_두번째_러닝은_연속일_성과를_재발화하지_않는다() {
       stubSummary(10, 50_000);
       when(workoutRepo.countByUserIdAndStartedAtLocalGreaterThanEqual(any(), any())).thenReturn(2L);
-      when(workoutRepo.currentStreakDaysForUser(userId)).thenReturn(7);
+      when(weeklyGoalRepo.findLatestStreak(userId)).thenReturn(streak(7));
 
       assertFalse(codes(service.evaluate(userId, run(5_000))).contains("STREAK"));
     }
@@ -169,7 +179,7 @@ class AchievementServiceTest {
           .thenReturn(1L, 0L, 0L, 0L);
       when(workoutRepo.countByUserIdAndStartedAtLocalGreaterThanEqual(any(), any()))
           .thenReturn(1L);
-      when(workoutRepo.currentStreakDaysForUser(userId)).thenReturn(7);
+      when(weeklyGoalRepo.findLatestStreak(userId)).thenReturn(streak(7));
 
       var result = codes(service.evaluate(userId, runAt(5_000, lastYear)));
 
@@ -336,7 +346,7 @@ class AchievementServiceTest {
       // 역대 최장(90) + 크루 월목표 달성(88) + 연속 7일(80) + 누적 100km(75)와 겹쳐도 잘리지 않는다.
       stubSummary(30, 101_000);
       when(workoutRepo.countRunsAtLeastDistanceSince(any(), any(), anyInt(), any())).thenReturn(0L);
-      when(workoutRepo.currentStreakDaysForUser(userId)).thenReturn(7);
+      when(weeklyGoalRepo.findLatestStreak(userId)).thenReturn(streak(7));
       Crew crew = mock(Crew.class);
       when(crew.getId()).thenReturn(10L);
       when(crew.getMonthGoalKm()).thenReturn(BigDecimal.valueOf(50));

@@ -136,11 +136,6 @@ public class Challenge {
     this.isEnded = true;
   }
 
-  /** 레이스 종료 상태를 초기화한다(운동 삭제·되돌림용). */
-  public void resetEnded() {
-    this.isEnded = false;
-  }
-
   public void setPrizeAwardType(PrizeAwardType prizeAwardType) {
     this.prizeAwardType = prizeAwardType == null ? PrizeAwardType.RANK : prizeAwardType;
     this.prizeDrawnAt = null;

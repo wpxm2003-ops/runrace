@@ -8,7 +8,15 @@ import { PrizeAccordionSection } from "@/app/challenges/_components/PrizeAccordi
 import { PrizeEditorModal } from "@/app/challenges/_components/PrizeEditorModal";
 import { PacerPicker } from "@/app/challenges/_components/PacerPicker";
 import { NO_PACER } from "@/lib/pacer";
-import { useChallengeDetail, updateChallenge, invalidateChallengeLists, toDisplayError } from "@/lib/api";
+import {
+  useChallengeDetail,
+  updateChallenge,
+  invalidateChallengeLists,
+  toDisplayError,
+  mapErrorMessage,
+  reportAndDisplay,
+} from "@/lib/api";
+import { handleAuthFailure } from "@/lib/auth";
 import { usePrizes, invalidatePrizes } from "@/lib/api/hooks";
 import { savePrizes } from "@/lib/api/prizes";
 import { challengeDetailHref, challengeEditHref, parseChallengeIdFromPath } from "@/lib/challengeRoute";
@@ -60,7 +68,7 @@ export default function ChallengeEditContent() {
   useEffect(() => {
     if (!detail || !id || initializedIdRef.current === id) return;
     if (!detail.showManage) {
-      nativeNavigate(challengeDetailHref(id));
+      nativeNavigate(challengeDetailHref(id), { replace: true });
       return;
     }
     initializedIdRef.current = id;
@@ -125,9 +133,15 @@ export default function ChallengeEditContent() {
       }
       invalidateChallengeLists();
       toast.success(t.toast_race_updated);
-      nativeNavigate(challengeDetailHref(id));
+      nativeNavigate(challengeDetailHref(id), { replace: true });
     } catch (e) {
-      form.setFormError(String(e));
+      if (!handleAuthFailure(e, challengeEditHref(id))) {
+        form.setFormError(mapErrorMessage(
+          e,
+          [{ codes: ["already_started"], message: t.race_err_already_started }],
+          () => reportAndDisplay(e),
+        ));
+      }
     } finally {
       setSubmitting(false);
     }

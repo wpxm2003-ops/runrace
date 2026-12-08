@@ -56,13 +56,7 @@ public class ChallengeLiveProgressService {
   private final RivalRepository rivalRepository;
   private final WorkoutSessionRepository workoutSessionRepository;
 
-  /** 구버전 앱·기존 내부 호출 호환. 런 식별자가 없으면 기존 순서 토큰 방어만 적용한다. */
-  @Transactional
-  public LiveProgressResponse submit(
-      UUID userId, int distanceM, int elapsedSec, long sentAt) {
-    return submit(userId, distanceM, elapsedSec, sentAt, null);
-  }
-
+  /** {@code clientWorkoutId}가 없으면(구버전 앱) 확정 저장 여부 확인 없이 순서 토큰 방어만 적용한다. */
   @Transactional
   public LiveProgressResponse submit(
       UUID userId, int distanceM, int elapsedSec, long sentAt, UUID clientWorkoutId) {
@@ -245,13 +239,9 @@ public class ChallengeLiveProgressService {
       }
     }
     // 더 나중에 만들어진 요청(종료 시 일시정지 등)이 이미 반영됐으면 쿼리가 떨군다.
-    if (clientWorkoutId == null) {
-      challengeMemberRepository.updateLiveProgress(
-          member.getId(), distanceKm, now, member.getTotalKm(), sentAt);
-    } else {
-      challengeMemberRepository.updateLiveProgress(
-          member.getId(), distanceKm, now, member.getTotalKm(), sentAt, clientWorkoutId);
-    }
+    // clientWorkoutId가 null이면 쿼리가 확정 저장 조건을 건너뛴다(구버전 앱).
+    challengeMemberRepository.updateLiveProgress(
+        member.getId(), distanceKm, now, member.getTotalKm(), sentAt, clientWorkoutId);
   }
 
   /** 지울 라이브 상태가 실제로 남아 있는지 — 빈 행에 0행 UPDATE를 날리지 않기 위한 사전 검사. */

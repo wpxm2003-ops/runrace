@@ -3,7 +3,6 @@ package com.runrace.backend.challenge.service;
 import com.runrace.backend.auth.AuthPrincipal;
 import com.runrace.backend.challenge.domain.Challenge;
 import com.runrace.backend.challenge.domain.ChallengeMember;
-import com.runrace.backend.challenge.domain.ChallengePrize;
 import com.runrace.backend.challenge.domain.Pacer;
 import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
 import com.runrace.backend.challenge.repository.ChallengePrizeRepository;
@@ -12,10 +11,8 @@ import com.runrace.backend.common.ApiException;
 import com.runrace.backend.common.RaceRules;
 import com.runrace.backend.common.SupportedLanguages;
 import com.runrace.backend.common.TextValidation;
-import com.runrace.backend.crew.domain.Crew;
 import com.runrace.backend.crew.repository.CrewMemberRepository;
 import com.runrace.backend.crew.service.CrewGuards;
-import com.runrace.backend.event.ChallengeEvents.ChallengeEndedNoParticipantsEvent;
 import com.runrace.backend.event.ChallengeEvents;
 import com.runrace.backend.history.domain.ActivityAction;
 import com.runrace.backend.history.domain.ActivityTargetType;
@@ -27,8 +24,6 @@ import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -51,35 +46,6 @@ public class ChallengeService {
   private final ApplicationEventPublisher eventPublisher;
   private final CrewMemberRepository crewMemberRepository;
   private final ActivityHistoryService activityHistoryService;
-
-  @Transactional
-  public Challenge createRoom(
-      AuthPrincipal principal,
-      String title,
-      BigDecimal goalKm,
-      int maxMembers,
-      OffsetDateTime startAt,
-      OffsetDateTime endAt,
-      String langCd,
-      String stake) {
-    return createRoom(principal, title, goalKm, maxMembers, startAt, endAt, langCd, stake, false);
-  }
-
-  /** {@code crewOnly=true}면 생성자의 소속 크루 내부 레이스로 만든다(멤버 전용·공개 목록 제외). */
-  @Transactional
-  public Challenge createRoom(
-      AuthPrincipal principal,
-      String title,
-      BigDecimal goalKm,
-      int maxMembers,
-      OffsetDateTime startAt,
-      OffsetDateTime endAt,
-      String langCd,
-      String stake,
-      boolean crewOnly) {
-    return createRoom(
-        principal, title, goalKm, maxMembers, startAt, endAt, langCd, stake, crewOnly, null);
-  }
 
   /**
    * {@code pacerPaceSec}가 null·0이면 페이서 없이, 고를 수 있는 페이스면 페이서 봇 1명을 붙여 만든다.
@@ -201,19 +167,6 @@ public class ChallengeService {
     return saved;
   }
 
-  @Transactional
-  public Challenge updateRoom(
-      AuthPrincipal principal,
-      Long id,
-      String title,
-      BigDecimal goalKm,
-      int maxMembers,
-      OffsetDateTime startAt,
-      OffsetDateTime endAt,
-      String stake) {
-    return updateRoom(principal, id, title, goalKm, maxMembers, startAt, endAt, stake, null);
-  }
-
   /**
    * {@code pacerPaceSec}: null이면 페이서를 그대로 두고(이 필드를 모르는 구버전 화면 호환),
    * 0이면 떼고, 고를 수 있는 페이스면 그 값으로 바꾼다.
@@ -267,7 +220,7 @@ public class ChallengeService {
     Challenge challenge = requireChallenge(id);
     ensureOwner(principal, challenge);
     ensureNotStarted(challenge);
-    List<String> prizeKeys = collectPrizeImageKeys(id);
+    List<String> prizeKeys = challengePrizeRepository.findImageKeysByChallengeId(id);
     challengeRepository.delete(challenge);
     activityHistoryService.recordSelf(
         principal.userId(), ActivityAction.RACE_DELETED, ActivityTargetType.RACE, id);
@@ -330,49 +283,6 @@ public class ChallengeService {
   private void ensureNotStarted(Challenge challenge) {
     if (hasStarted(challenge, OffsetDateTime.now())) {
       throw ApiException.conflict("already_started");
-    }
-  }
-
-  private List<String> collectPrizeImageKeys(Long challengeId) {
-    return challengePrizeRepository.findByChallengeIdOrderByRank(challengeId).stream()
-        .map(ChallengePrize::getImageKey)
-        .filter(Objects::nonNull)
-        .toList();
-  }
-
-  public record ChallengeDetailView(
-      Challenge challenge,
-      List<ChallengeMember> members,
-      UUID currentUserId,
-      boolean isMember,
-      boolean isOwner,
-      boolean hasStarted,
-      boolean hasEnded,
-      int memberCount,
-      Set<UUID> rivalUserIds,
-      String crewName,
-      /** 크루 레이스면 그 크루 멤버인지, 일반 레이스면 항상 true. 참가 버튼·라이브 공개 기준. */
-      boolean crewInsider) {
-
-    /**
-     * 라이브(잠정) 진행률을 이 조회자에게 보여줘도 되는지 — 표시 여부를 가르는 단일 판정.
-     *
-     * <p>셋 다 만족해야 한다.
-     * <ul>
-     *   <li>인증: 비인증 조회자에게는 개인 식별 가능한 실시간 신호를 절대 내보내지 않는다.
-     *   <li>미종료: 끝난 레이스는 확정값만 보여야 한다. final_rank는 확정값 기준으로 매겨지므로
-     *       종료 화면에서 라이브를 접으면 순서·메달·추격 문구가 확정 순위와 어긋난다
-     *       (종료 확정 경로는 live_km을 지우지 않아 15분간 남는다).
-     *   <li>내부자: 크루 레이스 상세는 크루 밖 로그인 사용자도 조회할 수 있다. 인증만으로 열면
-     *       크루 공유를 기본 허용한 근거인 "이미 서로 아는 폐쇄 로스터"가 성립하지 않는다.
-     *       크루를 나간 뒤에도 그 레이스를 뛰는 참가자는 isMember로 함께 통과시킨다.
-     * </ul>
-     *
-     * <p>컨트롤러 인라인 조건이 아니라 여기 둔 이유: 이 판정이 프라이버시 경계라 단위 테스트로
-     * 잠글 수 있어야 한다. 조건 하나가 조용히 빠져도 컨트롤러 테스트가 없어 아무도 못 잡는다.
-     */
-    public boolean mayFoldLive(boolean authenticated) {
-      return authenticated && !hasEnded && (crewInsider || isMember);
     }
   }
 }

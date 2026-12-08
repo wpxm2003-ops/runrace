@@ -9,6 +9,7 @@ import { formatDistance } from "@/lib/units";
 import { useWorkoutGhostRace } from "@/app/workout/_components/useWorkoutGhostRace";
 import { fetchWorkout } from "@/lib/api";
 import { loadGhostSelection, saveGhostSelection } from "@/lib/workoutPersistence";
+import { storeAccessToken } from "@/lib/accessToken";
 
 vi.mock("@/lib/api", () => ({ fetchWorkout: vi.fn() }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
@@ -29,7 +30,12 @@ function renderGhost() {
     wrapper: StrictMode,
   });
 }
-beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); saveGhostSelection(1); });
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  storeAccessToken("jwt", "runner");
+  saveGhostSelection(1);
+});
 afterEach(cleanup);
 
 describe("ghost restore ordering", () => {

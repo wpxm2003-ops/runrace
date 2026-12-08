@@ -18,7 +18,6 @@ function member(userId: string, totalKm: number, finalRank: number | null = null
     userId,
     nickname: userId,
     totalKm: String(totalKm),
-    remainingKm: "0",
     progressPercent: totalKm * 10,
     finished: false,
     finishedAt: null,

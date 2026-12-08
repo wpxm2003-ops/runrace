@@ -78,10 +78,6 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
     if ("GET".equalsIgnoreCase(request.getMethod()) && CHALLENGE_SHARE_PAGE.matcher(path).matches()) {
       return true;
     }
-    // 업로드 이미지 서빙은 공개
-    if ("GET".equalsIgnoreCase(request.getMethod()) && path.startsWith("/api/uploads/")) {
-      return true;
-    }
     return !path.startsWith("/api/") || path.startsWith("/api/public/");
   }
 

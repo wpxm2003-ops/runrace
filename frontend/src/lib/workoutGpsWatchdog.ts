@@ -1,7 +1,6 @@
-import {
-  haversineMeters,
-  type LatLng,
-} from "./workoutTrack";
+// workoutTrack은 이 모듈을 다시 내보내므로(순환) 하위 모듈에서 직접 가져온다.
+import { haversineMeters } from "./workoutPath";
+import type { LatLng } from "./workoutSessionModels";
 import { IDLE_AUTO_PAUSE_MIN_SPAN_M } from "./workoutThresholds";
 
 export type GeoErrorCode = "unavailable" | "insecure" | "permission" | "timeout" | "unknown";
@@ -13,8 +12,8 @@ export function geolocationBlockedCode(): GeoErrorCode | null {
   return null;
 }
 
-export const GPS_WATCHDOG_TIMEOUT_MS = 15_000;
-export const GPS_FOREGROUND_RECOVERY_GAP_MS = 30_000;
+const GPS_WATCHDOG_TIMEOUT_MS = 15_000;
+const GPS_FOREGROUND_RECOVERY_GAP_MS = 30_000;
 
 /** A running foreground watch is stale when neither startup nor the last fix is recent. */
 export function shouldRestartGpsWatch(
@@ -28,7 +27,7 @@ export function shouldRestartGpsWatch(
 }
 
 /** Uses the same spatial threshold as idle detection so foreground recovery stays consistent. */
-export const IDLE_GAP_MOVEMENT_THRESHOLD_M = IDLE_AUTO_PAUSE_MIN_SPAN_M;
+const IDLE_GAP_MOVEMENT_THRESHOLD_M = IDLE_AUTO_PAUSE_MIN_SPAN_M;
 
 export function foregroundGapLooksLikeMovement(
   reference: LatLng | null | undefined,

@@ -5,7 +5,10 @@ import com.runrace.backend.crew.repository.CrewRepository;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
 import java.io.IOException;
 import java.util.Collection;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -62,6 +65,43 @@ public class ImageUploadService {
         .build();
   }
 
+  /** 공개·비공개 이미지 업로드 한도 — multipart 설정(max-file-size 10MB)과 같다. */
+  public static final long IMAGE_MAX_BYTES = 10L * 1024 * 1024;
+  /** 피드백 첨부 이미지 한도. */
+  public static final long FEEDBACK_IMAGE_MAX_BYTES = 5L * 1024 * 1024;
+
+  /** 받는 이미지 형식 — Content-Type과 파일 확장자 둘 다 이 목록 안이어야 한다. */
+  private static final Set<String> ALLOWED_CONTENT_TYPES =
+      Set.of("image/jpeg", "image/png", "image/webp", "image/gif");
+  private static final Pattern ALLOWED_FILENAME = Pattern.compile(".*\\.(jpg|jpeg|png|webp|gif)$");
+
+  /**
+   * 업로드 파일 공통 검증 — 비었으면 file_empty, 한도 초과면 upload_too_large,
+   * {@code requireImageType}이면 이미지 형식(Content-Type·확장자)이 아닐 때 upload_invalid_type(모두 400).
+   * 운동 사진·경품 이미지는 형식을 묻지 않는다 — 앱이 작은 HEIC 등은 변환 없이 그대로 올리고,
+   * 저장 Content-Type은 어차피 확장자에서 다시 도출한다({@link #store}).
+   */
+  public void validate(MultipartFile file, long maxBytes, boolean requireImageType) {
+    if (file == null || file.isEmpty()) {
+      throw ApiException.badRequest("file_empty");
+    }
+    if (file.getSize() > maxBytes) {
+      throw ApiException.badRequest("upload_too_large");
+    }
+    if (!requireImageType) {
+      return;
+    }
+    String contentType = file.getContentType();
+    if (contentType == null
+        || !ALLOWED_CONTENT_TYPES.contains(contentType.toLowerCase(Locale.ROOT))) {
+      throw ApiException.badRequest("upload_invalid_type");
+    }
+    String filename = file.getOriginalFilename();
+    if (filename == null || !ALLOWED_FILENAME.matcher(filename.toLowerCase(Locale.ROOT)).matches()) {
+      throw ApiException.badRequest("upload_invalid_type");
+    }
+  }
+
   /** 파일을 S3에 업로드하고 접근 URL을 반환한다. */
   public String store(MultipartFile file) {
     String ext = resolveExtension(file.getOriginalFilename());
@@ -90,15 +130,15 @@ public class ImageUploadService {
         .toString();
   }
 
-  /**
-   * S3 URL에서 key를 추출해 해당 객체를 삭제한다.
-   * URL이 null이거나 파싱 실패 시 조용히 무시한다.
-   */
   /** 이 URL이 우리 S3 버킷에서 발급된 것인지. (외부/타인 URL 저장·삭제 차단용) */
   public boolean isStoredUrl(String url) {
     return url != null && url.startsWith(urlPrefix);
   }
 
+  /**
+   * S3 URL에서 key를 추출해 해당 객체를 삭제한다.
+   * URL이 null·외부 URL이거나, 다른 행이 아직 참조 중이거나, 파싱·삭제에 실패하면 조용히 넘어간다.
+   */
   public void delete(String imageUrl) {
     if (imageUrl == null || imageUrl.isBlank()) return;
     // 우리 버킷 URL이 아니면 삭제하지 않는다 — 타인/외부 객체 삭제 방지(방어선 1).

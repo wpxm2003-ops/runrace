@@ -71,7 +71,6 @@ export const es: Translations = {
     kakao_callback_retry: "Reintentar",
 
     // ── Lista de carreras ─────────────────
-    races_title: "Carreras",
     races_create_btn: "Crear",
     races_list_heading: "Lista de carreras",
     races_filter_label: "Estado",
@@ -154,8 +153,6 @@ export const es: Translations = {
     tpl_weekend10_desc: "Hasta el domingo 23:59 · 10km",
     tpl_week30: "7 Días 30K",
     tpl_week30_desc: "7 días · 30km",
-    tpl_commute: "Reto al salir del trabajo",
-    tpl_diet2w: "Dieta de 2 semanas",
 
     // ── Detalle de carrera ────────────────
     detail_title: "Detalles",
@@ -363,7 +360,7 @@ export const es: Translations = {
     crew_profile_meetup_time_placeholder: "p. ej.: 7:00 a. m.",
     crew_profile_founded_label: "Fecha de fundación",
     crew_profile_founded_hint: "La fecha en que tu crew realmente comenzó. Si lo dejas vacío, se muestra la fecha de registro en la app.",
-    crew_profile_founded_clear: "Borrar",
+    date_picker_clear: "Borrar",
     crew_profile_saved_toast: "Perfil guardado.",
     crew_err_profile_invalid: "El contenido incluye caracteres no permitidos.",
 
@@ -660,7 +657,6 @@ export const es: Translations = {
     my_title: "Perfil",
     my_settings_btn: "Ajustes del perfil",
     my_settings_title: "Ajustes del perfil",
-    my_account_label: "Sesión iniciada como",
     my_nickname_label: "Apodo",
     my_nickname_edit: "Editar",
     my_nickname_save: "Guardar",
@@ -781,7 +777,6 @@ export const es: Translations = {
     my_live_sharing_title: "Progreso en tiempo real",
     my_live_sharing_public_label: "Carreras públicas",
     my_live_sharing_crew_label: "Carreras de crew",
-    push_no_token_message: "No permitiste las notificaciones push al instalar la app, así que no se puede cambiar. Reinstala la app y permite las notificaciones.",
     push_ios_unavailable_message:
       "Las notificaciones push aún no están disponibles en iPhone: la app para iOS está en preparación. Perdona las molestias; trabajamos para traerlas pronto. 🙏",
     // Hoja previa al permiso de notificaciones y guía a los ajustes del teléfono — basada en los avisos que enviamos de verdad.
@@ -910,8 +905,6 @@ export const es: Translations = {
     guide_noti_enable_btn: "Comprobar ajustes de notificaciones",
     guide_noti_enabling: "Solicitando…",
     guide_noti_granted: "Notificaciones activadas ✓",
-    guide_noti_denied:
-      "Notificaciones denegadas. Elimina la app, vuelve a instalarla y permite las notificaciones.",
     guide_noti_unsupported: "Las notificaciones no están disponibles en este entorno.",
     guide_noti_login: "Inicia sesión para permitir notificaciones.",
     guide_app_title: "Guía de RunRace",
@@ -1001,7 +994,6 @@ export const es: Translations = {
     workout_delete_title: "Eliminar entrenamiento",
     workout_delete_message: "¿Eliminar este entrenamiento? No se puede deshacer.",
     indoor_title: "Carrera indoor",
-    indoor_subtitle: "¿Corriste en cinta hoy? Regístralo ahora",
     indoor_field_duration: "Duración",
     indoor_field_distance_placeholder: "Ej.: 5.0",
     indoor_field_duration_h: "h",
@@ -1014,7 +1006,7 @@ export const es: Translations = {
     indoor_submit: "Guardar",
     indoor_submitting: "Guardando...",
     indoor_err_distance: "Introduce una distancia válida (mayor que 0).",
-    indoor_err_distance_max: "La distancia debe ser de 100 km o menos.",
+    indoor_err_distance_max: (max: string) => `La distancia debe ser de ${max} o menos.`,
     indoor_err_duration: "Introduce una duración válida (al menos 1 segundo).",
     indoor_err_duration_range: "Los minutos/segundos deben ser 0–59 y el total no superar 24 horas.",
     indoor_err_image: "Adjunta una foto de la cinta.",
@@ -1151,7 +1143,6 @@ export const es: Translations = {
     home_quick_menu_label: "Menú rápido",
     home_quick_races: "Carreras",
     home_quick_training: "Entrenamiento",
-    home_quick_records: "Análisis",
     home_quick_crew: "Crew",
     home_quick_rivals: "Rivales",
     home_current_race: "Carrera en curso",
@@ -1174,13 +1165,6 @@ export const es: Translations = {
     home_rivals_empty_desc: "Añade runners con los que compites y construye tu historial.",
     home_add_rival: "Añadir rival",
     home_more_title: "Herramientas de running",
-    home_month_label: "Este mes",
-    home_stats_empty: "Aún sin registros",
-    home_month_runs: (n: number) => (n === 1 ? "1 carrera" : `${n} carreras`),
-    home_streak_label: "Racha",
-    home_streak_empty: "¿La empezamos juntos?",
-    home_streak_unit: (n: number) => (n === 1 ? "día" : "días"),
-    home_streak_longest: (n: number) => (n === 1 ? "Mejor 1 día" : `Mejor ${n} días`),
     home_tools_card_title: "Calculadoras de running",
     nsm_seo_title: "¿Qué es el entrenamiento noruego (NSM)?",
     nsm_seo_body1:
@@ -1276,4 +1260,11 @@ export const es: Translations = {
       "Vuelve a RunRace y toca 'Ver carreras para importar'.",
     ],
     hc_samsung_note: "Los nombres de los menús pueden variar según la versión de Samsung Health. Samsung Health puede tardar unos minutos en pasar las carreras a Health Connect.",
+    // ── 공통 접근성·미리보기 ──────────────────────────────
+    prize_locked_label: "Bloqueado",
+    lightbox_prev: "Imagen anterior",
+    lightbox_next: "Imagen siguiente",
+    header_home_aria: "Inicio de RunRace",
+    rival_preview_sample_rival: "ZorroValiente6720",
+    rival_preview_sample_me: "OsoLento5495",
 };

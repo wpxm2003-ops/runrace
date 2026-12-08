@@ -91,7 +91,10 @@ function finishSlotIndex(
   return slotIndex;
 }
 
-/** 목표에 닿는 시각(ms). 기간 안에 못 채우면 null. 백엔드 Pacer.finishAt과 같다. */
+/**
+ * 목표에 닿는 시각(ms). 기간 안에 못 채우면 null. 백엔드 Pacer.finishAt과 같다.
+ * 앱 코드에서는 쓰지 않는다 — 백엔드와의 규칙 일치를 테스트로 확인하는 용도로 둔다.
+ */
 export function pacerFinishAt(
   startMs: number,
   endMs: number | null,
