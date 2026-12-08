@@ -11,7 +11,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * 에러 로그(app_error_log) 보존 기간 정리. 운영 확인용이라 오래된 행은 쓸모가 없는데, 삭제 경로가
+ * 에러 로그(error_log) 보존 기간 정리. 운영 확인용이라 오래된 행은 쓸모가 없는데, 삭제 경로가
  * 없으면 장애가 날 때마다 행이 쌓여 무한히 자란다. 스택·요청 경로·사용자 id가 담겨 있어 오래 둘
  * 이유도 없다.
  *
