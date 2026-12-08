@@ -34,8 +34,6 @@ public interface AppUserRepository
   @Query("select u from AppUser u where u.id = :id and u.withdrawnAt is null")
   Optional<AppUser> findActiveByIdForUpdate(@Param("id") UUID id);
 
-  Optional<AppUser> findByFirebaseUid(String firebaseUid);
-
   /** 로그인 프로필 갱신과 탈퇴 익명화가 같은 행을 동시에 저장하지 않도록 직렬화한다. */
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query("select u from AppUser u where u.firebaseUid = :firebaseUid")
@@ -74,6 +72,15 @@ public interface AppUserRepository
   interface InactiveSignupCandidate {
     UUID getUserId();
     OffsetDateTime getCreatedAt();
+    String getTimeZone();
+  }
+
+  /** 여러 사용자의 저장 시간대(users.time_zone) — 알림 일일 한도의 "오늘" 경계 계산용. */
+  @Query("select u.id as userId, u.timeZone as timeZone from AppUser u where u.id in :ids")
+  List<UserTimeZoneRow> findTimeZonesByIds(@Param("ids") java.util.Collection<UUID> ids);
+
+  interface UserTimeZoneRow {
+    UUID getUserId();
     String getTimeZone();
   }
 

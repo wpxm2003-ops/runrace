@@ -12,7 +12,9 @@ import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -41,7 +43,13 @@ public class KakaoAuthService {
   private final UserProvisioningService userProvisioningService;
   private final AppUserRepository appUserRepository;
   private final ObjectMapper objectMapper;
-  private final HttpClient httpClient = HttpClient.newHttpClient();
+  /** 카카오 연결 수립 한도. 넘기면 로그인 요청 스레드가 무한정 묶이지 않게 실패로 끝낸다. */
+  private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
+  /** 요청 하나(응답 헤더 수신까지)의 한도. */
+  private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(5);
+
+  private final HttpClient httpClient =
+      HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
 
   public KakaoAuthService(
       UserProvisioningService userProvisioningService,
@@ -75,6 +83,10 @@ public class KakaoAuthService {
       return FirebaseAuth.getInstance().createCustomToken(firebaseUid);
     } catch (ApiException e) {
       throw e;
+    } catch (HttpTimeoutException e) {
+      // 카카오 지연은 서버 결함이 아니라 외부 의존 장애 — 스택 없이 경고만 남긴다.
+      log.warn("Kakao auth timed out: {}", e.getMessage());
+      throw ApiException.badRequest("kakao_auth_failed");
     } catch (Exception e) {
       log.error("Kakao auth failed", e);
       throw ApiException.badRequest("kakao_auth_failed");
@@ -120,6 +132,7 @@ public class KakaoAuthService {
 
     HttpRequest request = HttpRequest.newBuilder()
         .uri(URI.create(TOKEN_URL))
+        .timeout(REQUEST_TIMEOUT)
         .header("Content-Type", "application/x-www-form-urlencoded;charset=utf-8")
         .POST(HttpRequest.BodyPublishers.ofString(body))
         .build();
@@ -138,6 +151,7 @@ public class KakaoAuthService {
   private KakaoUser getUserInfo(String accessToken) throws Exception {
     HttpRequest request = HttpRequest.newBuilder()
         .uri(URI.create(USERINFO_URL))
+        .timeout(REQUEST_TIMEOUT)
         .header("Authorization", "Bearer " + accessToken)
         .header("Content-Type", "application/x-www-form-urlencoded;charset=utf-8")
         .GET()
