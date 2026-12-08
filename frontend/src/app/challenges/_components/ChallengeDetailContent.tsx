@@ -322,12 +322,11 @@ export default function ChallengeDetailContent() {
         setNudgedIds((prev) => new Set(prev).add(targetUserId));
         toast.success(t.nudge_sent(t.nudge_presets[variant]));
       } catch (e) {
-        const msg = String(e);
-        if (msg.includes("nudge_daily_limit")) {
+        if (String(e).includes("nudge_daily_limit")) {
           setNudgedIds((prev) => new Set(prev).add(targetUserId));
           toast.error(t.nudge_already_sent);
-        } else {
-          setActionError(msg);
+        } else if (!handleAuthFailure(e, `/challenges/${id}`)) {
+          setActionError(reportAndDisplay(e));
         }
       } finally {
         setNudgingId(null);

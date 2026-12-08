@@ -5,7 +5,7 @@ import { segmentIdFromPath, staticIdParam } from "@/lib/routeId";
  * 실제 id는 클라이언트가 URL(usePathname)에서 읽고, nginx가 /workouts/{숫자}[/share]를
  * 이 템플릿으로 라우팅한다 → id 상한 없음.
  */
-export const WORKOUT_ROUTE_TEMPLATE = "view";
+const WORKOUT_ROUTE_TEMPLATE = "view";
 export function workoutStaticParamIds(): { id: string }[] {
   return staticIdParam(WORKOUT_ROUTE_TEMPLATE);
 }

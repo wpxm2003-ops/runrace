@@ -10,9 +10,6 @@ export {
   foregroundGapLooksLikeMovement,
   geolocationBlockedCode,
   geolocationErrorCode,
-  GPS_FOREGROUND_RECOVERY_GAP_MS,
-  GPS_WATCHDOG_TIMEOUT_MS,
-  IDLE_GAP_MOVEMENT_THRESHOLD_M,
   shouldResetIdleAnchorAfterForegroundGap,
   shouldRestartGpsWatch,
 } from "./workoutGpsWatchdog";

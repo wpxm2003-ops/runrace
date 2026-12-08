@@ -72,7 +72,8 @@ export function FcmBootstrap() {
     registeredRef.current = null;
     let cancelled = false;
     let resumeTimer: ReturnType<typeof setTimeout> | undefined;
-    let appListener: PluginListenerHandle | undefined;
+    // 등록된 플러그인 리스너. 등록(비동기)이 정리보다 늦게 끝나면 그 자리에서 해제한다.
+    const listeners: PluginListenerHandle[] = [];
     let tokenListenerAdded = false;
 
     async function fetchFcmTokenWithRetry(): Promise<string | null> {
@@ -128,11 +129,14 @@ export function FcmBootstrap() {
         const { FirebaseMessaging } = await import("@capacitor-firebase/messaging");
         if (!tokenListenerAdded && !cancelled) {
           tokenListenerAdded = true;
-          await FirebaseMessaging.addListener("tokenReceived", async ({ token: newToken }) => {
+          const handle = await FirebaseMessaging.addListener("tokenReceived", async ({ token: newToken }) => {
             if (!newToken || newToken === registeredRef.current) return;
             await registerDeviceToken(user as User, newToken, Capacitor.getPlatform());
             registeredRef.current = newToken;
           });
+          // 등록이 끝나기 전에 정리됐으면 바로 해제한다(이전 계정으로 토큰이 등록되지 않게).
+          if (cancelled) void handle.remove();
+          else listeners.push(handle);
         }
         return true;
       } catch {
@@ -159,10 +163,10 @@ export function FcmBootstrap() {
       return syncToken();
     });
 
-    // 알림 탭 시 분석 이벤트 — 푸시 효과/복귀 측정 (cleanup의 removeAllListeners로 해제)
+    // 알림 탭 시 분석 이벤트 — 푸시 효과/복귀 측정
     void import("@capacitor-firebase/messaging").then(async ({ FirebaseMessaging }) => {
       if (cancelled) return;
-      await FirebaseMessaging.addListener("notificationActionPerformed", (event) => {
+      const handle = await FirebaseMessaging.addListener("notificationActionPerformed", (event) => {
         const data = event.notification?.data as Record<string, unknown> | undefined;
         const type = typeof data?.type === "string" ? data.type : "unknown";
         void track("push_opened", { type: pushTypeForAnalytics(type) });
@@ -170,10 +174,13 @@ export function FcmBootstrap() {
         const link = typeof data?.link === "string" ? data.link : null;
         if (link && link.startsWith("/")) nativeNavigate(link);
       });
+      if (cancelled) void handle.remove();
+      else listeners.push(handle);
     });
 
     void import("@capacitor/app").then(async ({ App }) => {
-      appListener = await App.addListener("appStateChange", ({ isActive }) => {
+      if (cancelled) return;
+      const handle = await App.addListener("appStateChange", ({ isActive }) => {
         if (!isActive || cancelled) return;
         clearTimeout(resumeTimer);
         resumeTimer = setTimeout(() => {
@@ -183,16 +190,15 @@ export function FcmBootstrap() {
           void syncToken();
         }, RESUME_TOKEN_DELAY_MS);
       });
+      if (cancelled) void handle.remove();
+      else listeners.push(handle);
     });
 
     return () => {
       cancelled = true;
       releaseSyncHandler();
       clearTimeout(resumeTimer);
-      void appListener?.remove();
-      import("@capacitor-firebase/messaging").then(({ FirebaseMessaging }) => {
-        FirebaseMessaging.removeAllListeners();
-      });
+      for (const handle of listeners.splice(0)) void handle.remove();
     };
     // user 객체 식별자(uid)에만 의존해 재등록 — user 객체 자체는 동일 uid라도 매 렌더 바뀔 수 있어 제외.
     // eslint-disable-next-line react-hooks/exhaustive-deps

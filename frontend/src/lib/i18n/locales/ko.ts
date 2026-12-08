@@ -70,7 +70,6 @@ export const ko = {
     kakao_callback_retry: "다시 시도",
 
     // ── 레이스 목록 ─────────────────────────
-    races_title: "레이스",
     races_create_btn: "등록",
     races_list_heading: "레이스 목록",
     races_filter_label: "상태",
@@ -153,8 +152,6 @@ export const ko = {
     tpl_weekend10_desc: "일요일 23:59까지 · 10km",
     tpl_week30: "7 Days 30K",
     tpl_week30_desc: "7일간 · 30km",
-    tpl_commute: "퇴근런 챌린지",
-    tpl_diet2w: "다이어트 2주",
 
     // ── 레이스 상세 ─────────────────────────
     detail_title: "레이스 상세",
@@ -362,7 +359,7 @@ export const ko = {
     crew_profile_meetup_time_placeholder: "예: 오전 7시",
     crew_profile_founded_label: "개설일",
     crew_profile_founded_hint: "실제로 크루가 만들어진 날짜예요. 입력하지 않으면 앱에 등록한 날짜가 표시돼요.",
-    crew_profile_founded_clear: "선택 안 함",
+    date_picker_clear: "선택 안 함",
     crew_profile_saved_toast: "프로필을 저장했어요.",
     crew_err_profile_invalid: "입력 내용에 사용할 수 없는 문자가 포함되어 있어요.",
 
@@ -660,7 +657,6 @@ export const ko = {
     my_title: "내정보",
     my_settings_btn: "내정보 설정",
     my_settings_title: "내정보 설정",
-    my_account_label: "로그인 계정",
     my_nickname_label: "닉네임",
     my_nickname_edit: "변경",
     my_nickname_save: "저장",
@@ -783,7 +779,6 @@ export const ko = {
     my_live_sharing_title: "실시간 진행률 공유",
     my_live_sharing_public_label: "공개 레이스",
     my_live_sharing_crew_label: "크루 레이스",
-    push_no_token_message: "최초에 앱 푸시 알림에 동의하지 않아 설정을 변경할 수 없어요. 앱을 재설치한 뒤 알림을 허용해주세요.",
     push_ios_unavailable_message:
       "iPhone은 아직 정식 앱을 준비 중이라 지금은 푸시 알림을 받을 수 없어요. 불편을 드려 죄송합니다. 빠르게 준비해서 알림도 챙겨드릴게요. 🙏",
     // 알림 권한 사전 설명 시트·휴대폰 설정 안내 — 문구는 실제로 오는 푸시(추월·레이스 종료·라이벌/레이스 운동)를 근거로 한다.
@@ -912,8 +907,6 @@ export const ko = {
     guide_noti_enable_btn: "알림 설정 확인하기",
     guide_noti_enabling: "요청 중…",
     guide_noti_granted: "알림이 허용됐어요 ✓",
-    guide_noti_denied:
-      "알림이 거부됐어요. 앱을 삭제한 뒤 다시 설치하고 알림을 허용해 주세요.",
     guide_noti_unsupported: "이 환경에서는 알림을 사용할 수 없어요.",
     guide_noti_login: "로그인 후 알림을 허용할 수 있어요.",
     guide_app_title: "RunRace 이용 가이드",
@@ -1003,7 +996,6 @@ export const ko = {
     workout_delete_title: "기록 삭제",
     workout_delete_message: "이 운동 기록을 삭제할까요? 삭제 후에는 복구할 수 없습니다.",
     indoor_title: "실내러닝 등록",
-    indoor_subtitle: "오늘 러닝머신에서 뛰었나요? 등록해보세요",
     indoor_field_duration: "운동 시간",
     indoor_field_distance_placeholder: "예: 5.0",
     indoor_field_duration_h: "시간 (h)",
@@ -1016,7 +1008,7 @@ export const ko = {
     indoor_submit: "등록",
     indoor_submitting: "등록 중...",
     indoor_err_distance: "거리를 올바르게 입력하세요 (0km 초과).",
-    indoor_err_distance_max: "거리는 100km 이하로 입력해 주세요.",
+    indoor_err_distance_max: (max: string) => `거리는 ${max} 이하로 입력해 주세요.`,
     indoor_err_duration: "시간을 올바르게 입력하세요 (1초 이상).",
     indoor_err_duration_range: "분·초는 0~59 사이, 최대 24시간 이하로 입력해 주세요.",
     indoor_err_image: "러닝머신 사진을 첨부해 주세요.",
@@ -1153,7 +1145,6 @@ export const ko = {
     home_quick_menu_label: "빠른 메뉴",
     home_quick_races: "레이스",
     home_quick_training: "훈련 계획",
-    home_quick_records: "기록 분석",
     home_quick_crew: "크루",
     home_quick_rivals: "라이벌",
     home_current_race: "진행 중인 레이스",
@@ -1176,15 +1167,6 @@ export const ko = {
     home_rivals_empty_desc: "자주 겨루는 러너를 등록하고 전적을 쌓아보세요.",
     home_add_rival: "라이벌 등록",
     home_more_title: "러닝 도구",
-    home_month_label: "이번 달",
-    home_stats_empty: "아직 기록이 없어요",
-    home_month_runs: (n: number) => `${n}회 운동`,
-    home_streak_label: "연속 운동",
-    home_streak_empty: "우리 같이 만들어 가볼까요?",
-    // 단위가 수에 따라 변하는 언어(en/es)와 시그니처를 맞추기 위한 함수 키.
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- en/es의 단수 분기와 시그니처 정합용
-    home_streak_unit: (_n: number) => "일",
-    home_streak_longest: (n: number) => `최장 ${n}일`,
     home_tools_card_title: "러닝 계산기",
     nsm_seo_title: "노르웨이식 훈련법(NSM)이란?",
     nsm_seo_body1:
@@ -1280,4 +1262,11 @@ export const ko = {
       "RunRace로 돌아와 '가져올 운동 확인'을 눌러요.",
     ],
     hc_samsung_note: "메뉴 이름은 삼성 헬스 버전에 따라 조금 다를 수 있어요. 삼성 헬스가 Health Connect에 기록을 넘기기까지 몇 분 걸리기도 해요.",
+    // ── 공통 접근성·미리보기 ──────────────────────────────
+    prize_locked_label: "잠김",
+    lightbox_prev: "이전 이미지",
+    lightbox_next: "다음 이미지",
+    header_home_aria: "RunRace 홈",
+    rival_preview_sample_rival: "씩씩한여우6720",
+    rival_preview_sample_me: "느린곰5495",
 };

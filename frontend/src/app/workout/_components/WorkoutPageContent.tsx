@@ -42,12 +42,6 @@ const WorkoutMap = dynamic(() => import("@/app/workout/_components/WorkoutMap"),
   ),
 });
 
-
-/**
- * 종료 시점의 sub-T 세션 + 렙 진행상태 → 수행 기록 페이로드.
- * 진행상태는 clearNsmProgress()로 지워지기 전에만 읽을 수 있고, 플랜은 upsert라 과거 스케줄이
- * 남지 않는다. 즉 이 순간을 놓치면 "실제로 수행했는지"는 영영 복원할 수 없다.
- */
 export default function WorkoutPageContent() {
   const { user, loading } = useRequireAuth("/workout");
   const { t } = useLocale();

@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { useLocale } from "@/lib/i18n";
 import {
   createContext,
   useCallback,
@@ -63,11 +64,12 @@ export function useNavProgress(): NavProgressContextValue {
 }
 
 function NavProgressBar() {
+  const { t } = useLocale();
   return (
     <div
       className="pointer-events-none fixed left-0 right-0 top-14 z-40 h-0.5 overflow-hidden bg-zinc-200/80"
       role="progressbar"
-      aria-label="Loading"
+      aria-label={t.loading}
     >
       <div className="nav-progress-indeterminate h-full bg-brand" />
     </div>

@@ -97,3 +97,20 @@ export function notifyPushTokenRegistered(): void {
     }
   }
 }
+
+/** 이 기기에서 마지막으로 서버에 등록한 푸시 토큰. 로그아웃 때 등록을 해제하는 데 쓴다(메모리 전용). */
+export type RegisteredPushToken = { token: string; platform: string };
+let registeredPushToken: RegisteredPushToken | null = null;
+
+export function rememberRegisteredPushToken(token: string, platform: string): void {
+  registeredPushToken = { token, platform };
+}
+
+export function currentRegisteredPushToken(): RegisteredPushToken | null {
+  return registeredPushToken;
+}
+
+/** 해제한 토큰이 그사이 새로 등록된 토큰과 같을 때만 지운다. */
+export function forgetRegisteredPushToken(entry: RegisteredPushToken): void {
+  if (registeredPushToken === entry) registeredPushToken = null;
+}

@@ -1,6 +1,6 @@
 /** 페이스·속도·완주 시간 계산 유틸. 시간은 초, 거리는 km canonical. 표시는 units.ts 포맷터 사용. */
 
-const KM_PER_MI = 1.609344;
+import { KM_PER_MI } from "./units";
 
 /** 공식 레이스 거리(km). */
 export const RACE_DISTANCES_KM = {

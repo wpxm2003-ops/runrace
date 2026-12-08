@@ -11,6 +11,7 @@ import {
   usePersonalBests,
   useTrainingPlan,
 } from "@/lib/api";
+import { invalidateByPrefix } from "@/lib/api/hookConfig";
 import type { PersonalBestRow } from "@/lib/api/types";
 import { track } from "@/lib/analytics";
 import { redirectToLogin } from "@/lib/auth";
@@ -38,7 +39,13 @@ type NsmDraft = {
   band?: NsmVolumeBand;
 };
 
-export type TrainingPlanResult = {
+/** 플랜이 바뀌면 주간 진척·성장 리포트도 새 플랜 기준으로 다시 받아야 한다(키: [prefix, uid]). */
+function invalidateNsmProgress(uid: string) {
+  invalidateByPrefix("nsm-weekly-progress", uid);
+  invalidateByPrefix("nsm-my-report", uid);
+}
+
+type TrainingPlanResult = {
   vdot: number;
   threshold: number;
   plan: NsmSession[];
@@ -194,6 +201,7 @@ export function useTrainingPlanBuilder(user: User | null, t: Translations) {
         weeklyBand: band,
       }, user);
       await mutatePlan();
+      invalidateNsmProgress(user.uid);
       void track("nsm_plan_saved", { weekly_band: band ?? "unknown" });
       toast.success(t.nsm_toast_saved);
     } catch {
@@ -217,6 +225,7 @@ export function useTrainingPlanBuilder(user: User | null, t: Translations) {
     try {
       await cancelTrainingPlan(user);
       await mutatePlan(null, { revalidate: false });
+      invalidateNsmProgress(user.uid);
       setResult(null);
       hydratedRef.current = false;
       clearNsmProgress();

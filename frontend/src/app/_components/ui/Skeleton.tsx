@@ -9,7 +9,7 @@ export function Skeleton({ className }: { className?: string }) {
 }
 
 /** 리스트 아이템 형태의 스켈레톤 (챌린지·운동 목록 공용). */
-export function SkeletonListItem() {
+function SkeletonListItem() {
   return (
     <div className="rounded-xl border border-zinc-100 bg-zinc-50 px-4 py-3">
       <div className="flex items-center justify-between gap-2">

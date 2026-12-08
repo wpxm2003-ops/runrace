@@ -1,6 +1,7 @@
 "use client";
 
 import { BottomSheet } from "./BottomSheet";
+import { SheetHeader } from "./SheetHeader";
 import { useLocale } from "@/lib/i18n";
 
 export type SelectOption = {
@@ -50,17 +51,7 @@ export function SelectSheet({
   return (
     <BottomSheet onClose={onClose} zIndexClass={zIndexClass} panelClassName={panelClassName}>
       {title ? (
-        <div className="flex items-center justify-between border-b border-zinc-100 px-5 py-4">
-          <h2 className="text-base font-semibold text-zinc-900">{title}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t.close}
-            className="-mr-1 rounded-lg p-1 text-zinc-400 hover:bg-zinc-100"
-          >
-            <CloseIcon />
-          </button>
-        </div>
+        <SheetHeader title={title} onClose={onClose} bordered closeLabel={t.close} closeIcon={<CloseIcon />} />
       ) : null}
       <ul role="listbox" className={title ? "overflow-y-auto py-2" : undefined}>
         {options.map((option) => {

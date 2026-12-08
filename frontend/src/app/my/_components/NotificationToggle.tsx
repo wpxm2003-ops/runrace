@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import { Card } from "@/app/_components/ui/Card";
+import { Switch } from "@/app/_components/ui/Switch";
 import { useAlert } from "@/app/_components/ConfirmProvider";
 import {
   NotificationSettingsCta,
@@ -120,23 +121,12 @@ export function NotificationToggle({ user }: { user: User }) {
           <div className="text-sm font-medium text-zinc-900">{t.my_notification_label}</div>
           <p className="mt-0.5 text-xs text-zinc-500">{t.my_notification_desc}</p>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={enabled}
-          aria-label={t.my_notification_label}
+        <Switch
+          checked={enabled}
+          label={t.my_notification_label}
           disabled={isLoading || saving}
-          onClick={onToggle}
-          className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50 ${
-            enabled ? "bg-brand" : "bg-zinc-300"
-          }`}
-        >
-          <span
-            className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
-              enabled ? "left-[1.375rem]" : "left-0.5"
-            }`}
-          />
-        </button>
+          onToggle={() => void onToggle()}
+        />
       </div>
       {blockedByOs ? (
         <div className="mt-3 border-t border-line pt-3">

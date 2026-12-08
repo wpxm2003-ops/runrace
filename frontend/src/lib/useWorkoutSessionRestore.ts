@@ -4,9 +4,9 @@ import { useCallback, useEffect, type Dispatch, type MutableRefObject, type SetS
 import { createClientWorkoutId } from "./workoutRequestId";
 import { loadWorkoutForOwner, saveWorkout } from "./workoutPersistence";
 import { computeWorkoutElapsedSec } from "./workoutSessionMath";
+import { buildPersistedWorkout, inferIdlePauseAt } from "./workoutSessionTransitions";
 import {
   creditedPathDistanceMeters,
-  idleAutoPauseAt,
   type IdleAnchor,
   type LatLng,
   type WorkoutStatus,
@@ -59,25 +59,15 @@ export function useWorkoutSessionRestore(options: RestoreOptions) {
     if (statusRef.current !== "idle" && runStartedRef.current != null) {
       const now = Date.now();
       if (statusRef.current === "running") {
-        const inferred = idleAnchorRef.current != null
-          ? idleAutoPauseAt(idleAnchorRef.current, now)
-          : null;
-        pauseStartedRef.current = inferred != null ? clampIdlePauseAt(inferred) : now;
+        const inferred = inferIdlePauseAt(idleAnchorRef.current, now, clampIdlePauseAt);
+        pauseStartedRef.current = inferred ?? now;
         autoPausedRef.current = inferred != null;
         statusRef.current = "paused";
       }
-      saveWorkout({
-        ownerUid,
-        clientWorkoutId: clientWorkoutIdRef.current ?? undefined,
-        status: "paused",
-        path: pathRef.current,
-        distanceM: distanceAccumRef.current,
-        runStartedAt: runStartedRef.current,
-        pausedAccumMs: pausedAccumRef.current,
-        pauseStartedAt: pauseStartedRef.current,
-        idleAnchor: idleAnchorRef.current ?? undefined,
-        autoPaused: autoPausedRef.current,
-      });
+      saveWorkout(buildPersistedWorkout(ownerUid, "paused", runStartedRef.current, {
+        clientWorkoutIdRef, pathRef, distanceAccumRef, pausedAccumRef,
+        pauseStartedRef, idleAnchorRef, autoPausedRef,
+      }));
     }
     clearWatch();
     restoreAttemptedUidRef.current = null;
@@ -141,8 +131,7 @@ export function useWorkoutSessionRestore(options: RestoreOptions) {
       : null;
 
     if (saved.status === "running") {
-      const rawIdlePausedAt = idleAutoPauseAt(idleAnchorRef.current, Date.now());
-      const idlePausedAt = rawIdlePausedAt != null ? clampIdlePauseAt(rawIdlePausedAt) : null;
+      const idlePausedAt = inferIdlePauseAt(idleAnchorRef.current, Date.now(), clampIdlePauseAt);
       if (idlePausedAt != null) {
         pauseStartedRef.current = idlePausedAt;
         autoPausedRef.current = true;

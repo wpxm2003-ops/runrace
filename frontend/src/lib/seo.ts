@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { LOCALES, type Locale } from "@/lib/i18n/translations";
+import { getAppUrl } from "@/lib/appUrl";
 
 /**
  * 공개 진입 페이지의 로케일별 메타데이터.
@@ -348,3 +349,23 @@ export function seoHref(path: string, locale: Locale): string {
 export const PREFIXED_LOCALES: Locale[] = LOCALES.map((l) => l.code).filter(
   (code) => code !== "ko",
 );
+
+/** 공유 링크 미리보기 기본 문구 — 동적 라우트 공유 페이지 공용. */
+export const DEFAULT_SHARE_DESCRIPTION = "🏃 RunRace — 기록과 경쟁, 친구와 함께";
+
+/**
+ * 동적 라우트(레이스·크루·운동 상세 등)를 단일 정적 템플릿으로 내보내 per-id OG를 굽지 못하는
+ * 공유 페이지의 기본 OG. 각 [id]/page.tsx의 generateMetadata가 그대로 돌려준다.
+ */
+export function defaultShareMetadata(): Metadata {
+  const appUrl = getAppUrl();
+  return {
+    openGraph: {
+      title: "RunRace",
+      description: DEFAULT_SHARE_DESCRIPTION,
+      siteName: "RunRace",
+      type: "website",
+      images: [{ url: `${appUrl}/og-image.png`, width: 1200, height: 630 }],
+    },
+  };
+}

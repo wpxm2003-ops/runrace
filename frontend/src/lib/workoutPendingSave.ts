@@ -7,9 +7,9 @@ import type { NsmSessionLogBody } from "./api/types";
  * 종료됐지만 서버 저장 성공을 아직 확인 못 한 운동 — 로컬에 보관해 POST 도중 앱이 죽거나
  * 사용자가 다른 화면으로 이동해도 유실되지 않게 한다.
  *
- * useWorkoutSession의 진행 중 세션 저장소(sessionStorage, "runrace_workout")와는 목적이 다르다 —
- * 그건 "진행 중 복원"용이고 이건 "종료했지만 서버 확인 못 받음 복원"용이라 localStorage를 쓴다
- * (Android WebView 프로세스가 죽어도 sessionStorage와 달리 살아남는다).
+ * workoutPersistence의 진행 중 세션 저장소(localStorage, "runrace_workout")와는 목적이 다르다 —
+ * 그건 "진행 중 복원"용이고 이건 "종료했지만 서버 확인 못 받음 복원"용이라 키를 따로 둔다.
+ * 둘 다 localStorage를 쓴다(Android WebView 프로세스가 죽어도 sessionStorage와 달리 살아남는다).
  *
  * 슬롯은 1개뿐이다 — 새 런이 종료되는 순간(POST 전 선보관) 이전 미해결 실패는 디스크에서
  * 덮인다. 세션이 살아 있는 동안은 운동 페이지의 메모리 가드가 이전 실패의 재시도를 보존한다.

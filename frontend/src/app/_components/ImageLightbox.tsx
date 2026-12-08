@@ -75,7 +75,7 @@ export function ImageLightbox({
             <button
               type="button"
               onClick={showPrevious}
-              aria-label="Previous image"
+              aria-label={t.lightbox_prev}
               className="absolute left-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-xl text-white"
             >
               {"<"}
@@ -83,7 +83,7 @@ export function ImageLightbox({
             <button
               type="button"
               onClick={showNext}
-              aria-label="Next image"
+              aria-label={t.lightbox_next}
               className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-xl text-white"
             >
               {">"}

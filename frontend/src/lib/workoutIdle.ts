@@ -2,7 +2,7 @@ import { haversineMeters } from "./workoutPath";
 import { IDLE_AUTO_PAUSE_MIN_SPAN_M } from "./workoutThresholds";
 
 export const IDLE_AUTO_PAUSE_WINDOW_MS = 30 * 60_000;
-export const IDLE_AUTO_PAUSE_MIN_PROGRESS_M = 100;
+const IDLE_AUTO_PAUSE_MIN_PROGRESS_M = 100;
 export { IDLE_AUTO_PAUSE_MIN_SPAN_M } from "./workoutThresholds";
 
 type GeoPoint = { lat: number; lng: number };

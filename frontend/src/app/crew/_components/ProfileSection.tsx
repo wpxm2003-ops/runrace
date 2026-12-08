@@ -179,10 +179,10 @@ export function ProfileSection({ crew, user, onSaved }: { crew: CrewView; user: 
               type="button"
               disabled={uploading || saving}
               onClick={() => fileRef.current?.click()}
-              className="aspect-square rounded-xl border border-dashed border-zinc-300 bg-zinc-50 text-3xl font-light text-zinc-400 hover:bg-zinc-100 disabled:opacity-50"
+              className={`aspect-square rounded-xl border border-dashed border-zinc-300 bg-zinc-50 font-light text-zinc-400 hover:bg-zinc-100 disabled:opacity-50 ${uploading ? "text-xs" : "text-3xl"}`}
               aria-label={t.crew_profile_image_upload_btn}
             >
-              {uploading ? "업로드중.." : "+"}
+              {uploading ? t.prize_uploading : "+"}
             </button>
           ) : null}
         </div>

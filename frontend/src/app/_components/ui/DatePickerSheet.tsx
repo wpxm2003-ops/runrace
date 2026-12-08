@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNativeBack } from "@/lib/useNativeBack";
 import { useLocale } from "@/lib/i18n";
-import { daysInMonth, todayIso, ymd } from "@/lib/format";
-import { DrumCol, drumRange } from "./DrumPicker";
+import { daysInMonth, formatDateOnly, todayIso, ymd } from "@/lib/format";
+import { DrumCol, drumRange, flushDrum, type DrumHandle } from "./DrumPicker";
 
 /**
  * 과거 날짜 하나(연/월/일)를 고르는 드럼 시트 — 네이티브 `<select>`/`<input type="date">`
@@ -31,8 +31,11 @@ type Props = {
 };
 
 export function DatePickerSheet({ value, onChange, label, placeholder, yearStart }: Props) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [open, setOpen] = useState(false);
+  const yearDrum = useRef<DrumHandle>(null);
+  const monthDrum = useRef<DrumHandle>(null);
+  const dayDrum = useRef<DrumHandle>(null);
   const today = useMemo(() => parseDateOnly(todayIso())!, []);
   const YEAR_END = today.year;
   const YEAR_START = yearStart ?? YEAR_END - 30;
@@ -67,7 +70,11 @@ export function DatePickerSheet({ value, onChange, label, placeholder, yearStart
   }
 
   function confirm() {
-    const result = ymd(year, month, day);
+    // 플링 직후 바로 확인을 눌러도 지금 보이는 칸을 쓴다(디바운스 대기 중인 state 대신).
+    const y = parseInt(YEARS[flushDrum(yearDrum, Math.max(0, YEARS.indexOf(String(year))))], 10);
+    const m = flushDrum(monthDrum, month - 1) + 1;
+    const d = Math.min(flushDrum(dayDrum, day - 1) + 1, daysInMonth(y, m));
+    const result = ymd(y, m, d);
     const todayStr = ymd(YEAR_END, today.month, today.day);
     if (result > todayStr) {
       // 미래로 스크롤했으면 오늘로 스냅하고 시트는 유지(유저가 보정 확인).
@@ -85,8 +92,7 @@ export function DatePickerSheet({ value, onChange, label, placeholder, yearStart
     setOpen(false);
   }
 
-  const p = parseDateOnly(value);
-  const displayText = p ? `${p.year}. ${p.month}. ${p.day}.` : "";
+  const displayText = parseDateOnly(value) ? formatDateOnly(value.slice(0, 10), locale) : "";
 
   return (
     <>
@@ -115,6 +121,7 @@ export function DatePickerSheet({ value, onChange, label, placeholder, yearStart
                 selectedIdx={Math.max(0, YEARS.indexOf(String(year)))}
                 onSelect={(i) => setYear(parseInt(YEARS[i], 10))}
                 width={64}
+                handleRef={yearDrum}
               />
               <DrumCol
                 label={t.dtp_month}
@@ -122,6 +129,7 @@ export function DatePickerSheet({ value, onChange, label, placeholder, yearStart
                 selectedIdx={month - 1}
                 onSelect={(i) => setMonth(i + 1)}
                 width={44}
+                handleRef={monthDrum}
               />
               <DrumCol
                 label={t.dtp_day}
@@ -129,6 +137,7 @@ export function DatePickerSheet({ value, onChange, label, placeholder, yearStart
                 selectedIdx={Math.min(day - 1, days.length - 1)}
                 onSelect={(i) => setDay(i + 1)}
                 width={44}
+                handleRef={dayDrum}
               />
             </div>
 
@@ -138,7 +147,7 @@ export function DatePickerSheet({ value, onChange, label, placeholder, yearStart
                 onClick={clear}
                 className="h-11 flex-1 rounded-xl border border-zinc-200 text-sm"
               >
-                {t.crew_profile_founded_clear}
+                {t.date_picker_clear}
               </button>
               <button
                 type="button"

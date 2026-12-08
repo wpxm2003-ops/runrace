@@ -6,12 +6,12 @@ import type {
 } from "@/lib/api/types";
 import { track } from "@/lib/analytics";
 import type { Translations } from "@/lib/i18n/translations";
-import type { DistanceUnit } from "@/lib/units";
+import { METERS_PER_MI, type DistanceUnit } from "@/lib/units";
 
 /** 서버 AchievementService가 주간 목표를 처음 채운 저장에 붙이는 성과 코드. */
 export const WEEKLY_GOAL_ACHIEVEMENT_CODE = "WEEKLY_GOAL_REACHED";
 
-const METERS_PER_UNIT: Record<DistanceUnit, number> = { km: 1000, mi: 1609.344 };
+const METERS_PER_UNIT: Record<DistanceUnit, number> = { km: 1000, mi: METERS_PER_MI };
 
 /** 서버 검증(WeeklyGoalType)과 같은 저장 가능 범위. 거리는 미터. */
 const DISTANCE_MIN_M = 1_000;

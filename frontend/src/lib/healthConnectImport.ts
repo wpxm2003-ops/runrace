@@ -22,7 +22,7 @@ export const BACKFILL_DAYS = 30;
  * 이보다 짧은 기록은 목록에 올리지 않는다. 워치를 잘못 눌러 생긴 몇십 m 기록이 "가져올 운동"으로
  * 쌓이지 않게.
  */
-export const MIN_IMPORT_DISTANCE_M = 100;
+const MIN_IMPORT_DISTANCE_M = 100;
 
 /**
  * 배너 조회는 마지막 확인 시각보다 조금 앞에서 시작한다. 삼성 헬스는 워치 기록을 폰으로 받은 뒤

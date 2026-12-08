@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { storeAccessToken } from "@/lib/accessToken";
 import {
+  clearGhostSelection,
   clearWorkout,
+  loadGhostSelection,
   loadWorkoutForOwner,
+  saveGhostSelection,
   purgeExpiredWorkout,
   saveWorkout,
   type PersistedWorkout,
@@ -176,5 +180,45 @@ describe("purgeExpiredWorkout", () => {
     purgeExpiredWorkout();
 
     expect(loadWorkoutForOwner("user-a")?.ownerUid).toBe("user-a");
+  });
+});
+
+describe("유령 선택 저장", () => {
+  it("저장한 계정으로만 복원한다", () => {
+    storeAccessToken("jwt-a", "user-a");
+    saveGhostSelection(7);
+    expect(loadGhostSelection()).toBe(7);
+
+    storeAccessToken("jwt-b", "user-b");
+    expect(loadGhostSelection()).toBeNull();
+  });
+
+  it("런 도중 고른 유령은 다른 런에서 복원하지 않는다", () => {
+    storeAccessToken("jwt-a", "user-a");
+    saveWorkout(baseWorkout);
+    saveGhostSelection(7);
+    expect(loadGhostSelection()).toBe(7);
+
+    localStorage.setItem(
+      "runrace_workout",
+      JSON.stringify({ ...baseWorkout, clientWorkoutId: "run-b", savedAt: Date.now() }),
+    );
+    expect(loadGhostSelection()).toBeNull();
+  });
+
+  it("런 스냅샷을 지우면 유령 선택도 지운다", () => {
+    storeAccessToken("jwt-a", "user-a");
+    saveWorkout(baseWorkout);
+    saveGhostSelection(7);
+    clearWorkout(baseWorkout.runStartedAt);
+    expect(loadGhostSelection()).toBeNull();
+  });
+
+  it("구버전 sessionStorage 선택은 복원하지 않고 지운다", () => {
+    storeAccessToken("jwt-a", "user-a");
+    sessionStorage.setItem("runrace_workout_ghost", JSON.stringify({ workoutId: 3 }));
+    expect(loadGhostSelection()).toBeNull();
+    clearGhostSelection();
+    expect(sessionStorage.getItem("runrace_workout_ghost")).toBeNull();
   });
 });

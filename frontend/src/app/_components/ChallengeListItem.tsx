@@ -31,9 +31,10 @@ export function ChallengeListItem({
   return (
     <a
       href={challengeDetailHref(c.id)}
-      onPointerDown={() => setChallengePreview(c, user)}
       onClick={(e) => {
         e.preventDefault();
+        // 스크롤하려고 누른 것까지 상세를 미리 받지 않도록 이동 의도(클릭)에서만 prefetch한다.
+        setChallengePreview(c, user);
         nativeNavigate(challengeDetailHref(c.id));
       }}
       className="block rounded-card border border-line bg-panel px-4 py-3.5 shadow-card transition-[background-color,border-color,transform] hover:border-brand/35 hover:bg-panel-muted active:scale-[0.995]"

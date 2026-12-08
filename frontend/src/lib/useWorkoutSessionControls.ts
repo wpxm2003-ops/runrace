@@ -6,11 +6,10 @@ import { clearWorkout } from "./workoutPersistence";
 import { createClientWorkoutId } from "./workoutRequestId";
 import { computeWorkoutElapsedSec, initialVehicleDetectState } from "./workoutSessionMath";
 import { buildWorkoutFinishSnapshot } from "./workoutSessionPresentation";
-import { pauseWorkoutRuntime, resumeWorkoutRuntime } from "./workoutSessionTransitions";
+import { inferIdlePauseAt, pauseWorkoutRuntime, resumeWorkoutRuntime } from "./workoutSessionTransitions";
 import {
   geolocationBlockedCode,
   geolocationErrorCode,
-  idleAutoPauseAt,
   normalizeGpsAccuracyM,
   pickWorkoutStartSeed,
   slideIdleAnchor,
@@ -253,9 +252,9 @@ export function useWorkoutSessionControls(options: Options) {
 
     const now = Date.now();
     if (statusRef.current === "running" && idleAnchorRef.current != null) {
-      const inferred = idleAutoPauseAt(idleAnchorRef.current, now);
+      const inferred = inferIdlePauseAt(idleAnchorRef.current, now, clampIdlePauseAt);
       if (inferred != null) {
-        pauseStartedRef.current = clampIdlePauseAt(inferred);
+        pauseStartedRef.current = inferred;
         autoPausedRef.current = true;
       }
     }

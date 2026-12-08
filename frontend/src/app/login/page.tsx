@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { GoogleAuthProvider, signInWithRedirect } from "firebase/auth";
 import { useSearchParams } from "next/navigation";
 import { auth } from "@/lib/firebase";
@@ -46,21 +46,25 @@ function LoginContent() {
     ? locale
     : undefined;
   const returnTo = loginReturnPath(searchParams.get("return"), returnLocale);
+  // 로그인 뒤 갈 곳: 돌아갈 곳(대결 초대 링크 → 그 레이스 상세)이 있으면 거기, 없으면 내 정보.
+  // 예전에는 항상 /my로 보내 레이스로 돌아가기 전에 /my가 잠깐 보였다.
+  const destination = returnTo === "/" ? "/my" : returnTo;
   const [error, setError] = useState<string | null>(null);
   const [inAppHint, setInAppHint] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const inApp = isInAppBrowser();
   const kakaoTalkInApp = isKakaoTalkInAppBrowser();
   const { user } = useAuthUser();
+  // 이 화면에서 로그인을 진행 중이면 true. 그동안 user가 채워져도 effect는 이동하지 않고,
+  // 백엔드 동기화가 끝난 뒤 completeBackendLogin이 한 번만 이동한다(중복 이동·동기화 전 이동 방지).
+  const signingInRef = useRef(false);
 
   useEffect(() => {
-    // 이미 로그인했거나 방금 로그인했으면 돌아갈 곳으로 보낸다(대결 초대 링크 → 그 레이스 상세).
-    // 돌아갈 곳이 없으면 내 정보로. 예전에는 항상 /my로 보내 로그인 직후 /my가 잠깐 보였다.
-    if (user) {
-      nativeNavigate(returnTo === "/" ? "/my" : returnTo, { replace: true });
-      return;
+    // 이미 로그인한 채로 들어왔으면(리다이렉트 복귀 포함) 돌아갈 곳으로 보낸다.
+    if (user && !signingInRef.current) {
+      nativeNavigate(destination, { replace: true });
     }
-  }, [user, returnTo]);
+  }, [user, destination]);
 
   useEffect(() => {
     if (sessionStorage.getItem(OAUTH_REDIRECT_FAILED_KEY)) {
@@ -76,7 +80,7 @@ function LoginContent() {
     const lastSignIn = user.metadata.lastSignInTime ? new Date(user.metadata.lastSignInTime).getTime() : 0;
     if (Math.abs(created - lastSignIn) < 10_000) void track("sign_up", { method: "google" });
     void track("login", { method: "google" });
-    nativeNavigate(returnTo);
+    nativeNavigate(destination, { replace: true });
   }
 
   async function handleOpenExternalBrowser() {
@@ -90,11 +94,14 @@ function LoginContent() {
     setError(null);
     if (inApp) { setError(t.login_inapp_message); return; }
     setBusy(true);
+    signingInRef.current = true;
     let redirecting = false;
+    let navigated = false;
     try {
       const cred = await signInWithGoogleApp();
       markLoggedIn(); // 페이지 이동 전에 플래그 세팅 → 다음 페이지 redirect 차단
       await completeBackendLogin(cred.user);
+      navigated = true;
     } catch (e) {
       if (isPopupBlockedError(e)) {
         if (!canOAuthRedirectFallback()) {
@@ -110,6 +117,7 @@ function LoginContent() {
       setError(toSignInErrorMessage(e, t.login_popup_blocked));
       sessionStorage.removeItem(LOGIN_PENDING_KEY);
     } finally {
+      if (!navigated) signingInRef.current = false;
       if (!redirecting) setBusy(false);
     }
   }

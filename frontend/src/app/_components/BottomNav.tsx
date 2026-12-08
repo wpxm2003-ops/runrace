@@ -154,6 +154,3 @@ export function BottomNavigation() {
     </nav>
   );
 }
-
-/** Backward-compatible name for existing imports. */
-export const BottomNav = BottomNavigation;

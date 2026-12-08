@@ -3,6 +3,7 @@ import { apiFetch } from "./api/client";
 import { parseAcquisition, rememberAcquisitionTouch } from "./acquisition";
 import { track } from "./analytics";
 import { localJson } from "./safeStorage";
+import { safeReturnPath } from "./authLogin";
 import { LOCALE_PARAM } from "./i18n/localeEntry";
 import type { Locale } from "./i18n/translationTypes";
 
@@ -77,8 +78,9 @@ export function isDuelAwaitingOpponent(
 
 function parsePath(url: URL, depth: number): RaceInvite | null {
   if (depth < 1 && url.pathname.replace(/\/$/, "") === "/login") {
-    const ret = url.searchParams.get("return");
-    if (!ret || !ret.startsWith("/") || ret.startsWith("//")) return null;
+    // 로그인 화면과 같은 기준으로 같은 출처 경로만 따른다(`//`·역슬래시·제어문자 우회 차단).
+    const ret = safeReturnPath(url.searchParams.get("return"));
+    if (ret === "/") return null;
     try {
       return parsePath(new URL(ret, url.origin), depth + 1);
     } catch {

@@ -16,6 +16,9 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/app/_components/ConfirmProvider", () => ({ useConfirm: () => vi.fn() }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ redirectToLogin: vi.fn() }));
+const invalidateByPrefix = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api/hookConfig", () => ({ invalidateByPrefix }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 const user = { uid: "runner" } as User;
 const t = { nsm_time_error: "Invalid time" } as Translations;
 const saved: TrainingPlan = {
@@ -23,7 +26,7 @@ const saved: TrainingPlan = {
   sourceDistanceM: 10000, sourceTimeSec: 2700, weeklyBand: 3,
 };
 type Builder = ReturnType<typeof useTrainingPlanBuilder>;
-beforeEach(() => { server.plan = undefined; sessionStorage.clear(); });
+beforeEach(() => { server.plan = undefined; sessionStorage.clear(); invalidateByPrefix.mockClear(); });
 afterEach(cleanup);
 function renderBuilder() { return renderHook(() => useTrainingPlanBuilder(user, t)); }
 
@@ -71,5 +74,16 @@ describe("training plan hydration", () => {
     expect(result.current.timeStr).toBe("24:00");
     expect(result.current.result).not.toBeNull();
     expect(sessionStorage.getItem("nsm_calc_draft")).toBeNull();
+  });
+});
+
+describe("training plan save", () => {
+  it("invalidates the NSM weekly progress and report caches for the user", async () => {
+    server.plan = saved;
+    const { result } = renderBuilder();
+    expect(result.current.result).not.toBeNull();
+    await act(async () => { await result.current.save(); });
+    expect(invalidateByPrefix).toHaveBeenCalledWith("nsm-weekly-progress", "runner");
+    expect(invalidateByPrefix).toHaveBeenCalledWith("nsm-my-report", "runner");
   });
 });

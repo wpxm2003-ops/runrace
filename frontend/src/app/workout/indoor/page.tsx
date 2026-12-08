@@ -13,7 +13,7 @@ import { useRequireAuth } from "@/lib/useRequireAuth";
 import { useLocale } from "@/lib/i18n";
 import { toWallClockIso } from "@/lib/format";
 import { useUnit } from "@/lib/UnitContext";
-import { metersFromInput } from "@/lib/units";
+import { formatGoalDistance, metersFromInput } from "@/lib/units";
 import { nativeNavigate } from "@/lib/nativeNav";
 import { isFirstWorkoutSave, triggerPushPrompt } from "@/lib/pushPrompt";
 import { createClientWorkoutId } from "@/lib/workoutRequestId";
@@ -65,7 +65,7 @@ export default function IndoorRunPage() {
     if (!distanceKm || isNaN(distM) || distM <= 0) {
       errors.distance = t.indoor_err_distance;
     } else if (distM > 100_000) {
-      errors.distance = t.indoor_err_distance_max;
+      errors.distance = t.indoor_err_distance_max(formatGoalDistance(100, unit));
     }
 
     const h = parseInt(hours || "0", 10) || 0;

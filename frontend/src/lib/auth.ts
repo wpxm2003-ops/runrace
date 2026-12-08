@@ -6,6 +6,9 @@ import { beginLogout, endLogout, isLoggingOut } from "./accessToken";
 import { clearSwrCaches } from "./swrCacheProvider";
 import { appMutate } from "./swrMutate";
 import { LOCALE_PARAM, localeEntryConfig, resolveEntryLocale } from "./i18n/localeEntry";
+// apiError는 errorTexts만 의존한다 — client.ts(→ auth.ts) 순환을 만들지 않도록 index가 아닌 파일에서 직접 가져온다.
+import { ApiError } from "./api/apiError";
+import { currentRegisteredPushToken, type RegisteredPushToken } from "./pushPermission";
 
 function loginRedirectUrl(returnTo?: string) {
   const { pathname, search, hash } = window.location;
@@ -21,10 +24,11 @@ export function redirectToLogin(returnTo?: string) {
 }
 
 export function isAuthError(err: unknown): boolean {
+  if (err instanceof ApiError) return err.status === 401;
+  // ApiError가 아닌 경로(직접 fetch 등)는 서버·토큰 오류 코드 문자열로 판정한다.
   const msg = String(err);
   return (
-    msg.includes("401") ||
-    msg.includes("로그인이 필요") ||
+    msg.includes("API 401") ||
     msg.includes("Unauthenticated") ||
     msg.includes("invalid_token") ||
     msg.includes("missing_bearer_token")
@@ -39,12 +43,47 @@ export function handleAuthFailure(err: unknown, returnTo?: string): boolean {
 
 export type LogoutResult = "done" | "failed" | "busy";
 
+/** 푸시 토큰 해제를 기다리는 최대 시간 — 응답이 늦어도 로그아웃이 막히지 않게 한다. */
+const PUSH_UNREGISTER_TIMEOUT_MS = 3000;
+let unregisteringPush = false;
+
+/**
+ * 이 기기의 푸시 토큰 등록을 서버에서 해제한다(best-effort). 인증 토큰을 지우기 전에 불러야 한다.
+ * 실패·시간 초과는 무시한다 — 로그아웃을 막지 않는다.
+ */
+async function unregisterPushTokenBestEffort(registered: RegisteredPushToken): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PUSH_UNREGISTER_TIMEOUT_MS);
+  try {
+    // 동적 import: api/push → client → auth 정적 순환을 피한다.
+    const { unregisterDeviceToken } = await import("./api/push");
+    await unregisterDeviceToken(user, registered, controller.signal);
+  } catch {
+    // 해제 실패는 로그아웃을 막지 않는다.
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * 로그아웃. 결과를 돌려준다 — "failed"면 호출부가 오류를 보여 주고 다시 시도하게 한다.
  * 진행 중에 또 부르면 아무것도 하지 않고 "busy". 성공을 확인한 뒤에만 첫 화면으로 보낸다.
  */
 export async function logout(): Promise<LogoutResult> {
-  if (isLoggingOut()) return "busy";
+  if (isLoggingOut() || unregisteringPush) return "busy";
+  // 등록한 푸시 토큰이 있으면 인증 토큰을 지우기 전에 서버 등록부터 해제한다(없으면 동기 경로 그대로).
+  const pushToken = currentRegisteredPushToken();
+  if (pushToken) {
+    unregisteringPush = true;
+    try {
+      await unregisterPushTokenBestEffort(pushToken);
+    } finally {
+      unregisteringPush = false;
+    }
+    if (isLoggingOut()) return "busy";
+  }
   // 동기로 '로그아웃 중'을 켠다: 세대를 올리고 토큰을 지우며, 사용자 상태를 즉시 null로 내린다.
   // 이 동안에는 새 토큰 교환·저장 JWT 사용·토큰 저장·진행 중 요청의 전송이 모두 막힌다.
   beginLogout();

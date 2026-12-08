@@ -21,10 +21,11 @@ export function setChallengePreview(item: ChallengeListItem, user?: User | null)
   // useChallengeDetail의 SWR key와 정확히 일치시켜야 캐시가 연결된다.
   // user가 아직 null이어도 getStoredAuthUid()로 uid를 확정 — useChallengeDetail과 동일한 로직.
   const uid = user?.uid ?? getStoredAuthUid() ?? null;
-  preload(
+  // 실패는 상세 페이지의 useSWR이 다시 받아 처리한다 — 여기서는 처리되지 않은 거부만 막는다.
+  void preload(
     ["challenge", item.id, uid],
     () => fetchChallengeDetail(item.id, user),
-  );
+  ).catch(() => {});
 }
 
 export function getChallengePreview(id: number | null | undefined): ChallengeListItem | null {

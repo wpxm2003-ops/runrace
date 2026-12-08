@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { PageLayout } from "@/app/_components/PageLayout";
 import {
@@ -9,6 +8,7 @@ import {
   type FeedbackType,
 } from "@/lib/api";
 import { redirectToLogin } from "@/lib/auth";
+import { nativeNavigate } from "@/lib/nativeNav";
 import { stripForbiddenText } from "@/lib/forbiddenTextChars";
 import { useLocale } from "@/lib/i18n";
 import type { Translations } from "@/lib/i18n/translations";
@@ -35,7 +35,6 @@ function feedbackTypeLabel(value: FeedbackType, t: Translations): string {
 export default function FeedbackPage() {
   const { t } = useLocale();
   const { user, loading } = useAuthUser();
-  const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [type, setType] = useState<FeedbackType | null>(null);
   const [title, setTitle] = useState("");
@@ -133,7 +132,7 @@ export default function FeedbackPage() {
         user,
       );
       toast.success(t.feedback_success);
-      router.replace("/");
+      nativeNavigate("/", { replace: true });
     } catch {
       setFormError(t.feedback_err_submit);
     } finally {

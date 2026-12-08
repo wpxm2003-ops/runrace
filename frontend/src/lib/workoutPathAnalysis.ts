@@ -1,9 +1,6 @@
-import {
-  creditedSegmentMeters,
-  haversineMeters,
-  isPathBreak,
-  type LatLng,
-} from "./workoutTrack";
+// workoutTrack은 이 모듈을 다시 내보내므로(순환) 하위 모듈에서 직접 가져온다.
+import { creditedSegmentMeters, haversineMeters, isPathBreak } from "./workoutPath";
+import type { LatLng } from "./workoutSessionModels";
 
 export type KmSplit = {
   km: number;

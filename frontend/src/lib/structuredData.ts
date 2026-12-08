@@ -1,6 +1,7 @@
 import { getAppUrl } from "@/lib/appUrl";
 import { PLAY_STORE_URL } from "@/lib/appLinks";
 import { translations, type Locale } from "@/lib/i18n/translations";
+import { LOCALES } from "@/lib/i18n/localeEntry";
 import { localizedPath, pageCopy } from "@/lib/seo";
 
 /**
@@ -15,7 +16,8 @@ const APP_URL = getAppUrl();
 const ORGANIZATION_ID = `${APP_URL}/#organization`;
 const WEBSITE_ID = `${APP_URL}/#website`;
 
-const SITE_LANGUAGES: Locale[] = ["ko", "en", "es", "ja", "zh"];
+/** 지원 언어 목록의 단일 출처(언어 선택기)에서 가져온다 — 언어를 추가하면 함께 반영된다. */
+const SITE_LANGUAGES: Locale[] = LOCALES.map(({ code }) => code);
 
 function absoluteUrl(path: string): string {
   return path === "/" ? `${APP_URL}/` : `${APP_URL}${path}`;

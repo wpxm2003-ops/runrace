@@ -39,11 +39,7 @@ export function Button({
   );
 }
 
-/** Named wrappers keep primary and secondary CTAs visually consistent. */
+/** Named wrapper keeps primary CTAs visually consistent. */
 export function PrimaryButton(props: Omit<Props, "variant">) {
   return <Button {...props} variant="primary" className={`h-button ${props.className ?? ""}`} />;
-}
-
-export function SecondaryButton(props: Omit<Props, "variant">) {
-  return <Button {...props} variant="secondary" className={`h-button ${props.className ?? ""}`} />;
 }
