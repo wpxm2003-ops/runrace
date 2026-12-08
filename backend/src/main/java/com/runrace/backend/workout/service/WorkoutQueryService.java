@@ -63,7 +63,7 @@ public class WorkoutQueryService {
         (int) aggregate.getTotalCalories(),
         (int) aggregate.getWorkoutCount(),
         (int) aggregate.getWorkoutDayCount(),
-        WorkoutService.avgPaceSecPerKm(totalDistanceM, totalDurationSec),
+        WorkoutInputValidation.avgPaceSecPerKm(totalDistanceM, totalDurationSec),
         workoutSessionRepository.maxStreakDaysForUser(userId));
   }
 

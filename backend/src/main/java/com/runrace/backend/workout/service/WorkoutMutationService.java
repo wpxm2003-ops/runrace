@@ -8,10 +8,12 @@ import com.runrace.backend.history.domain.ActivityAction;
 import com.runrace.backend.history.domain.ActivityTargetType;
 import com.runrace.backend.history.service.ActivityHistoryService;
 import com.runrace.backend.upload.ImageUploadService;
+import com.runrace.backend.workout.domain.PersonalBest;
 import com.runrace.backend.workout.domain.WorkoutSession;
 import com.runrace.backend.workout.domain.WorkoutType;
 import com.runrace.backend.workout.repository.PersonalBestRepository;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
+import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -63,9 +65,32 @@ public class WorkoutMutationService {
 
   @Transactional
   public void deleteForUser(AuthPrincipal principal, Long id) {
+    delete(principal, id, null);
+  }
+
+  /**
+   * "가져온 기록으로 바꾸기" — 기존 기록을 일반 삭제와 똑같이 지우되, 이 기록이 세운 개인 기록은
+   * 지우지 않고 이미 저장된 대체 기록으로 옮긴다. 같은 운동을 다른 출처로 바꿔 담는 것이라 기록 자체는
+   * 유효하고, 가져온 기록에는 경로가 없어 PB를 다시 계산할 수도 없다(지우면 영구 손실).
+   *
+   * @param replacementWorkoutId 같은 사용자의, 이미 저장된 대체 운동 기록 ID
+   */
+  @Transactional
+  public void replaceWith(AuthPrincipal principal, Long id, Long replacementWorkoutId) {
+    delete(principal, id, replacementWorkoutId);
+  }
+
+  private void delete(AuthPrincipal principal, Long id, Long replacementWorkoutId) {
     WorkoutSession session = workoutSessionRepository.getRequiredForUser(id, principal.userId());
     challengeProgressService.reverseWorkoutDistance(session.getId());
-    personalBestRepository.deleteAll(personalBestRepository.findAllByWorkoutId(session.getId()));
+    List<PersonalBest> bests = personalBestRepository.findAllByWorkoutId(session.getId());
+    if (replacementWorkoutId == null) {
+      personalBestRepository.deleteAll(bests);
+    } else {
+      // workout_id는 ON DELETE 없는 FK(V33) — 운동 삭제보다 먼저 참조를 옮긴다.
+      bests.forEach(pb -> pb.reassignWorkout(replacementWorkoutId));
+      personalBestRepository.saveAllAndFlush(bests);
+    }
     String imageUrl = session.getImageUrl();
     workoutSessionRepository.delete(session);
     activityHistoryService.recordSelf(

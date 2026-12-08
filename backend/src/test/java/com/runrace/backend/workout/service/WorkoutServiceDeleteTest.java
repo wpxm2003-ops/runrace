@@ -91,4 +91,26 @@ class WorkoutServiceDeleteTest {
     verify(workoutRepository).delete(session);
     verify(eventPublisher, org.mockito.Mockito.never()).publishEvent(any());
   }
+
+  /**
+   * "가져온 기록으로 바꾸기"는 같은 운동을 다른 출처로 바꿔 담는 것이다. 일반 삭제처럼 PB를 지우면
+   * 가져온 기록에는 경로가 없어 다시 세울 수 없으므로, PB는 대체 기록으로 옮기고 남긴다.
+   */
+  @Test
+  void 가져온_기록으로_바꾸면_개인기록을_지우지_않고_대체_기록으로_옮긴다() {
+    WorkoutSession session = WorkoutSession.builder().id(42L).user(user).pathJson("[]").build();
+    PersonalBest pb = PersonalBest.of(userId, "5k", 300, 5_000, 42L);
+    when(workoutRepository.getRequiredForUser(42L, userId)).thenReturn(session);
+    when(personalBestRepository.findAllByWorkoutId(42L)).thenReturn(List.of(pb));
+
+    service.replaceWith(principal, 42L, 100L);
+
+    InOrder order = inOrder(personalBestRepository, workoutRepository);
+    order.verify(personalBestRepository).saveAllAndFlush(List.of(pb));
+    order.verify(workoutRepository).delete(session);
+    verify(personalBestRepository, org.mockito.Mockito.never()).deleteAll(any());
+    org.junit.jupiter.api.Assertions.assertEquals(100L, pb.getWorkoutId());
+    org.junit.jupiter.api.Assertions.assertEquals(300, pb.getBestPaceSec());
+    verify(challengeProgressService).reverseWorkoutDistance(42L);
+  }
 }

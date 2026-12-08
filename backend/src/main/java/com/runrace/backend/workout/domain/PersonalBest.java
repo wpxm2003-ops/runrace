@@ -57,4 +57,12 @@ public class PersonalBest {
     this.workoutId = newWorkoutId;
     this.achievedAt = OffsetDateTime.now();
   }
+
+  /**
+   * 근거 운동만 바꾼다(페이스·달성 시각 유지). 같은 운동을 다른 기록으로 바꿔 저장할 때
+   * ("가져온 기록으로 바꾸기") 기록 자체는 그대로 두고 참조만 새 기록으로 옮긴다.
+   */
+  public void reassignWorkout(Long newWorkoutId) {
+    this.workoutId = newWorkoutId;
+  }
 }

@@ -38,7 +38,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 public class WorkoutService {
   /** 실내러닝 칼로리 추정 계수(kcal/km). */
-  private static final int KCAL_PER_KM = 65;
 
   private static final int MIN_GHOST_OVERLAP_M = 500;
   private static final long GHOST_DELTA_TOLERANCE_MS = 1_000;
@@ -102,7 +101,7 @@ public class WorkoutService {
         user,
         clientWorkoutId,
         startedAt,
-        resolveStartedAtLocal(startedAtLocal, startedAt),
+        WorkoutInputValidation.resolveStartedAtLocal(startedAtLocal, startedAt),
         endedAt,
         durationSec,
         distanceM,
@@ -201,17 +200,6 @@ public class WorkoutService {
     return new SavedWorkout(saved, false);
   }
 
-  /**
-   * 기기 벽시계(패턴 A: 활동의 로컬 날짜를 활동에 박제) 파싱.
-   *
-   * <p>벽시계와 UTC 순간의 차는 그 기기의 UTC 오프셋이어야 하므로, 실존 오프셋 범위를 벗어난
-   * 값은 버린다 — 날짜 조작으로 스트릭·잔디를 꾸미는 것을 막는다. 값이 없거나(구클라이언트)
-   * 무효면 KST 변환 폴백: 기존 저장 동작과 동일해 하위호환이 유지된다.
-   */
-  static LocalDateTime resolveStartedAtLocal(String startedAtLocal, OffsetDateTime startedAt) {
-    return WorkoutInputValidation.resolveStartedAtLocal(startedAtLocal, startedAt);
-  }
-
   private WorkoutSession saveIndoorSession(
       AppUser user,
       UUID clientWorkoutId,
@@ -222,15 +210,15 @@ public class WorkoutService {
       String imageUrl) {
     OffsetDateTime end = start.plusSeconds(durationSec);
 
-    int calories = Math.max(1, Math.round(distanceM / 1000f * KCAL_PER_KM));
-    Integer avgPaceSecPerKm = avgPaceSecPerKm(distanceM, durationSec);
+    int calories = WorkoutInputValidation.estimateCalories(distanceM);
+    Integer avgPaceSecPerKm = WorkoutInputValidation.avgPaceSecPerKm(distanceM, durationSec);
 
     return workoutSessionRepository.save(WorkoutSession.builder()
         .user(user)
         .clientWorkoutId(clientWorkoutId)
         .workoutType(WorkoutType.INDOOR)
         .startedAt(start)
-        .startedAtLocal(resolveStartedAtLocal(startedAtLocal, start))
+        .startedAtLocal(WorkoutInputValidation.resolveStartedAtLocal(startedAtLocal, start))
         .endedAt(end)
         .durationSec(durationSec)
         .distanceM(distanceM)
@@ -345,11 +333,6 @@ public class WorkoutService {
   /** 공유 페이지 전용 — {@link #toPath}에 프라이버시 절단을 더한 것. */
   public List<PathPointDto> toSharePath(String pathJson) {
     return WorkoutPathSupport.truncateForShare(toPath(pathJson));
-  }
-
-  /** 평균 페이스(초/km). {@link #MIN_DISTANCE_FOR_PACE_M} 미만이면 null. */
-  static Integer avgPaceSecPerKm(long distanceM, long durationSec) {
-    return WorkoutInputValidation.avgPaceSecPerKm(distanceM, durationSec);
   }
 
   @JsonInclude(JsonInclude.Include.NON_NULL)

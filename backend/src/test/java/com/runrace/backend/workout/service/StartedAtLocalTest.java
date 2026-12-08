@@ -20,7 +20,7 @@ class StartedAtLocalTest {
     // 마닐라(UTC+8) 저녁 8시 런 — KST로 밀면 9시가 되지만, 기기 벽시계 그대로 남아야 한다.
     assertEquals(
         LocalDateTime.parse("2026-08-11T20:00:00"),
-        WorkoutService.resolveStartedAtLocal("2026-08-11T20:00:00", UTC_NOON));
+        WorkoutInputValidation.resolveStartedAtLocal("2026-08-11T20:00:00", UTC_NOON));
   }
 
   @Test
@@ -29,28 +29,28 @@ class StartedAtLocalTest {
     OffsetDateTime utc = OffsetDateTime.parse("2026-08-12T00:00:00Z");
     assertEquals(
         LocalDateTime.parse("2026-08-11T20:00:00"),
-        WorkoutService.resolveStartedAtLocal("2026-08-11T20:00:00", utc));
+        WorkoutInputValidation.resolveStartedAtLocal("2026-08-11T20:00:00", utc));
   }
 
   @Test
   void 없으면_KST_변환_폴백_구클라이언트_하위호환() {
     assertEquals(
         LocalDateTime.parse("2026-08-11T21:00:00"),
-        WorkoutService.resolveStartedAtLocal(null, UTC_NOON));
+        WorkoutInputValidation.resolveStartedAtLocal(null, UTC_NOON));
     assertEquals(
         LocalDateTime.parse("2026-08-11T21:00:00"),
-        WorkoutService.resolveStartedAtLocal("  ", UTC_NOON));
+        WorkoutInputValidation.resolveStartedAtLocal("  ", UTC_NOON));
   }
 
   @Test
   void 형식이_틀리면_KST_폴백() {
     assertEquals(
         LocalDateTime.parse("2026-08-11T21:00:00"),
-        WorkoutService.resolveStartedAtLocal("어제 저녁", UTC_NOON));
+        WorkoutInputValidation.resolveStartedAtLocal("어제 저녁", UTC_NOON));
     // 오프셋이 붙은 값도 벽시계 형식이 아니므로 폴백
     assertEquals(
         LocalDateTime.parse("2026-08-11T21:00:00"),
-        WorkoutService.resolveStartedAtLocal("2026-08-11T20:00:00+08:00", UTC_NOON));
+        WorkoutInputValidation.resolveStartedAtLocal("2026-08-11T20:00:00+08:00", UTC_NOON));
   }
 
   @Test
@@ -59,11 +59,11 @@ class StartedAtLocalTest {
     // 스트릭·잔디 날짜를 꾸미는 조작을 막는다.
     assertEquals(
         LocalDateTime.parse("2026-08-11T21:00:00"),
-        WorkoutService.resolveStartedAtLocal("2026-08-12T04:00:00", UTC_NOON));
+        WorkoutInputValidation.resolveStartedAtLocal("2026-08-12T04:00:00", UTC_NOON));
     // -13h도 실존하지 않음
     assertEquals(
         LocalDateTime.parse("2026-08-11T21:00:00"),
-        WorkoutService.resolveStartedAtLocal("2026-08-10T23:00:00", UTC_NOON));
+        WorkoutInputValidation.resolveStartedAtLocal("2026-08-10T23:00:00", UTC_NOON));
   }
 
   @Test
@@ -71,9 +71,9 @@ class StartedAtLocalTest {
     // UTC+14(키리바시)와 UTC-12는 실존 — 경계 포함이어야 한다.
     assertEquals(
         LocalDateTime.parse("2026-08-12T02:00:00"),
-        WorkoutService.resolveStartedAtLocal("2026-08-12T02:00:00", UTC_NOON));
+        WorkoutInputValidation.resolveStartedAtLocal("2026-08-12T02:00:00", UTC_NOON));
     assertEquals(
         LocalDateTime.parse("2026-08-11T00:00:00"),
-        WorkoutService.resolveStartedAtLocal("2026-08-11T00:00:00", UTC_NOON));
+        WorkoutInputValidation.resolveStartedAtLocal("2026-08-11T00:00:00", UTC_NOON));
   }
 }

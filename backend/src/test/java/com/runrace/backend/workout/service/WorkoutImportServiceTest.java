@@ -253,7 +253,7 @@ class WorkoutImportServiceTest {
   }
 
   @Test
-  void 바꾸기를_고르면_기존_기록을_지우고_가져온다() {
+  void 바꾸기를_고르면_가져온_기록을_저장하고_기존_기록을_그것으로_대체한다() {
     OffsetDateTime start = hoursAgo(2);
     when(workoutRepository.findOverlapCandidates(eq(userId), any(), any(), any())).thenReturn(List.of(
         new Candidate(7L, start, start.plusMinutes(50), 10_000, WorkoutType.GPS)));
@@ -261,7 +261,11 @@ class WorkoutImportServiceTest {
     var outcome = service.importWorkouts(principal, req(
         replacing(item(SHEALTH, "hc-1", start, 50, 10_000), List.of(7L))));
 
-    verify(workoutMutationService).deleteForUser(principal, 7L);
+    // 저장이 먼저여야 기존 기록의 개인 기록을 새 기록(100)으로 옮길 수 있다 — 일반 삭제는 PB를 지운다.
+    var order = org.mockito.Mockito.inOrder(workoutRepository, workoutMutationService);
+    order.verify(workoutRepository).save(any(WorkoutSession.class));
+    order.verify(workoutMutationService).replaceWith(principal, 7L, 100L);
+    verify(workoutMutationService, org.mockito.Mockito.never()).deleteForUser(any(), any());
     assertEquals(1, saved.size());
     assertTrue(outcome.response().conflicts().isEmpty());
   }

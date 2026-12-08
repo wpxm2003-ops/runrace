@@ -14,11 +14,15 @@ import java.util.List;
 final class WorkoutInputValidation {
   private static final int MAX_DISTANCE_M = Distance.MAX_DISTANCE_M;
   private static final int MAX_DURATION_SEC = Distance.MAX_DURATION_SEC;
-  private static final int MAX_CALORIES = 100_000;
+  static final int MAX_CALORIES = 100_000;
   private static final int MAX_PATH_POINTS = 100_000;
-  private static final int STARTED_AT_FUTURE_SKEW_MIN = 10;
+  /** 시계 오차 허용 — 기기 시계가 조금 빨라도 방금 시작·종료한 운동을 받는다. */
+  static final Duration FUTURE_SKEW = Duration.ofMinutes(10);
   private static final int MAX_PATH_POINT_SPACING_M = 50;
-  private static final int TIME_CONSISTENCY_TOLERANCE_SEC = 5;
+  /** 운동 시간과 시작~종료 구간의 허용 차이(초). */
+  static final int TIME_CONSISTENCY_TOLERANCE_SEC = 5;
+  /** 칼로리를 받지 못했을 때의 추정치(km당 kcal). */
+  private static final int KCAL_PER_KM = 65;
   private static final int MIN_DISTANCE_FOR_PACE_M = 10;
   private static final double MIN_LAT = -90;
   private static final double MAX_LAT = 90;
@@ -58,7 +62,7 @@ final class WorkoutInputValidation {
     if (startedAt == null || endedAt == null || !endedAt.isAfter(startedAt)) {
       throw ApiException.badRequest("time_range_invalid");
     }
-    if (startedAt.isAfter(OffsetDateTime.now().plusMinutes(STARTED_AT_FUTURE_SKEW_MIN))) {
+    if (startedAt.isAfter(OffsetDateTime.now().plus(FUTURE_SKEW))) {
       throw ApiException.badRequest("started_at_future");
     }
     long wallClockSec = Duration.between(startedAt, endedAt).getSeconds();
@@ -118,12 +122,19 @@ final class WorkoutInputValidation {
     } catch (DateTimeParseException exception) {
       throw ApiException.badRequest("started_at_invalid");
     }
-    if (start.isAfter(OffsetDateTime.now().plusMinutes(STARTED_AT_FUTURE_SKEW_MIN))) {
+    if (start.isAfter(OffsetDateTime.now().plus(FUTURE_SKEW))) {
       throw ApiException.badRequest("started_at_future");
     }
     return start;
   }
 
+  /**
+   * 기기 벽시계(패턴 A: 활동의 로컬 날짜를 활동에 박제) 파싱.
+   *
+   * <p>벽시계와 UTC 순간의 차는 그 기기의 UTC 오프셋이어야 하므로, 실존 오프셋 범위를 벗어난
+   * 값은 버린다 — 날짜 조작으로 스트릭·잔디를 꾸미는 것을 막는다. 값이 없거나(구클라이언트)
+   * 무효면 KST 변환 폴백: 기존 저장 동작과 동일해 하위호환이 유지된다.
+   */
   static LocalDateTime resolveStartedAtLocal(String startedAtLocal, OffsetDateTime startedAt) {
     if (startedAtLocal != null && !startedAtLocal.isBlank()) {
       try {
@@ -138,8 +149,14 @@ final class WorkoutInputValidation {
     return startedAt.atZoneSameInstant(KstTime.ZONE).toLocalDateTime();
   }
 
+  /** 평균 페이스(초/km). {@link #MIN_DISTANCE_FOR_PACE_M} 미만이면 null. */
   static Integer avgPaceSecPerKm(long distanceM, long durationSec) {
     if (distanceM < MIN_DISTANCE_FOR_PACE_M) return null;
     return (int) Math.round(durationSec / (distanceM / 1000.0));
+  }
+
+  /** 거리로 추정한 칼로리(최소 1kcal) — 실내런·칼로리 없는 가져온 기록용. */
+  static int estimateCalories(int distanceM) {
+    return Math.max(1, Math.round(distanceM / 1000f * KCAL_PER_KM));
   }
 }

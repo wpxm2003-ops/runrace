@@ -63,12 +63,6 @@ public class WorkoutImportService {
   /** 이보다 오래 전에 시작한 운동은 가져오지 않는다(백필 30일 + 앱을 한동안 안 연 경우의 여유). */
   static final Duration MAX_AGE = Duration.ofDays(90);
 
-  /** 시계 오차 허용 — 기기 시계가 조금 빨라도 방금 끝난 운동을 받는다. */
-  private static final Duration FUTURE_SKEW = Duration.ofMinutes(10);
-
-  /** 운동 시간과 시작~종료 구간의 허용 차이(초). GPS 저장 검증과 같다. */
-  private static final int TIME_CONSISTENCY_TOLERANCE_SEC = 5;
-
   /**
    * 1km 이상에서 이보다 빠른 평균 페이스(초/km)는 러닝으로 보지 않는다(시속 24km). 사이클 같은
    * 다른 운동이 러닝으로 잘못 기록된 경우를 거른다. 5km 세계기록 페이스(약 151초/km)는 통과한다.
@@ -76,8 +70,6 @@ public class WorkoutImportService {
   static final int MIN_PLAUSIBLE_PACE_SEC_PER_KM = 150;
   private static final int PACE_CHECK_MIN_DISTANCE_M = 1_000;
 
-  private static final int MAX_CALORIES = 100_000;
-  private static final int KCAL_PER_KM = 65;
   private static final int MAX_EXTERNAL_LENGTH = 255;
   private static final Pattern PACKAGE_NAME =
       Pattern.compile("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$");
@@ -181,12 +173,13 @@ public class WorkoutImportService {
         continue;
       }
 
-      // 사용자가 "가져온 기록으로 바꾸기"를 고른 경우 — 기존 기록을 일반 삭제와 똑같이 지운다
-      // (레이스 반영 거리 차감, 개인 기록 정리 포함). 그 뒤 저장하므로 같은 운동이 두 번 남지 않는다.
-      for (Overlap overlap : overlaps) {
-        workoutMutationService.deleteForUser(principal, overlap.recordId());
-      }
       WorkoutSession saved = saveImported(user, item, now);
+      // 사용자가 "가져온 기록으로 바꾸기"를 고른 경우 — 기존 기록을 일반 삭제와 똑같이 지운다(레이스 반영
+      // 거리 차감 포함). 같은 트랜잭션이라 같은 운동이 두 번 남지 않는다. 그 기록이 세운 개인 기록은
+      // 지우지 않고 방금 저장한 기록으로 옮긴다 — 가져온 기록은 경로가 없어 PB를 다시 세울 수 없다.
+      for (Overlap overlap : overlaps) {
+        workoutMutationService.replaceWith(principal, overlap.recordId(), saved.getId());
+      }
       imported.add(new Imported(item.externalApp(), item.externalId(), saved.getId()));
       if (latest == null || saved.getStartedAt().isAfter(latest.getStartedAt())) {
         latest = saved;
@@ -339,13 +332,13 @@ public class WorkoutImportService {
     OffsetDateTime startedAt = parseTime(raw.startedAt());
     OffsetDateTime endedAt = parseTime(raw.endedAt());
     if (!endedAt.isAfter(startedAt)) throw new InvalidItem("INVALID_TIME_RANGE");
-    if (endedAt.isAfter(now.plus(FUTURE_SKEW))) throw new InvalidItem("INVALID_FUTURE");
+    if (endedAt.isAfter(now.plus(WorkoutInputValidation.FUTURE_SKEW))) throw new InvalidItem("INVALID_FUTURE");
     if (startedAt.isBefore(now.minus(MAX_AGE))) throw new InvalidItem("TOO_OLD");
 
     long wallClockSec = Duration.between(startedAt, endedAt).getSeconds();
     int durationSec = raw.durationSec() != null ? raw.durationSec() : (int) Math.min(wallClockSec, Integer.MAX_VALUE);
     if (durationSec < 1 || durationSec > Distance.MAX_DURATION_SEC
-        || durationSec > wallClockSec + TIME_CONSISTENCY_TOLERANCE_SEC) {
+        || durationSec > wallClockSec + WorkoutInputValidation.TIME_CONSISTENCY_TOLERANCE_SEC) {
       throw new InvalidItem("INVALID_DURATION");
     }
 
@@ -360,8 +353,8 @@ public class WorkoutImportService {
 
     int calories;
     if (raw.calories() == null) {
-      calories = Math.max(1, Math.round(distance / 1000f * KCAL_PER_KM));
-    } else if (raw.calories() < 0 || raw.calories() > MAX_CALORIES) {
+      calories = WorkoutInputValidation.estimateCalories(distance);
+    } else if (raw.calories() < 0 || raw.calories() > WorkoutInputValidation.MAX_CALORIES) {
       throw new InvalidItem("INVALID_CALORIES");
     } else {
       calories = raw.calories();
