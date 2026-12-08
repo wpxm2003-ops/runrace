@@ -466,7 +466,7 @@ export const ja: Translations = {
     nsm_today: "今日",
     nsm_session: "セッション",
     nsm_session_start: "セッション開始",
-    nsm_today_easy_note: "今日はEasy run — ペースは気にせず楽に。",
+    nsm_today_easy_note: "今日はイージーラン — ペースは気にせず楽に。",
     nsm_week_progress: (done: number, total: number) => `今週のsub-T ${done}/${total} 完了`,
 
     // ── NSM 성장 리포트(report) ─────────────────
@@ -507,7 +507,7 @@ export const ja: Translations = {
     nsm_next_rep: "次のレップ",
     nsm_calc_button: "計算する",
     nsm_subt_days_label: "sub-Tの曜日（2〜3個）",
-    nsm_subt_days_hint: "きつい日を自分で選びます。1日ずつ空けるのがおすすめ（例: 火・木・土）。残りはEasy runで自動的に埋まります。",
+    nsm_subt_days_hint: "きつい日を自分で選びます。1日ずつ空けるのがおすすめ（例: 火・木・土）。残りはイージーランで自動的に埋まります。",
     nsm_subt_adjacent_warning: "きつい日が2日連続です。回復のため1日空けるのがおすすめです。",
     nsm_min_days_notice: (n: number) =>
       `このボリュームではきつい日が最低${n}日必要です。曜日を変えるには、希望の曜日を直接タップしてください。`,
@@ -517,7 +517,7 @@ export const ja: Translations = {
     nsm_saved: "自分のプランとして保存済み ✓",
     nsm_signup_cta: "登録してコーチングを受ける",
     nsm_week_heading: "今週のスケジュール",
-    nsm_week_note: "sub-Tセッションだけペースをきっちり合わせ、Easy runはただゆっくりと。よく走るけど大半はEasy runです。",
+    nsm_week_note: "sub-Tセッションだけペースをきっちり合わせ、イージーランはただゆっくりと。よく走るけど大半はイージーランです。",
     nsm_toast_saved: "プランを保存しました",
     nsm_toast_save_fail: "保存に失敗しました",
     nsm_cancel_btn: "プランを取り消す",
@@ -527,9 +527,9 @@ export const ja: Translations = {
     nsm_cancel_keep: "そのまま",
     nsm_toast_canceled: "プランを取り消しました",
     nsm_toast_cancel_fail: "取り消せませんでした",
-    nsm_easy_title: "Easy run",
+    nsm_easy_title: "イージーラン",
     nsm_easy_sub: "楽に、会話できる遅いペース",
-    nsm_longrun_title: "Long run",
+    nsm_longrun_title: "ロング走",
     nsm_longrun_sub: "長く、イージーペースで",
     nsm_target: "目標",
     nsm_session_sub: (pace: string, rest: number) => `目標 ${pace}/km · 休息 ${rest}秒`,
