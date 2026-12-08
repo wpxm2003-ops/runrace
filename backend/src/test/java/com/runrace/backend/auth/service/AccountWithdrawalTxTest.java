@@ -7,6 +7,7 @@ import com.runrace.backend.activity.repository.UserDailyActiveRepository;
 import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
 import com.runrace.backend.challenge.repository.IndoorRunApprovalRepository;
 import com.runrace.backend.crew.service.CrewService;
+import com.runrace.backend.feedback.repository.FeedbackRepository;
 import com.runrace.backend.fitness.repository.DailyDistanceRepository;
 import com.runrace.backend.history.service.ActivityHistoryService;
 import com.runrace.backend.invite.repository.RaceInviteRepository;
@@ -39,6 +40,7 @@ class AccountWithdrawalTxTest {
   @Mock UserDailyActiveRepository userDailyActiveRepository;
   @Mock RaceInviteRepository raceInviteRepository;
   @Mock CrewService crewService;
+  @Mock FeedbackRepository feedbackRepository;
   @Mock ActivityHistoryService activityHistoryService;
 
   @InjectMocks AccountWithdrawalTx tx;
@@ -65,5 +67,23 @@ class AccountWithdrawalTxTest {
     verify(raceInviteRepository).deleteAllByUser(userId);
     // 같은 흐름의 기존 정리(일별 거리)도 그대로 돈다.
     verify(dailyDistanceRepository).deleteAllByUser(userId);
+  }
+
+  /** 피드백 작성자 표시 이름과 대기중 크루 가입 신청도 탈퇴 트랜잭션 안에서 정리한다. */
+  @Test
+  void clearsFeedbackDisplayNameAndCancelsPendingCrewApplications() {
+    UUID userId = UUID.randomUUID();
+    AppUser user = AppUser.builder()
+        .id(userId)
+        .firebaseUid("firebase-uid")
+        .createdAt(OffsetDateTime.parse("2026-11-01T00:00:00Z"))
+        .build();
+    when(appUserRepository.getRequiredActiveForUpdate(userId)).thenReturn(user);
+    when(workoutSessionRepository.findAllByUserId(userId)).thenReturn(List.of());
+
+    tx.anonymize(userId);
+
+    verify(feedbackRepository).clearDisplayNameByUser(userId);
+    verify(crewService).cancelPendingApplicationsForWithdrawal(userId);
   }
 }

@@ -1,7 +1,6 @@
 package com.runrace.backend.crew.service;
 
 import com.runrace.backend.common.ApiException;
-import com.runrace.backend.common.ForbiddenTextChars;
 import com.runrace.backend.crew.domain.Crew;
 import com.runrace.backend.crew.domain.CrewJoinRequest;
 import com.runrace.backend.crew.domain.CrewJoinRequestStatus;
@@ -34,7 +33,6 @@ public class CrewApplicationService {
 
   static final int APPLY_MESSAGE_MAX = 100;
   static final int REJECT_REASON_MAX = 100;
-  static final int APPLY_COOLDOWN_HOURS = 24;
   static final int APPLY_DAILY_CAP = 10;
 
   private final CrewRepository crewRepository;
@@ -47,7 +45,7 @@ public class CrewApplicationService {
   @Transactional
   public void apply(UUID meId, long crewId, String rawMessage) {
     Crew crew = crewRepository.getRequired(crewId);
-    String message = validateBoundedText(rawMessage, APPLY_MESSAGE_MAX, "invalid_apply_message");
+    String message = CrewRules.validateBoundedText(rawMessage, APPLY_MESSAGE_MAX, "invalid_apply_message");
     AppUser applicant = appUserRepository.getRequiredForUpdate(meId);
     if (crewMemberRepository.existsByUserId(meId)) {
       throw ApiException.conflict("already_in_crew");
@@ -59,7 +57,7 @@ public class CrewApplicationService {
         crewId, meId, CrewJoinRequestStatus.PENDING)) {
       throw ApiException.conflict("already_pending");
     }
-    if (isInCooldown(crewId, meId)) {
+    if (CrewRules.isInCooldown(crewJoinRequestRepository, crewId, meId)) {
       throw ApiException.conflict("apply_cooldown");
     }
     OffsetDateTime dailyWindowStart = OffsetDateTime.now().minusHours(24);
@@ -74,7 +72,7 @@ public class CrewApplicationService {
         meId, ActivityAction.CREW_APPLICATION_SUBMITTED,
         ActivityTargetType.CREW_APPLICATION, request.getId(), Map.of("crewId", crewId));
     eventPublisher.publishEvent(new CrewEvents.CrewApplyReceived(
-        crew.getLeader().getId(), applicant.getNickname(), crewId));
+        crew.getLeader().getId(), applicant.getNickname()));
   }
 
   @Transactional(noRollbackFor = ApiException.class)
@@ -83,7 +81,8 @@ public class CrewApplicationService {
         .orElseThrow(() -> ApiException.notFound("request_not_found"));
     Long crewId = crewJoinRequestRepository.findCrewId(requestId)
         .orElseThrow(() -> ApiException.notFound("request_not_found"));
-    AppUser applicant = appUserRepository.getRequiredForUpdate(applicantId);
+    // 탈퇴(익명화)한 신청자는 승인하지 않는다 — 탈퇴 트랜잭션과 같은 사용자 행 잠금으로 직렬화된다.
+    AppUser applicant = appUserRepository.getRequiredActiveForUpdate(applicantId);
     Crew crew = lockCrew(crewId);
     List<CrewJoinRequest> locked =
         crewJoinRequestRepository.findAllByIdsForUpdate(lockIdsForApplicant(requestId, applicantId));
@@ -108,21 +107,21 @@ public class CrewApplicationService {
         ActivityTargetType.CREW, crewId,
         Map.of("method", "application", "requestId", requestId));
     eventPublisher.publishEvent(
-        new CrewEvents.CrewApplyApproved(applicantId, crew.getName(), crew.getId()));
+        new CrewEvents.CrewApplyApproved(applicantId, crew.getName()));
   }
 
   @Transactional
   public void reject(UUID leaderId, long requestId, String rawReason) {
     CrewJoinRequest request = requirePendingRequestAsLeader(leaderId, requestId);
     Crew crew = request.getCrew();
-    String reason = validateBoundedText(rawReason, REJECT_REASON_MAX, "invalid_reject_reason");
+    String reason = CrewRules.validateBoundedText(rawReason, REJECT_REASON_MAX, "invalid_reject_reason");
     request.reject(leaderId, reason);
     crewJoinRequestRepository.save(request);
     activityHistoryService.record(
         leaderId, request.getUser().getId(), ActivityAction.CREW_APPLICATION_REJECTED,
         ActivityTargetType.CREW_APPLICATION, requestId, Map.of("crewId", crew.getId()));
     eventPublisher.publishEvent(new CrewEvents.CrewApplyRejected(
-        request.getUser().getId(), crew.getName(), reason, crew.getId()));
+        request.getUser().getId(), crew.getName(), reason));
   }
 
   @Transactional
@@ -210,21 +209,5 @@ public class CrewApplicationService {
     if (crewMemberRepository.countByCrewId(crew.getId()) >= crew.getMaxMembers()) {
       throw ApiException.conflict("crew_full");
     }
-  }
-
-  private boolean isInCooldown(long crewId, UUID userId) {
-    return crewJoinRequestRepository.findLastRejectedAt(crewId, userId)
-        .map(last -> last.isAfter(OffsetDateTime.now().minusHours(APPLY_COOLDOWN_HOURS)))
-        .orElse(false);
-  }
-
-  private static String validateBoundedText(String raw, int maxLen, String errorCode) {
-    if (raw == null) return null;
-    String text = raw.trim();
-    if (text.isEmpty()) return null;
-    if (text.length() > maxLen || ForbiddenTextChars.containsForbidden(text)) {
-      throw ApiException.badRequest(errorCode);
-    }
-    return text;
   }
 }

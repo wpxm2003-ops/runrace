@@ -1,7 +1,6 @@
 package com.runrace.backend.crew.service;
 
 import com.runrace.backend.common.ApiException;
-import com.runrace.backend.common.KstTime;
 import com.runrace.backend.common.PageParams;
 import com.runrace.backend.crew.domain.Crew;
 import com.runrace.backend.crew.domain.CrewMember;
@@ -14,7 +13,6 @@ import com.runrace.backend.crew.repository.CrewJoinRequestRepository;
 import com.runrace.backend.crew.repository.CrewMemberRepository;
 import com.runrace.backend.crew.repository.CrewRepository;
 import com.runrace.backend.user.domain.AppUser;
-import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -22,7 +20,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -32,13 +29,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class CrewQueryService {
-  private static final int PROFILE_IMAGE_MAX = 4;
-  private static final int APPLY_COOLDOWN_HOURS = 24;
-  private static final Set<String> VALID_REGIONS = Set.of(
-      "SEOUL", "BUSAN", "DAEGU", "INCHEON", "GWANGJU", "DAEJEON", "ULSAN", "SEJONG",
-      "GYEONGGI_SOUTH", "GYEONGGI_NORTH", "GANGWON", "CHUNGBUK", "CHUNGNAM", "JEONBUK", "JEONNAM",
-      "GYEONGBUK", "GYEONGNAM", "JEJU", "ONLINE", "ETC");
-
   private final CrewRepository crewRepository;
   private final CrewMemberRepository crewMemberRepository;
   private final CrewJoinRequestRepository crewJoinRequestRepository;
@@ -52,7 +42,7 @@ public class CrewQueryService {
 
     Crew crew = membership.get().getCrew();
     List<CrewMember> members = crewMemberRepository.findAllByCrewIdOrderByJoinedAtAsc(crew.getId());
-    Map<UUID, long[]> aggregate = sumMonthDistanceByMember(crew.getId(), monthStartKst());
+    Map<UUID, long[]> aggregate = sumMonthDistanceByMember(crew.getId(), CrewRules.monthStartKst());
     long allTime = crewMemberRepository.sumMemberDistanceSinceJoin(crew.getId());
     List<CrewMemberRow> rows = toBoardRows(crew, members, aggregate, meId);
     return new MyCrewResponse(new CrewView(
@@ -74,7 +64,7 @@ public class CrewQueryService {
   public List<CrewRepository.CrewDiscoveryRow> discover(String regionCode, int page, int size) {
     PageParams.Clamped clamped = PageParams.clamp(page, size);
     String region = regionCode == null ? "" : regionCode.trim().toUpperCase();
-    if (!region.isEmpty() && !VALID_REGIONS.contains(region)) {
+    if (!region.isEmpty() && !CrewRules.VALID_REGIONS.contains(region)) {
       throw ApiException.badRequest("invalid_region");
     }
     return crewRepository.findDiscoverableRich(
@@ -85,10 +75,11 @@ public class CrewQueryService {
   public CrewDetailResponse detail(long crewId, UUID viewerId) {
     Crew crew = crewRepository.getRequired(crewId);
     int memberCount = crewMemberRepository.countByCrewId(crewId);
-    boolean inCooldown = viewerId != null && isInCooldown(crewId, viewerId);
+    boolean inCooldown = viewerId != null
+        && CrewRules.isInCooldown(crewJoinRequestRepository, crewId, viewerId);
     return new CrewDetailResponse(
         crew.getId(), crew.getName(), crew.getRegion(), crew.getImageUrl(),
-        crewProfileImages.from(crew, PROFILE_IMAGE_MAX), crew.getIntro(),
+        crewProfileImages.from(crew), crew.getIntro(),
         memberCount, crew.getMaxMembers(),
         crew.getMeetupPlace(), parseMeetupDaysCsv(crew.getMeetupDays()), crew.getMeetupTime(),
         crew.getCreatedAt(), crew.getFoundedAt(), crew.getLeader().getNickname(),
@@ -125,19 +116,8 @@ public class CrewQueryService {
         .toList();
   }
 
-  private static OffsetDateTime monthStartKst() {
-    LocalDate firstOfMonth = LocalDate.now(KstTime.ZONE).withDayOfMonth(1);
-    return firstOfMonth.atStartOfDay(KstTime.ZONE).toOffsetDateTime();
-  }
-
   private static int[] parseMeetupDaysCsv(String csv) {
     if (csv == null || csv.isBlank()) return new int[0];
     return Arrays.stream(csv.split(",")).mapToInt(Integer::parseInt).toArray();
-  }
-
-  private boolean isInCooldown(long crewId, UUID userId) {
-    return crewJoinRequestRepository.findLastRejectedAt(crewId, userId)
-        .map(last -> last.isAfter(OffsetDateTime.now().minusHours(APPLY_COOLDOWN_HOURS)))
-        .orElse(false);
   }
 }

@@ -4,6 +4,7 @@ import com.runrace.backend.activity.repository.UserDailyActiveRepository;
 import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
 import com.runrace.backend.challenge.repository.IndoorRunApprovalRepository;
 import com.runrace.backend.crew.service.CrewService;
+import com.runrace.backend.feedback.repository.FeedbackRepository;
 import com.runrace.backend.fitness.repository.DailyDistanceRepository;
 import com.runrace.backend.history.domain.ActivityAction;
 import com.runrace.backend.history.domain.ActivityTargetType;
@@ -44,6 +45,7 @@ class AccountWithdrawalTx {
   private final UserDailyActiveRepository userDailyActiveRepository;
   private final RaceInviteRepository raceInviteRepository;
   private final CrewService crewService;
+  private final FeedbackRepository feedbackRepository;
   private final ActivityHistoryService activityHistoryService;
 
   /** 정리 작업에 필요한 부수 정보(트랜잭션 밖에서 사용). */
@@ -84,6 +86,10 @@ class AccountWithdrawalTx {
     challengeMemberRepository.clearLiveProgressForUser(userId);
     // 크루 멤버십 정리 — 리더면 승계, 혼자면 크루 삭제 (REQUIRED 전파로 같은 트랜잭션에 합류).
     crewService.removeMembershipForWithdrawal(userId);
+    // 대기중 크루 가입 신청 — 리더 인박스에 남거나 승인돼 익명 계정이 합류하지 않게 취소한다.
+    crewService.cancelPendingApplicationsForWithdrawal(userId);
+    // 피드백 본문은 남기되 작성자 표시 이름(개인정보)은 지운다.
+    feedbackRepository.clearDisplayNameByUser(userId);
     activityHistoryService.recordSelf(
         userId, ActivityAction.ACCOUNT_WITHDRAWN, ActivityTargetType.USER, userId);
 
