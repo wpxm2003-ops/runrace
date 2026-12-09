@@ -103,18 +103,19 @@ class AppUserRepositoryPostgresTest {
     assertTrue(String.join("\n", plan).contains("idx_users_email"), String.join("\n", plan));
   }
 
-  // ── 푸시 수신자 정보(수신 선호·언어 한 번에) ────────────────────
+  // ── 푸시 수신자 정보(수신 선호·언어·거리 단위 한 번에) ────────────────────
 
   @Test
   void pushRecipientReadsPreferenceAndLanguageInOneRow() {
     UUID on = insertUser(null, T0, null);
     UUID off = insertUser(null, T0, null);
-    jdbc.update("update users set push_enabled = true, lang_cd = 'ja' where id = ?", on);
+    jdbc.update("update users set push_enabled = true, lang_cd = 'ja', distance_unit = 'mi' where id = ?", on);
     jdbc.update("update users set push_enabled = false, lang_cd = 'en' where id = ?", off);
 
-    assertEquals(new AppUserRepositoryCustom.PushRecipient(true, "ja"),
+    assertEquals(new AppUserRepositoryCustom.PushRecipient(true, "ja", "mi"),
         repository.findPushRecipient(on).orElseThrow());
-    assertEquals(new AppUserRepositoryCustom.PushRecipient(false, "en"),
+    // 앱이 단위를 아직 알려 주지 않은 계정은 null(렌더 시 km).
+    assertEquals(new AppUserRepositoryCustom.PushRecipient(false, "en", null),
         repository.findPushRecipient(off).orElseThrow());
     assertTrue(repository.findPushRecipient(UUID.randomUUID()).isEmpty());
   }

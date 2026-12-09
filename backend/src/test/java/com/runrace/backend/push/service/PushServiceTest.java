@@ -106,7 +106,7 @@ class PushServiceTest {
   @Nested class SendLocalizedGuardAndRender {
     @Test void 알림꺼져있으면_전송안함() {
       try (MockedStatic<FirebaseApp> app = appConfigured()) {
-        when(appUserRepository.findPushRecipient(userId)).thenReturn(Optional.of(new PushRecipient(false, "ko")));
+        when(appUserRepository.findPushRecipient(userId)).thenReturn(Optional.of(new PushRecipient(false, "ko", null)));
 
         service.sendLocalized(userId, "t", "b", null);
 
@@ -131,7 +131,7 @@ class PushServiceTest {
       try (MockedStatic<FirebaseApp> app = appConfigured();
            MockedStatic<FirebaseMessaging> fm = mockStatic(FirebaseMessaging.class)) {
         fm.when(FirebaseMessaging::getInstance).thenReturn(firebaseMessaging);
-        when(appUserRepository.findPushRecipient(userId)).thenReturn(Optional.of(new PushRecipient(true, "ko")));
+        when(appUserRepository.findPushRecipient(userId)).thenReturn(Optional.of(new PushRecipient(true, "ko", null)));
         when(messageSource.getMessage(eq("t"), any(), any(Locale.class))).thenReturn("안녕 {0}");
         when(messageSource.getMessage(eq("b"), any(), any(Locale.class))).thenReturn("본문 {0}");
         when(deviceTokenRepository.findAllByUserId(userId)).thenReturn(List.of(token("android", "tok1")));
@@ -150,7 +150,7 @@ class PushServiceTest {
       try (MockedStatic<FirebaseApp> app = appConfigured();
            MockedStatic<FirebaseMessaging> fm = mockStatic(FirebaseMessaging.class)) {
         fm.when(FirebaseMessaging::getInstance).thenReturn(firebaseMessaging);
-        when(appUserRepository.findPushRecipient(userId)).thenReturn(Optional.of(new PushRecipient(true, "ko")));
+        when(appUserRepository.findPushRecipient(userId)).thenReturn(Optional.of(new PushRecipient(true, "ko", null)));
         when(messageSource.getMessage(eq("t"), any(), any(Locale.class))).thenReturn("{0}님 알림");
         when(messageSource.getMessage(eq("b"), any(), any(Locale.class))).thenReturn("{0} vs {1}");
         when(deviceTokenRepository.findAllByUserId(userId)).thenReturn(List.of(token("android", "tok1")));
@@ -169,7 +169,7 @@ class PushServiceTest {
       try (MockedStatic<FirebaseApp> app = appConfigured();
            MockedStatic<FirebaseMessaging> fm = mockStatic(FirebaseMessaging.class)) {
         fm.when(FirebaseMessaging::getInstance).thenReturn(firebaseMessaging);
-        when(appUserRepository.findPushRecipient(userId)).thenReturn(Optional.of(new PushRecipient(true, "ko")));
+        when(appUserRepository.findPushRecipient(userId)).thenReturn(Optional.of(new PushRecipient(true, "ko", null)));
         when(messageSource.getMessage(eq("t"), any(), any(Locale.class))).thenReturn("{0}님 알림");
         when(messageSource.getMessage(eq("b"), any(), any(Locale.class))).thenReturn("{0}님 기록 {1}건 {2}");
         when(deviceTokenRepository.findAllByUserId(userId)).thenReturn(List.of(token("android", "tok1")));
@@ -185,11 +185,50 @@ class PushServiceTest {
       }
     }
 
+    @Test void 거리_인자는_받는_사람_단위와_언어_표기로_렌더한다() throws Exception {
+      try (MockedStatic<FirebaseApp> app = appConfigured();
+           MockedStatic<FirebaseMessaging> fm = mockStatic(FirebaseMessaging.class)) {
+        fm.when(FirebaseMessaging::getInstance).thenReturn(firebaseMessaging);
+        when(appUserRepository.findPushRecipient(userId)).thenReturn(Optional.of(new PushRecipient(true, "en", "mi")));
+        when(messageSource.getMessage(eq("t"), any(), any(Locale.class))).thenReturn("{0}");
+        when(messageSource.getMessage(eq("b"), any(), any(Locale.class))).thenReturn("{0} ran {1}.");
+        when(messageSource.getMessage(eq("push.distance.mi"), any(), any(Locale.class))).thenReturn("{0} mi");
+        when(deviceTokenRepository.findAllByUserId(userId)).thenReturn(List.of(token("android", "tok1")));
+        when(firebaseMessaging.send(any(Message.class))).thenReturn("msg-1");
+
+        service.sendLocalized(userId, "t", "b", "Sam", PushDistance.tenths(5_000), "/link", "some_type");
+
+        ArgumentCaptor<SystemPushHistory> captor = ArgumentCaptor.forClass(SystemPushHistory.class);
+        verify(pushHistoryWriter).write(captor.capture());
+        // 5,000m = 3.106...mi → 소수 1자리 반올림
+        assertEquals("Sam ran 3.1 mi.", captor.getValue().getBody());
+      }
+    }
+
+    @Test void 단위를_모르는_사람에게는_km로_보낸다() throws Exception {
+      try (MockedStatic<FirebaseApp> app = appConfigured();
+           MockedStatic<FirebaseMessaging> fm = mockStatic(FirebaseMessaging.class)) {
+        fm.when(FirebaseMessaging::getInstance).thenReturn(firebaseMessaging);
+        when(appUserRepository.findPushRecipient(userId)).thenReturn(Optional.of(new PushRecipient(true, "ko", null)));
+        when(messageSource.getMessage(eq("t"), any(), any(Locale.class))).thenReturn("{0}");
+        when(messageSource.getMessage(eq("b"), any(), any(Locale.class))).thenReturn("{0}님이 {1} 달렸어요");
+        when(messageSource.getMessage(eq("push.distance.km"), any(), any(Locale.class))).thenReturn("{0}km");
+        when(deviceTokenRepository.findAllByUserId(userId)).thenReturn(List.of(token("android", "tok1")));
+        when(firebaseMessaging.send(any(Message.class))).thenReturn("msg-1");
+
+        service.sendLocalized(userId, "t", "b", "민수", PushDistance.tenths(5_000), "/link", "some_type");
+
+        ArgumentCaptor<SystemPushHistory> captor = ArgumentCaptor.forClass(SystemPushHistory.class);
+        verify(pushHistoryWriter).write(captor.capture());
+        assertEquals("민수님이 5.0km 달렸어요", captor.getValue().getBody());
+      }
+    }
+
     @Test void pushType없으면_이력저장안함() throws Exception {
       try (MockedStatic<FirebaseApp> app = appConfigured();
            MockedStatic<FirebaseMessaging> fm = mockStatic(FirebaseMessaging.class)) {
         fm.when(FirebaseMessaging::getInstance).thenReturn(firebaseMessaging);
-        when(appUserRepository.findPushRecipient(userId)).thenReturn(Optional.of(new PushRecipient(true, "ko")));
+        when(appUserRepository.findPushRecipient(userId)).thenReturn(Optional.of(new PushRecipient(true, "ko", null)));
         when(messageSource.getMessage(eq("t"), any(), any(Locale.class))).thenReturn("제목");
         when(messageSource.getMessage(eq("b"), any(), any(Locale.class))).thenReturn("본문");
         when(deviceTokenRepository.findAllByUserId(userId)).thenReturn(List.of(token("android", "tok1")));
@@ -203,7 +242,7 @@ class PushServiceTest {
 
     @Test void 전송0건이면_pushType있어도_이력저장안함() {
       try (MockedStatic<FirebaseApp> app = appConfigured()) {
-        when(appUserRepository.findPushRecipient(userId)).thenReturn(Optional.of(new PushRecipient(true, "ko")));
+        when(appUserRepository.findPushRecipient(userId)).thenReturn(Optional.of(new PushRecipient(true, "ko", null)));
         when(messageSource.getMessage(eq("t"), any(), any(Locale.class))).thenReturn("제목");
         when(messageSource.getMessage(eq("b"), any(), any(Locale.class))).thenReturn("본문");
         when(deviceTokenRepository.findAllByUserId(userId)).thenReturn(List.of()); // 토큰 없음
@@ -218,7 +257,7 @@ class PushServiceTest {
       try (MockedStatic<FirebaseApp> app = appConfigured();
            MockedStatic<FirebaseMessaging> fm = mockStatic(FirebaseMessaging.class)) {
         fm.when(FirebaseMessaging::getInstance).thenReturn(firebaseMessaging);
-        when(appUserRepository.findPushRecipient(userId)).thenReturn(Optional.of(new PushRecipient(true, "ko")));
+        when(appUserRepository.findPushRecipient(userId)).thenReturn(Optional.of(new PushRecipient(true, "ko", null)));
         when(messageSource.getMessage(eq("t"), any(), any(Locale.class))).thenReturn("제목");
         when(messageSource.getMessage(eq("b"), any(), any(Locale.class))).thenReturn("본문");
         when(deviceTokenRepository.findAllByUserId(userId)).thenReturn(List.of(token("android", "tok1")));
@@ -238,7 +277,7 @@ class PushServiceTest {
       try (MockedStatic<FirebaseApp> app = appConfigured();
            MockedStatic<FirebaseMessaging> fm = mockStatic(FirebaseMessaging.class)) {
         fm.when(FirebaseMessaging::getInstance).thenReturn(firebaseMessaging);
-        when(appUserRepository.findPushRecipient(userId)).thenReturn(Optional.of(new PushRecipient(true, "ko")));
+        when(appUserRepository.findPushRecipient(userId)).thenReturn(Optional.of(new PushRecipient(true, "ko", null)));
         when(messageSource.getMessage(eq("rival.workout.title"), any(), any(Locale.class))).thenReturn("제목");
         when(messageSource.getMessage(eq("rival.workout.0"), any(), any(Locale.class))).thenReturn("본문");
         when(deviceTokenRepository.findAllByUserId(userId)).thenReturn(List.of(token("android", "tok1")));
@@ -365,7 +404,7 @@ class PushServiceTest {
     @Test void 수신선호와언어를_한번에_읽는다() {
       try (MockedStatic<FirebaseApp> app = appConfigured()) {
         when(appUserRepository.findPushRecipient(userId))
-            .thenReturn(Optional.of(new PushRecipient(true, "en")));
+            .thenReturn(Optional.of(new PushRecipient(true, "en", null)));
         when(messageSource.getMessage(eq("t"), any(), eq(Locale.forLanguageTag("en")))).thenReturn("title");
         when(messageSource.getMessage(eq("b"), any(), eq(Locale.forLanguageTag("en")))).thenReturn("body");
         when(deviceTokenRepository.findAllByUserId(userId)).thenReturn(List.of());

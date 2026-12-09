@@ -25,12 +25,13 @@ public class AppUserRepositoryImpl implements AppUserRepositoryCustom {
 
   @Override
   public Optional<PushRecipient> findPushRecipient(UUID id) {
-    Tuple row = query.select(appUser.pushEnabled, appUser.langCd)
+    Tuple row = query.select(appUser.pushEnabled, appUser.langCd, appUser.distanceUnit)
         .from(appUser)
         .where(appUser.id.eq(id))
         .fetchOne();
     if (row == null) return Optional.empty();
     return Optional.of(new PushRecipient(
-        Boolean.TRUE.equals(row.get(appUser.pushEnabled)), row.get(appUser.langCd)));
+        Boolean.TRUE.equals(row.get(appUser.pushEnabled)), row.get(appUser.langCd),
+        row.get(appUser.distanceUnit)));
   }
 }

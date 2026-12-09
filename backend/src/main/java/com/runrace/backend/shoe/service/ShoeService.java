@@ -139,9 +139,8 @@ public class ShoeService {
   private static void publishIfReplacementDue(
       ApplicationEventPublisher eventPublisher, UUID userId, Shoe shoe, long totalM) {
     if (totalM >= shoe.getTargetDistanceM()) {
-      String totalKm = String.format("%.0f", totalM / 1000.0);
       eventPublisher.publishEvent(new WorkoutEvents.ShoeReplacementDueEvent(
-          userId, shoe.getId(), shoe.displayName(), totalKm));
+          userId, shoe.getId(), shoe.displayName(), totalM));
     }
   }
 

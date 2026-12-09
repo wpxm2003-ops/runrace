@@ -11,7 +11,8 @@ public record MeResponse(
     String nickname,
     String provider,
     String langCd,
-    String timeZone) {
+    String timeZone,
+    String distanceUnit) {
 
   public static MeResponse from(AppUser user) {
     return new MeResponse(
@@ -22,6 +23,7 @@ public record MeResponse(
         user.getNickname(),
         user.getProvider(),
         user.getLangCd(),
-        user.getTimeZone());
+        user.getTimeZone(),
+        user.getDistanceUnit());
   }
 }

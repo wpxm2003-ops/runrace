@@ -152,18 +152,38 @@ class AccountServiceTest {
       when(appUserRepository.getRequiredActiveForUpdate(userId)).thenReturn(user);
       when(appUserRepository.save(user)).thenReturn(user);
 
-      service.updatePreferences(userId, "en", "America/New_York");
+      service.updatePreferences(userId, "en", "America/New_York", "mi");
 
       assertEquals("en", user.getLangCd());
       assertEquals("America/New_York", user.getTimeZone());
+      assertEquals("mi", user.getDistanceUnit());
       verify(appUserRepository).save(user);
+    }
+
+    @Test void nullDistanceUnitKeepsTheSavedUnit() {
+      AppUser user = AppUser.builder().id(userId).build();
+      user.changeDistanceUnit("mi");
+      when(appUserRepository.getRequiredActiveForUpdate(userId)).thenReturn(user);
+      when(appUserRepository.save(user)).thenReturn(user);
+
+      service.updatePreferences(userId, null, "Asia/Seoul", null);
+
+      assertEquals("mi", user.getDistanceUnit());
     }
 
     @Test void invalidTimeZoneIsRejected() {
       ApiException ex = assertThrows(ApiException.class,
-          () -> service.updatePreferences(userId, null, "Not/A_TimeZone"));
+          () -> service.updatePreferences(userId, null, "Not/A_TimeZone", null));
 
       assertEquals("invalid_time_zone", ex.code());
+      verify(appUserRepository, never()).getRequiredActiveForUpdate(any());
+    }
+
+    @Test void unknownDistanceUnitIsRejected() {
+      ApiException ex = assertThrows(ApiException.class,
+          () -> service.updatePreferences(userId, null, null, "miles"));
+
+      assertEquals("invalid_distance_unit", ex.code());
       verify(appUserRepository, never()).getRequiredActiveForUpdate(any());
     }
   }

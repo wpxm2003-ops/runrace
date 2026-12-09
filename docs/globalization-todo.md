@@ -141,4 +141,7 @@
 - **로그인**: 구글·카카오 둘 다 있다. 카카오 전용이 아니라 해외 사용자도 가입 가능
 - **푸시 다국어**: `PushService`가 `app_user.lang_cd` 기준으로 메시지 번들을 고른다.
   번들은 ko/en/es/ja/zh 5종, 없으면 한국어 폴백
-- **단위**: `UnitContext`로 km/mi 전환이 이미 있다
+- **단위**: `UnitContext`로 km/mi 전환이 이미 있다. 푸시 거리도 받는 사람 단위로 나간다(2026-12-09) —
+  앱이 `users.distance_unit`(V84)에 단위를 동기화하고(`LanguageSync`·`unitSync.ts`), `PushService`가
+  `PushDistance` 인자를 수신자 단위와 언어 표기(`push.distance.km`/`push.distance.mi`)로 렌더한다.
+  직접 고른 단위는 계정에 쓰고, 지역으로 추측한 단위는 계정 값을 따른다. 값이 없는 예전 계정은 km로 보낸다

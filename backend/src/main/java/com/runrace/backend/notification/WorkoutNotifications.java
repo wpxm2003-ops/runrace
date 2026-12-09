@@ -4,6 +4,7 @@ import com.runrace.backend.activity.domain.UserTimeZones;
 import com.runrace.backend.event.WorkoutEvents;
 import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
 import com.runrace.backend.push.repository.SystemPushHistoryRepository;
+import com.runrace.backend.push.service.PushDistance;
 import com.runrace.backend.push.service.PushService;
 import com.runrace.backend.rival.repository.RivalRepository;
 import com.runrace.backend.upload.ImageUploadService;
@@ -80,7 +81,7 @@ public class WorkoutNotifications {
   @AsyncPushListener
   public void onWorkoutSaved(WorkoutEvents.WorkoutSavedEvent event) {
     var toNotify = rivalRepository.findUserIdsWhoHaveMeAsRival(event.userId());
-    String distanceKm = String.format("%.1f", event.distanceM() / 1000.0);
+    PushDistance distance = PushDistance.tenths(event.distanceM());
     OffsetDateTime now = OffsetDateTime.now();
 
     // 여러 레이스를 함께 뛰더라도 같은 운동으로 수신자에게 푸시는 한 번만 보낸다.
@@ -102,7 +103,7 @@ public class WorkoutNotifications {
           ? "race.workout.last"
           : "race.workout.body";
       pushService.sendLocalized(entry.getKey(), "race.workout.title", bodyKey,
-          event.nickname(), distanceKm,
+          event.nickname(), distance,
           NotificationLinks.challengeLink(entry.getValue()), RACE_WORKOUT_PUSH_TYPE);
     }
 
@@ -119,7 +120,7 @@ public class WorkoutNotifications {
         continue;
       }
       pushService.sendLocalized(userId, "rival.workout.title", bodyKey,
-          event.nickname(), distanceKm, "/rivals", pushType);
+          event.nickname(), distance, "/rivals", pushType);
     }
   }
 
@@ -148,7 +149,7 @@ public class WorkoutNotifications {
     String pushType = "shoe_replace:" + event.shoeId();
     if (systemPushHistoryRepository.existsByUserIdAndPushType(event.userId(), pushType)) return;
     pushService.sendLocalized(event.userId(), "shoe.replace.title", "shoe.replace.body",
-        event.shoeName(), event.totalKm(), "/shoes", pushType);
+        event.shoeName(), PushDistance.whole(event.totalM()), "/shoes", pushType);
   }
 
   /**

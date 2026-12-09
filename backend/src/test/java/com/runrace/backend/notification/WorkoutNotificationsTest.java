@@ -12,6 +12,7 @@ import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
 import com.runrace.backend.challenge.repository.ChallengeMemberRepositoryCustom.SharedRaceParticipant;
 import com.runrace.backend.event.WorkoutEvents;
 import com.runrace.backend.push.repository.SystemPushHistoryRepository;
+import com.runrace.backend.push.service.PushDistance;
 import com.runrace.backend.push.service.PushService;
 import com.runrace.backend.rival.repository.RivalRepository;
 import com.runrace.backend.upload.ImageUploadService;
@@ -82,7 +83,7 @@ class WorkoutNotificationsTest {
     notifications.onWorkoutSaved(new WorkoutEvents.WorkoutSavedEvent(runnerId, "민수", 5100));
 
     verify(pushService).sendLocalized(recipientId, "race.workout.title", "race.workout.body",
-        "민수", "5.1", "/challenges/42", "race_workout");
+        "민수", PushDistance.tenths(5100), "/challenges/42", "race_workout");
     verify(pushService, never()).sendLocalized(eq(recipientId), eq("rival.workout.title"),
         any(), any(), any(), any(), any());
   }
@@ -98,7 +99,7 @@ class WorkoutNotificationsTest {
     notifications.onWorkoutSaved(new WorkoutEvents.WorkoutSavedEvent(runnerId, "민수", 3000));
 
     verify(pushService).sendLocalized(recipientId, "race.workout.title", "race.workout.last",
-        "민수", "3.0", "/challenges/7", "race_workout");
+        "민수", PushDistance.tenths(3000), "/challenges/7", "race_workout");
   }
 
   @Test
