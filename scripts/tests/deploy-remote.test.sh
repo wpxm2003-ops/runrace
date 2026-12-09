@@ -29,6 +29,7 @@ web_fixture() {
   export RUNRACE_WEB_ROOT="$dir/runrace"
   tar -czf "$dir/site.tar.gz" -C "$dir/new" .
   archive="$dir/site.tar.gz"
+  cp "$archive" "$dir/upload.tar.gz"
   checksum=$(sha256sum "$archive" | cut -d' ' -f1)
 }
 web_fixture "$root/bad-hash"
@@ -68,14 +69,22 @@ pass 'activation retains previous release and old hashed assets'
 previous=$(readlink -f "$RUNRACE_WEB_ROOT")
 export TEST_FAIL=web
 export TEST_WEB_BAD_ID=101-aaaaaaaaaaaa
+cp "$root/web-success/upload.tar.gz" "$archive"  # success deletes the upload; each deploy uploads afresh
 expect_failure bash "$scripts/deploy-web-remote.sh" 101-aaaaaaaaaaaa "$archive" "$checksum"
 [[ $(readlink -f "$RUNRACE_WEB_ROOT") = "$previous" ]]
 grep -q 'Web rollback verified' "$root/output"
 pass 'subsequent failed activation restores previous symlink'
 export TEST_FAIL=none
+cp "$root/web-success/upload.tar.gz" "$archive"
 bash "$scripts/deploy-web-remote.sh" 102-aaaaaaaaaaaa "$archive" "$checksum" >"$root/output" 2>&1
 [[ $(readlink -f "$RUNRACE_WEB_ROOT") = "${RUNRACE_WEB_ROOT}-releases/102-aaaaaaaaaaaa" ]]
 pass 'subsequent successful activation switches symlink'
+# legacy-$id (older) and 101 (failed) are pruned; active 102 and rollback 100 stay.
+[[ $(cd "${RUNRACE_WEB_ROOT}-releases" && ls -d */ | tr -d / | sort | tr '\n' ' ') = "100-aaaaaaaaaaaa 102-aaaaaaaaaaaa " ]]
+[[ $(cat "${RUNRACE_WEB_ROOT}-releases/previous") = "${RUNRACE_WEB_ROOT}-releases/100-aaaaaaaaaaaa" ]]
+test -s "$RUNRACE_WEB_ROOT/_next/static/old.js"
+[[ ! -e "$archive" ]]
+pass 'success prunes all but active and rollback releases and removes the upload'
 (
   exec 8>"${RUNRACE_WEB_ROOT}-releases/deploy.lock"
   flock -n 8
@@ -123,11 +132,16 @@ pass 'restart command failure also rolls back'
 
 backend_fixture "$root/backend-success"
 export TEST_FAIL=none
+mkdir -p "${RUNRACE_REPO}-backend-releases/build-99-aaaaaaaaaaaa-stale"
+printf stale > "${RUNRACE_REPO}-backend-releases/99-aaaaaaaaaaaa.jar"
+printf stale > "${RUNRACE_REPO}-backend-releases/99-aaaaaaaaaaaa-previous.jar"
 bash "$scripts/deploy-backend-remote.sh" "$id" "$sha" >"$root/output" 2>&1
 [[ $(cat "$RUNRACE_REPO/backend/target/backend-0.0.1-SNAPSHOT.jar") = new-jar ]]
 [[ $(cat "${RUNRACE_REPO}-backend-releases/$id-previous.jar") = old-jar ]]
 [[ $(grep -c restart "$TEST_LOG") = 1 ]]
 pass 'healthy backend keeps rollback artifact and succeeds'
+[[ $(cd "${RUNRACE_REPO}-backend-releases" && ls) = "$(printf '%s\n' "$id-previous.jar" deploy.lock previous)" ]]
+pass 'success prunes older JARs, the candidate copy and stale build dirs'
 (
   exec 8>"${RUNRACE_REPO}-backend-releases/deploy.lock"
   flock -n 8
