@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { getRedirectResult } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { syncBackendLogin } from "@/lib/api";
-import { isAccountExistsError } from "@/lib/api/apiError";
+import { isAccountExistsError, StaleAuthError } from "@/lib/api/apiError";
 import { showAccountConflict } from "@/lib/accountConflict";
 import {
   LOGIN_RETURN_KEY,
@@ -44,6 +44,8 @@ export function AuthRedirectHandler() {
         try {
           await syncBackendLogin(user);
         } catch (e) {
+          // 기다리는 사이 로그아웃·계정 전환이 있었다 — 이 로그인 결과는 버린다(실패 안내도 하지 않는다).
+          if (e instanceof StaleAuthError) return;
           if (!isAccountExistsError(e)) throw e;
           // 같은 이메일의 다른 방식 계정 — 안내 창에서 "원래 방법"·"새 계정"을 고르게 한다.
           const saved = sessionStorage.getItem(LOGIN_RETURN_KEY);

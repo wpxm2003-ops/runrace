@@ -76,6 +76,31 @@ describe("로그아웃과 토큰 교환 경합", () => {
     expect(getAccessToken()).toBeNull();
   });
 
+  it("로그아웃 중에 도착한 같은 이메일(409) 응답은 안내 대신 StaleAuthError로 끝난다", async () => {
+    state.firebaseAuth.currentUser = { uid: "user-a" };
+    const loginResponse = deferred<Response>();
+    vi.stubGlobal("fetch", vi.fn(() => loginResponse.promise));
+    const signOutDone = deferred<void>();
+    state.signOut.mockImplementation(() => signOutDone.promise);
+
+    const exchange = exchangeFirebaseTokenForJwt(userA);
+    const settled = exchange.catch((e: unknown) => e);
+    await Promise.resolve();
+    const loggingOut = logout();
+
+    loginResponse.resolve(
+      new Response(JSON.stringify({ error: "account_exists_other_provider", providers: ["kakao"] }), {
+        status: 409,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    expect(await settled).toBeInstanceOf(StaleAuthError);
+
+    state.firebaseAuth.currentUser = null;
+    signOutDone.resolve();
+    await loggingOut;
+  });
+
   it("signOut이 지연되는 중에 새로 시작한 교환은 토큰을 저장하지 않는다", async () => {
     state.firebaseAuth.currentUser = { uid: "user-a" };
     const signOutDone = deferred<void>();
