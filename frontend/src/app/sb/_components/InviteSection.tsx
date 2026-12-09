@@ -1,31 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import type { User } from "firebase/auth";
-import { getAdminInvites, type AdminInviteTotals } from "@/lib/api";
+import { getAdminInvites } from "@/lib/api";
 import { invitedJoinRateLabel, invitesPerInviterLabel } from "@/lib/adminInvites";
+import { useAdminLoad } from "./useAdminLoad";
 
 /**
  * 대결 초대 카드 — 초대 링크로 가입한 사람, 데려온 초대자, 초대받은 레이스 참가.
  * 링크 방문 수는 서버에 없다(GA4 race_invite_opened). 실패해도 다른 카드는 그대로 둔다.
  */
 export function InviteSection({ user }: { user: User }) {
-  const [data, setData] = useState<AdminInviteTotals | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    void getAdminInvites(user)
-      .then((result) => {
-        if (!cancelled) setData(result);
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [user]);
+  const { data, failed } = useAdminLoad(getAdminInvites, user);
 
   const stats: { label: string; value: string }[] = data
     ? [

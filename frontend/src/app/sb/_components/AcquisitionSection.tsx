@@ -1,35 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import type { User } from "firebase/auth";
-import { getAdminAcquisition, type AdminAcquisition } from "@/lib/api";
+import { getAdminAcquisition } from "@/lib/api";
 import {
   acquisitionChannelLabel,
   acquisitionMediumLabel,
   firstWorkoutRateLabel,
 } from "@/lib/adminAcquisition";
+import { useAdminLoad } from "./useAdminLoad";
 
 /**
  * 가입 경로 표 — 경로별 가입 수와 가입 7일 안 첫 운동 수.
  * 대시보드 목록과 다른 엔드포인트라 따로 불러오고, 실패해도 다른 카드는 그대로 둔다.
  */
 export function AcquisitionSection({ user }: { user: User }) {
-  const [data, setData] = useState<AdminAcquisition | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    void getAdminAcquisition(user)
-      .then((result) => {
-        if (!cancelled) setData(result);
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [user]);
+  const { data, failed } = useAdminLoad(getAdminAcquisition, user);
 
   return (
     <section className="mb-8 overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">

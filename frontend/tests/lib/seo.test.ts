@@ -7,7 +7,9 @@ import {
   softwareApplicationJsonLd,
 } from "@/lib/structuredData";
 import { PLAY_STORE_URL } from "@/lib/appLinks";
-import { translations } from "@/lib/i18n/translations";
+import { translations, type Locale } from "@/lib/i18n/translations";
+import { crumbs, type CrumbPage } from "@/lib/seoPages";
+import type { Crumb } from "@/lib/structuredData";
 
 describe("SEO metadata", () => {
   it("keeps the Korean home canonical on the home page only", () => {
@@ -92,4 +94,74 @@ describe("structured data", () => {
       );
     }
   });
+});
+
+/**
+ * 빵부스러기 출력 고정 — 현재 코드를 실행해 얻은 값을 그대로 적었다. 구현을 바꿔도 이 값은 바뀌면 안 된다.
+ */
+describe("breadcrumb crumbs", () => {
+  const expected: Record<CrumbPage, Record<Locale, Crumb[]>> = {
+    guides: {
+      ko: [{ name: "이용 가이드", path: "/guides" }],
+      en: [{ name: "User guide", path: "/en/guides" }],
+      es: [{ name: "Guía de uso", path: "/es/guides" }],
+      ja: [{ name: "利用ガイド", path: "/ja/guides" }],
+      zh: [{ name: "使用指南", path: "/zh/guides" }],
+    },
+    privacy: {
+      ko: [{ name: "개인정보처리방침", path: "/privacy" }],
+      en: [{ name: "Privacy Policy", path: "/en/privacy" }],
+      es: [{ name: "Política de privacidad", path: "/es/privacy" }],
+      ja: [{ name: "プライバシーポリシー", path: "/ja/privacy" }],
+      zh: [{ name: "隐私政策", path: "/zh/privacy" }],
+    },
+    tools: {
+      ko: [{ name: "러닝 계산기", path: "/tools" }],
+      en: [{ name: "Running Calculators", path: "/en/tools" }],
+      es: [{ name: "Calculadoras de running", path: "/es/tools" }],
+      ja: [{ name: "ランニング計算ツール", path: "/ja/tools" }],
+      zh: [{ name: "跑步计算工具", path: "/zh/tools" }],
+    },
+    paceCalculator: {
+      ko: [{ name: "러닝 계산기", path: "/tools" }, { name: "페이스 계산기", path: "/tools/pace-calculator" }],
+      en: [{ name: "Running Calculators", path: "/en/tools" }, { name: "Pace Calculator", path: "/en/tools/pace-calculator" }],
+      es: [{ name: "Calculadoras de running", path: "/es/tools" }, { name: "Calculadora de ritmo", path: "/es/tools/pace-calculator" }],
+      ja: [{ name: "ランニング計算ツール", path: "/ja/tools" }, { name: "ペース計算機", path: "/ja/tools/pace-calculator" }],
+      zh: [{ name: "跑步计算工具", path: "/zh/tools" }, { name: "配速计算器", path: "/zh/tools/pace-calculator" }],
+    },
+    treadmillPace: {
+      ko: [{ name: "러닝 계산기", path: "/tools" }, { name: "트레드밀 속도 변환", path: "/tools/treadmill-pace" }],
+      en: [{ name: "Running Calculators", path: "/en/tools" }, { name: "Treadmill Speed Converter", path: "/en/tools/treadmill-pace" }],
+      es: [{ name: "Calculadoras de running", path: "/es/tools" }, { name: "Conversor de cinta de correr", path: "/es/tools/treadmill-pace" }],
+      ja: [{ name: "ランニング計算ツール", path: "/ja/tools" }, { name: "トレッドミル速度変換", path: "/ja/tools/treadmill-pace" }],
+      zh: [{ name: "跑步计算工具", path: "/zh/tools" }, { name: "跑步机速度换算", path: "/zh/tools/treadmill-pace" }],
+    },
+    training: {
+      ko: [{ name: "NSM 코치", path: "/training" }],
+      en: [{ name: "NSM Coach", path: "/en/training" }],
+      es: [{ name: "Coach NSM", path: "/es/training" }],
+      ja: [{ name: "NSMコーチ", path: "/ja/training" }],
+      zh: [{ name: "NSM 教练", path: "/zh/training" }],
+    },
+    guideApp: {
+      ko: [{ name: "이용 가이드", path: "/guides" }, { name: "RunRace 이용 가이드", path: "/guides/app" }],
+      en: [{ name: "User guide", path: "/en/guides" }, { name: "RunRace guide", path: "/en/guides/app" }],
+      es: [{ name: "Guía de uso", path: "/es/guides" }, { name: "Guía de RunRace", path: "/es/guides/app" }],
+      ja: [{ name: "利用ガイド", path: "/ja/guides" }, { name: "RunRace 利用ガイド", path: "/ja/guides/app" }],
+      zh: [{ name: "使用指南", path: "/zh/guides" }, { name: "RunRace 使用指南", path: "/zh/guides/app" }],
+    },
+    guideIos: {
+      ko: [{ name: "이용 가이드", path: "/guides" }, { name: "iPhone 이용 가이드", path: "/guides/ios" }],
+      en: [{ name: "User guide", path: "/en/guides" }, { name: "iPhone guide", path: "/en/guides/ios" }],
+      es: [{ name: "Guía de uso", path: "/es/guides" }, { name: "Guía para iPhone", path: "/es/guides/ios" }],
+      ja: [{ name: "利用ガイド", path: "/ja/guides" }, { name: "iPhone 利用ガイド", path: "/ja/guides/ios" }],
+      zh: [{ name: "使用指南", path: "/zh/guides" }, { name: "iPhone 使用指南", path: "/zh/guides/ios" }],
+    },
+  };
+
+  for (const [page, byLocale] of Object.entries(expected) as [CrumbPage, Record<Locale, Crumb[]>][]) {
+    it.each(Object.entries(byLocale) as [Locale, Crumb[]][])(`${page} (%s)`, (locale, want) => {
+      expect(crumbs(page, locale)).toStrictEqual(want);
+    });
+  }
 });

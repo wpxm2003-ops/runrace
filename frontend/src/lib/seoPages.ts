@@ -1,43 +1,28 @@
-import { translations, type Locale } from "@/lib/i18n/translations";
-import { localizedPath } from "@/lib/seo";
+import { translations, type Locale, type Translations } from "@/lib/i18n/translations";
+import { localizedPath, type SeoPage } from "@/lib/seo";
 import type { Crumb } from "@/lib/structuredData";
+
+/** 빵부스러기가 있는 공개 페이지 — 홈은 breadcrumbJsonLd가 앞에 붙이므로 제외한다. */
+export type CrumbPage = Exclude<SeoPage, "home">;
 
 /**
  * 공개 페이지의 빵부스러기(BreadcrumbList) 경로. 홈은 breadcrumbJsonLd가 앞에 붙인다.
  * 이름은 화면 제목과 같은 번역 문구를 쓴다. 모든 언어가 같은 구조다(계산기 목록·가이드 목록 아래).
  */
-export function guidesCrumbs(locale: Locale): Crumb[] {
-  return [{ name: translations[locale].guide_list_title, path: localizedPath("guides", locale) }];
-}
+const CRUMB_PAGES: Record<CrumbPage, { title: (t: Translations) => string; parent?: CrumbPage }> = {
+  guides: { title: (t) => t.guide_list_title },
+  privacy: { title: (t) => t.privacy_title },
+  tools: { title: (t) => t.tools_title },
+  paceCalculator: { title: (t) => t.tools_pace_card_title, parent: "tools" },
+  treadmillPace: { title: (t) => t.tools_tm_card_title, parent: "tools" },
+  training: { title: (t) => t.nsm_title },
+  guideApp: { title: (t) => t.guide_app_title, parent: "guides" },
+  guideIos: { title: (t) => t.guide_ios_title, parent: "guides" },
+};
 
-export function privacyCrumbs(locale: Locale): Crumb[] {
-  return [{ name: translations[locale].privacy_title, path: localizedPath("privacy", locale) }];
-}
-
-export function toolsCrumbs(locale: Locale): Crumb[] {
-  return [{ name: translations[locale].tools_title, path: localizedPath("tools", locale) }];
-}
-
-export function paceCalculatorCrumbs(locale: Locale): Crumb[] {
-  const t = translations[locale];
-  return [...toolsCrumbs(locale), { name: t.tools_pace_card_title, path: localizedPath("paceCalculator", locale) }];
-}
-
-export function treadmillPaceCrumbs(locale: Locale): Crumb[] {
-  const t = translations[locale];
-  return [...toolsCrumbs(locale), { name: t.tools_tm_card_title, path: localizedPath("treadmillPace", locale) }];
-}
-
-export function trainingCrumbs(locale: Locale): Crumb[] {
-  return [{ name: translations[locale].nsm_title, path: localizedPath("training", locale) }];
-}
-
-export function guideAppCrumbs(locale: Locale): Crumb[] {
-  const t = translations[locale];
-  return [...guidesCrumbs(locale), { name: t.guide_app_title, path: localizedPath("guideApp", locale) }];
-}
-
-export function guideIosCrumbs(locale: Locale): Crumb[] {
-  const t = translations[locale];
-  return [...guidesCrumbs(locale), { name: t.guide_ios_title, path: localizedPath("guideIos", locale) }];
+/** 상위 페이지부터 이 페이지까지의 빵부스러기. */
+export function crumbs(page: CrumbPage, locale: Locale): Crumb[] {
+  const { title, parent } = CRUMB_PAGES[page];
+  const own: Crumb = { name: title(translations[locale]), path: localizedPath(page, locale) };
+  return parent ? [...crumbs(parent, locale), own] : [own];
 }

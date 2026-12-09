@@ -255,6 +255,31 @@ describe("초대 보고", () => {
 
     expect(apiFetch).toHaveBeenCalledTimes(1);
   });
+
+  it("A 진행 중 B를 거쳐 A가 다시 보내면, 처음 A가 끝나도 두 번째 A 요청 자리를 지우지 않는다", async () => {
+    captureRaceInvite(`${APP}/challenges/12?inv=${INVITER}`, "", "", T0);
+    const pending: Array<{ resolve: (v: unknown) => void; reject: (e: unknown) => void }> = [];
+    apiFetch.mockImplementation(
+      () => new Promise((resolve, reject) => pending.push({ resolve, reject })),
+    );
+
+    const firstA = reportRaceInvite(user("u1"), T0);
+    void reportRaceInvite(user("u2"), T0);
+    const secondA = reportRaceInvite(user("u1"), T0);
+    expect(apiFetch).toHaveBeenCalledTimes(3);
+
+    // 계정 전환으로 처음 A 요청은 멈춘다(StaleAuthError).
+    pending[0].reject(new Error("stale"));
+    await firstA;
+
+    // 두 번째 A 요청이 아직 진행 중이면 세 번째 호출은 그 요청을 기다린다.
+    expect(reportRaceInvite(user("u1"), T0)).toBe(secondA);
+    expect(apiFetch).toHaveBeenCalledTimes(3);
+
+    pending[1].resolve({ recorded: false });
+    pending[2].resolve({ recorded: false });
+    await secondA;
+  });
 });
 
 describe("1:1 대결 신청 카드", () => {

@@ -1,4 +1,5 @@
 import type { AdminAcquisitionRow } from "@/lib/api/admin";
+import { ratioLabel } from "@/lib/adminFormat";
 
 /**
  * 관리자 가입 경로 표 표시 규칙(순수 함수). 화면(/sb)과 테스트가 같은 규칙을 쓴다.
@@ -29,7 +30,5 @@ export function acquisitionMediumLabel(row: AdminAcquisitionRow): string {
  * 판정 끝난 가입자가 없으면 null(0%로 보이면 안 된다).
  */
 export function firstWorkoutRateLabel(row: AdminAcquisitionRow): string | null {
-  if (row.eligible <= 0) return null;
-  const percent = Math.round((row.firstWorkout7dEligible / row.eligible) * 100);
-  return `${percent}% (${row.firstWorkout7dEligible}/${row.eligible})`;
+  return ratioLabel(row.firstWorkout7dEligible, row.eligible);
 }

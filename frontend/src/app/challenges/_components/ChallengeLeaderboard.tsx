@@ -17,6 +17,7 @@ import {
   formatPacerKm,
   formatPacerPace,
   formatPacerProgressKm,
+  PACER_DAILY_RUN_SEC,
   pacerDailyKm,
   pacerOutcome,
   visibleBoardEntries,
@@ -214,7 +215,7 @@ const PacerBoardRow = memo(function PacerBoardRow({
   const pctLabel = Number.isInteger(pct) ? String(pct) : pct.toFixed(1);
   // 하루치 거리는 서버가 내려준 하루 달리는 시간 기준(없으면 30분).
   const daily = formatPacerKm(
-    pacerDailyKm(pacer.paceSecPerKm, (pacer.dailyRunMinutes || 30) * 60),
+    pacerDailyKm(pacer.paceSecPerKm, pacer.dailyRunMinutes ? pacer.dailyRunMinutes * 60 : PACER_DAILY_RUN_SEC),
     unit,
   );
   const progress = formatPacerProgressKm(pacer.totalKm, unit);

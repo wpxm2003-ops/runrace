@@ -1,7 +1,6 @@
 import type { User } from "firebase/auth";
 import { ApiError } from "./apiError";
-import { currentAuthGeneration } from "@/lib/accessToken";
-import { apiFetch, apiUrl, assertAuthCurrent, publicFetch, uploadMultipart } from "./client";
+import { apiFetch, apiUrl, authGuard, publicFetch, uploadMultipart } from "./client";
 import type { PrizeAwardType, PrizeFormItem, PrizeResult, PrizeRow } from "./types";
 
 /** 경품 목록(전체 공개) — 경품명·이미지 유무·수령 여부만. S3 키는 어떤 클라이언트에도(생성자 포함) 내려가지 않는다. */
@@ -49,24 +48,21 @@ export async function fetchPrizeImageObjectUrl(
   user: User,
 ): Promise<string> {
   // 토큰을 받기 전·후(= 전송 직전)에 인증 세대를 확인한다 — 로그아웃 중이면 이전 계정 토큰으로 보내지 않는다.
-  const generation = currentAuthGeneration();
-  assertAuthCurrent(generation, user);
-  const token = await user.getIdToken();
-  assertAuthCurrent(generation, user);
-  const res = await fetch(apiUrl(`/api/challenges/${challengeId}/prizes/${rank}/image`), {
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  const guard = authGuard(user);
+  const token = await guard(user.getIdToken());
   // 응답을 기다리는 사이 로그아웃·계정 전환이 있었으면 이전 계정의 이미지를 띄우거나 401로
   // 로그인 화면을 열지 않는다(StaleAuthError — 호출부가 조용히 무시한다).
-  assertAuthCurrent(generation, user);
+  const res = await guard(
+    fetch(apiUrl(`/api/challenges/${challengeId}/prizes/${rank}/image`), {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  );
   if (!res.ok) {
     // 상태 코드를 담아 던진다 — 401은 호출부에서 handleAuthFailure로 로그인 유도.
-    const text = await res.text().catch(() => "");
     // 본문을 읽는 사이 로그아웃·계정 전환이 있었으면 401을 로그인 유도로 넘기지 않는다.
-    assertAuthCurrent(generation, user);
+    const text = await guard(res.text().catch(() => ""));
     throw new ApiError(res.status, `prize_image ${res.status}: ${text}`);
   }
-  const blob = await res.blob();
-  assertAuthCurrent(generation, user);
+  const blob = await guard(res.blob());
   return URL.createObjectURL(blob);
 }

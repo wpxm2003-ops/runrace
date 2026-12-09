@@ -1,4 +1,5 @@
 import type { AdminInviteTotals } from "@/lib/api/admin";
+import { ratioLabel } from "@/lib/adminFormat";
 
 /**
  * 관리자 대결 초대 카드 표시 규칙(순수 함수). 화면(/sb)과 테스트가 같은 규칙을 쓴다.
@@ -12,7 +13,5 @@ export function invitesPerInviterLabel(totals: AdminInviteTotals): string | null
 
 /** 초대로 가입한 사람 중 그 레이스에 참가한 비율 "50% (1/2)". 가입자가 없으면 null. */
 export function invitedJoinRateLabel(totals: AdminInviteTotals): string | null {
-  if (totals.invited <= 0) return null;
-  const percent = Math.round((totals.joinedInvitedRace / totals.invited) * 100);
-  return `${percent}% (${totals.joinedInvitedRace}/${totals.invited})`;
+  return ratioLabel(totals.joinedInvitedRace, totals.invited);
 }

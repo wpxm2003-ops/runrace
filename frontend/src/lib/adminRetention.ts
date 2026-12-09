@@ -1,4 +1,5 @@
 import type { AdminRetentionCell } from "@/lib/api/admin";
+import { ratioLabel } from "@/lib/adminFormat";
 
 /**
  * 관리자 재방문 지표 표시 규칙(순수 함수). 화면(/sb)과 테스트가 같은 규칙을 쓴다.
@@ -6,9 +7,7 @@ import type { AdminRetentionCell } from "@/lib/api/admin";
 
 /** 재방문율 칸 — "42% (5/12)". 판정 가능한 가입자가 없으면 null(0%로 보이면 안 된다). */
 export function retentionRateLabel(cell: AdminRetentionCell): string | null {
-  if (cell.eligible <= 0) return null;
-  const percent = Math.round((cell.retained / cell.eligible) * 100);
-  return `${percent}% (${cell.retained}/${cell.eligible})`;
+  return ratioLabel(cell.retained, cell.eligible);
 }
 
 /** 일평균 DAU — 소수 첫째 자리. 판정할 날이 없으면 null. */
