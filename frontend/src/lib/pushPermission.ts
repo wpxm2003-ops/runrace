@@ -22,15 +22,21 @@ export function normalizeNotificationPermission(
   return "prompt";
 }
 
-async function messaging() {
-  const { FirebaseMessaging } = await import("@capacitor-firebase/messaging");
-  return FirebaseMessaging;
+/**
+ * 플러그인 객체를 async 함수의 반환값으로 넘기면 안 된다. Promise가 반환값의 `then`을 읽는 순간
+ * Capacitor 플러그인 프록시가 그것을 네이티브 메서드 "then" 호출로 바꿔 버려서, 이 Promise는
+ * 영원히 풀리지 않고 `"FirebaseMessaging.then()" is not implemented`만 남는다.
+ * 그래서 모듈째 돌려주고 호출하는 쪽에서 꺼내 쓴다.
+ */
+function messagingModule() {
+  return import("@capacitor-firebase/messaging");
 }
 
 /** 현재 알림 권한 상태를 조회한다. OS 팝업을 띄우지 않는다. */
 export async function checkNotificationPermission(): Promise<NotificationPermissionState> {
   if (!Capacitor.isNativePlatform()) return "unsupported";
-  const { receive } = await (await messaging()).checkPermissions();
+  const { FirebaseMessaging } = await messagingModule();
+  const { receive } = await FirebaseMessaging.checkPermissions();
   return normalizeNotificationPermission(receive);
 }
 
@@ -40,7 +46,8 @@ export async function checkNotificationPermission(): Promise<NotificationPermiss
  */
 export async function requestNotificationPermission(): Promise<NotificationPermissionState> {
   if (!Capacitor.isNativePlatform()) return "unsupported";
-  const { receive } = await (await messaging()).requestPermissions();
+  const { FirebaseMessaging } = await messagingModule();
+  const { receive } = await FirebaseMessaging.requestPermissions();
   return normalizeNotificationPermission(receive);
 }
 
