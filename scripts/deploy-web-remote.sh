@@ -71,3 +71,18 @@ point_to "$release"
 verify_web "$release"
 printf '%s\n' "$previous" > "$releases/previous"
 echo "Web release verified: $release (rollback: $previous)"
+
+# Keep only the active and rollback releases. The active release already carries
+# older hashed assets (copied above), so open tabs keep working. Pruning never
+# fails the deploy.
+prune() {
+  local old
+  for old in "$releases"/*/; do
+    old=${old%/}
+    if [[ -d "$old" && ! -L "$old" && "$old" != "$release" && "$old" != "$previous" ]]; then
+      rm -rf -- "$old"
+    fi
+  done
+  rm -f -- "$archive"
+}
+prune || echo 'Warning: could not prune old web releases' >&2

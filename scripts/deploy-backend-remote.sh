@@ -42,7 +42,7 @@ finish() {
       code=2
     fi
   fi
-  # Only this unique build directory is disposable. Keep both release JARs.
+  # Only this unique build directory is disposable here; old JARs are pruned after success.
   if [[ "$build" = "$releases/build-$id-"* && -d "$build" && ! -L "$build" ]]; then
     rm -rf -- "$build"
   fi
@@ -69,3 +69,17 @@ sudo systemctl restart runrace
 health
 printf '%s\n' "$backup" > "$releases/previous"
 echo "Backend release verified: $sha (rollback JAR: $backup)"
+
+# Keep only the rollback JAR. The running JAR lives at $jar, so the candidate copy
+# and older releases are redundant. Other build dirs come from killed deploys
+# (the lock is held, so none can be in use). Pruning never fails the deploy.
+prune() {
+  local old
+  for old in "$releases"/*.jar; do
+    if [[ -f "$old" && "$old" != "$backup" ]]; then rm -f -- "$old"; fi
+  done
+  for old in "$releases"/build-*; do
+    if [[ -d "$old" && ! -L "$old" && "$old" != "$build" ]]; then rm -rf -- "$old"; fi
+  done
+}
+prune || echo 'Warning: could not prune old backend artifacts' >&2

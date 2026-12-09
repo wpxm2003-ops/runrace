@@ -64,8 +64,17 @@ flock, but fake systemd/nginx/curl/Maven; no production service is touched.
 `RUNRACE_WEB_ROOT` and `RUNRACE_REPO` support these isolated test roots. Production
 launchers do not set these overrides.
 
-Release archives, previous JARs and web releases are deliberately retained, not
-automatically pruned. Monitor free disk space and remove only individually
-validated obsolete releases, never the active or rollback target. Old static
-assets carried into new releases also require periodic, deliberate retention
-maintenance. A force-killed deploy or host failure can require manual recovery.
+After a verified deployment, each script prunes what it no longer needs (the EC2
+disk is only 10 GB):
+
+- Backend keeps only the rollback JAR named in `previous`; the running JAR is
+  `backend/target/backend-0.0.1-SNAPSHOT.jar`. Older JARs, the candidate copy and
+  leftover `build-*` directories from killed deploys are removed.
+- Web keeps only the active release and the rollback release named in `previous`,
+  and deletes the uploaded `/tmp/runrace-web-<id>.tar.gz`.
+
+A failed deployment prunes nothing, so its artifacts remain for investigation.
+Pruning errors only print a warning; they never fail or roll back a deploy.
+Old static assets carried into new releases still accumulate inside the active
+release and need occasional, deliberate maintenance. A force-killed deploy or
+host failure can require manual recovery.
