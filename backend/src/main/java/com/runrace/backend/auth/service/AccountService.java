@@ -166,8 +166,9 @@ public class AccountService {
     // 운동 이미지 S3 정리 — 실패해도 익명화는 유지(best-effort, delete 내부에서 로깅·삼킴).
     imageUploadService.deleteAll(cleanup.imageUrls());
 
-    // 탈퇴 직전에 받은 ID 토큰이 신규 가입으로 빠지는 것을 FirebaseUserService가 폐기 검증으로
-    // 막는데, 그 검증은 이 삭제(USER_NOT_FOUND)에 기댄다. 실패하면 그 토큰 만료(최대 1시간)까지 틈이 남는다.
+    // 탈퇴 직전에 받은 ID 토큰이 신규 가입으로 빠지는 것은 두 겹으로 막는다: 탈퇴 트랜잭션이 남긴
+    // uid 차단 기록(withdrawn_auth_uid, 이미 커밋됨)과 이 삭제(폐기 검증의 USER_NOT_FOUND).
+    // 그래서 이 삭제가 실패해도 빈 계정이 다시 생기지 않는다 — 경고만 남긴다.
     try {
       FirebaseAuth.getInstance().deleteUser(firebaseUid);
     } catch (Exception e) {

@@ -6,7 +6,9 @@ import com.google.firebase.auth.AuthErrorCode;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseAuthException;
 import com.google.firebase.auth.FirebaseToken;
+import com.runrace.backend.auth.service.AccountExistsOtherProviderException;
 import com.runrace.backend.auth.service.FirebaseUserService;
+import com.runrace.backend.common.ApiException;
 import com.runrace.backend.common.PathPatterns;
 import com.runrace.backend.observability.RequestIdFilter;
 import com.runrace.backend.observability.service.ErrorLogService;
@@ -19,6 +21,7 @@ import java.io.IOException;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,6 +60,15 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
   private static final Pattern CREW_DETAIL =
       Pattern.compile("^/api/crews/" + PathPatterns.ID + "$");
 
+  /** 카카오 로그인·보류 가입 처리 — Firebase 토큰 없이 호출되는 공개 엔드포인트(POST만). */
+  private static final Set<String> KAKAO_PUBLIC_POSTS = Set.of(
+      "/api/auth/kakao", "/api/auth/kakao/new-account", "/api/auth/kakao/pending-cancel");
+  /**
+   * 같은 이메일 안내 창에서 "새 계정으로 시작"을 고른 재요청 표시. 로그인 교환
+   * ({@code POST /api/auth/login})에서만 읽는다 — 다른 요청이 우연히 계정을 만들지 않게.
+   */
+  public static final String CREATE_NEW_ACCOUNT_HEADER = "X-Runrace-New-Account";
+
   private final FirebaseUserService firebaseUserService;
   private final JwtService jwtService;
   private final ErrorLogService errorLogService;
@@ -69,7 +81,7 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
     }
     String path = request.getRequestURI();
     // 카카오 로그인은 Firebase 토큰 없이 호출되는 공개 엔드포인트
-    if ("POST".equalsIgnoreCase(request.getMethod()) && "/api/auth/kakao".equals(path)) {
+    if ("POST".equalsIgnoreCase(request.getMethod()) && KAKAO_PUBLIC_POSTS.contains(path)) {
       return true;
     }
     if ("GET".equalsIgnoreCase(request.getMethod()) && NSM_BLOCK_REPORT.matcher(path).matches()) {
@@ -101,6 +113,17 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
     } catch (FirebaseAuthException e) {
       logTokenFailure(e, request);
       unauthorized(response, "invalid_token");
+    } catch (AccountExistsOtherProviderException e) {
+      // 같은 이메일의 다른 방식 계정 — 계정을 만들지 않고 안내(409). 클라이언트가 안내 창을 띄운다.
+      accountExists(response, e);
+    } catch (ApiException e) {
+      // 탈퇴한 uid의 남은 세션 — 재생성하지 않고 401. 그 밖의 도메인 거절은 예전처럼 처리한다.
+      if (!"account_withdrawn".equals(e.code())) {
+        logUnexpectedFailure(e, request);
+        unauthorized(response, "auth_failed");
+        return;
+      }
+      unauthorized(response, e.code());
     } catch (ServletException | IOException e) {
       throw e;
     } catch (Exception e) {
@@ -141,7 +164,14 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
     if (token.isEmpty()) {
       return Optional.of("missing_bearer_token");
     }
-    return authenticate(token.get(), preferredLang(request));
+    return authenticate(token.get(), preferredLang(request), wantsNewAccount(request));
+  }
+
+  /** 로그인 교환 요청에 "새 계정으로 시작" 표시가 붙었는지. */
+  private static boolean wantsNewAccount(HttpServletRequest request) {
+    return "POST".equalsIgnoreCase(request.getMethod())
+        && "/api/auth/login".equals(request.getRequestURI())
+        && "true".equalsIgnoreCase(request.getHeader(CREATE_NEW_ACCOUNT_HEADER));
   }
 
   /** 토큰이 유효하면 인증하고, 아니면 조용히 익명으로 통과시킨다. */
@@ -150,7 +180,7 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
         .ifPresent(
             token -> {
               try {
-                authenticate(token, preferredLang(request));
+                authenticate(token, preferredLang(request), false);
               } catch (Exception e) {
                 log.debug("Optional auth skipped for {}: {}", request.getRequestURI(), e.getMessage());
               }
@@ -166,7 +196,7 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
    * 자체 JWT 검증은 서명·발급자·클레임을 모두 확인하고 어떤 예외도 빈 값으로 떨어뜨리므로
    * (JwtService.verify), 순서를 바꿔도 통과 조건은 그대로다.
    */
-  private Optional<String> authenticate(String token, String langHint)
+  private Optional<String> authenticate(String token, String langHint, boolean createNewAccount)
       throws FirebaseAuthException {
     // 자체 JWT는 Firebase 네트워크 없이 검증하되, 현재도 같은 활성 계정인지는 로컬 DB에서
     // 확인한다. 서명만 확인하면 탈퇴 직전에 발급한 토큰이 만료일까지 계속 살아남는다.
@@ -189,7 +219,7 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
     // 폐기·삭제 확인(checkRevoked)은 Firebase 사용자 조회라 네트워크를 탄다. 이 uid의 행이 없어
     // 계정을 새로 만들 때만 부른다 — 탈퇴 직후 남은 ID 토큰이 빈 계정을 다시 만드는 것을 막는다.
     AuthContext.set(firebaseUserService.upsertAndCreatePrincipal(
-        decoded, langHint, () -> firebaseAuth.verifyIdToken(token, true)));
+        decoded, langHint, createNewAccount, () -> firebaseAuth.verifyIdToken(token, true)));
     return Optional.empty();
   }
 
@@ -262,6 +292,19 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
     if (e.getAuthErrorCode() == AuthErrorCode.CERTIFICATE_FETCH_FAILED) return true;
     ErrorCode code = e.getErrorCode();
     return code != null && INFRA_ERROR_CODES.contains(code);
+  }
+
+  /** 같은 이메일 안내 — ApiExceptionHandler의 409 본문과 같은 모양(error·providers). */
+  private void accountExists(HttpServletResponse response, AccountExistsOtherProviderException e)
+      throws IOException {
+    response.setStatus(409);
+    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+    // 방식 이름은 서버가 정규화한 소문자 식별자(google·kakao 등)라 따옴표만 막으면 된다.
+    String providers = e.providers().stream()
+        .map(p -> "\"" + p.replaceAll("[^a-z0-9_.-]", "") + "\"")
+        .collect(Collectors.joining(","));
+    response.getWriter().write(
+        "{\"error\":\"" + AccountExistsOtherProviderException.CODE + "\",\"providers\":[" + providers + "]}");
   }
 
   private void unauthorized(HttpServletResponse response, String code) throws IOException {

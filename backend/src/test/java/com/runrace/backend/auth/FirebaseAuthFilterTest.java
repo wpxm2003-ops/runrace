@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mockStatic;
@@ -20,7 +21,9 @@ import com.google.firebase.auth.AuthErrorCode;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseAuthException;
 import com.google.firebase.auth.FirebaseToken;
+import com.runrace.backend.auth.service.AccountExistsOtherProviderException;
 import com.runrace.backend.auth.service.FirebaseUserService;
+import com.runrace.backend.common.ApiException;
 import com.runrace.backend.observability.service.ErrorLogService;
 import com.runrace.backend.user.repository.AppUserRepository;
 import jakarta.servlet.FilterChain;
@@ -137,8 +140,14 @@ class FirebaseAuthFilterTest {
     @Test
     void kakaoLoginIsPublicOnPostOnly() {
       assertTrue(skipsAuth("POST", "/api/auth/kakao"));
+      // 같은 이메일 안내 뒤 보류 가입 처리(새 계정·취소)도 Firebase 토큰이 없을 때 부른다.
+      assertTrue(skipsAuth("POST", "/api/auth/kakao/new-account"));
+      assertTrue(skipsAuth("POST", "/api/auth/kakao/pending-cancel"));
       // 같은 경로라도 다른 메서드는 인증을 태워야 한다.
       assertFalse(skipsAuth("GET", "/api/auth/kakao"));
+      assertFalse(skipsAuth("GET", "/api/auth/kakao/new-account"));
+      // 접두사만 같은 다른 경로는 열리지 않는다.
+      assertFalse(skipsAuth("POST", "/api/auth/kakao/other"));
     }
 
     @Test
@@ -341,7 +350,7 @@ class FirebaseAuthFilterTest {
 
         assertEquals(200, res.getStatus());
         verify(chain).doFilter(any(), any());
-        verify(firebaseUserService, never()).upsertAndCreatePrincipal(any(), anyString(), any());
+        verify(firebaseUserService, never()).upsertAndCreatePrincipal(any(), anyString(), anyBoolean(), any());
       });
     }
 
@@ -361,7 +370,7 @@ class FirebaseAuthFilterTest {
       assertEquals(401, res.getStatus());
       assertTrue(res.getContentAsString().contains("account_inactive"));
       verify(chain, never()).doFilter(any(), any());
-      verify(firebaseUserService, never()).upsertAndCreatePrincipal(any(), anyString(), any());
+      verify(firebaseUserService, never()).upsertAndCreatePrincipal(any(), anyString(), anyBoolean(), any());
     }
 
     /**
@@ -471,7 +480,7 @@ class FirebaseAuthFilterTest {
     @Test
     void existingUserIsNotRecheckedAgainstFirebase() throws Exception {
       withMockedFirebaseAuth(() -> {
-        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), any()))
+        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), anyBoolean(), any()))
             .thenReturn(principal);
         MockHttpServletResponse res = new MockHttpServletResponse();
 
@@ -487,9 +496,9 @@ class FirebaseAuthFilterTest {
     @Test
     void newAccountCheckVerifiesTheSameTokenWithRevocation() throws Exception {
       withMockedFirebaseAuth(() -> {
-        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), any()))
+        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), anyBoolean(), any()))
             .thenAnswer(inv -> {
-              inv.getArgument(2, FirebaseUserService.NewAccountTokenCheck.class).verify();
+              inv.getArgument(3, FirebaseUserService.NewAccountTokenCheck.class).verify();
               return principal;
             });
         MockHttpServletResponse res = new MockHttpServletResponse();
@@ -507,9 +516,9 @@ class FirebaseAuthFilterTest {
       withMockedFirebaseAuth(() -> {
         when(firebaseAuth.verifyIdToken("fb-token", true)).thenThrow(new FirebaseAuthException(
             ErrorCode.NOT_FOUND, "no user record", null, null, AuthErrorCode.USER_NOT_FOUND));
-        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), any()))
+        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), anyBoolean(), any()))
             .thenAnswer(inv -> {
-              inv.getArgument(2, FirebaseUserService.NewAccountTokenCheck.class).verify();
+              inv.getArgument(3, FirebaseUserService.NewAccountTokenCheck.class).verify();
               return principal;
             });
         MockHttpServletResponse res = new MockHttpServletResponse();
@@ -530,9 +539,9 @@ class FirebaseAuthFilterTest {
       withMockedFirebaseAuth(() -> {
         when(firebaseAuth.verifyIdToken("fb-token", true)).thenThrow(new FirebaseAuthException(
             ErrorCode.NOT_FOUND, "no user record", null, null, AuthErrorCode.USER_NOT_FOUND));
-        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), any()))
+        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), anyBoolean(), any()))
             .thenAnswer(inv -> {
-              inv.getArgument(2, FirebaseUserService.NewAccountTokenCheck.class).verify();
+              inv.getArgument(3, FirebaseUserService.NewAccountTokenCheck.class).verify();
               return principal;
             });
         FilterChain anonymous = (req, res) -> assertTrue(AuthContext.getOptional().isEmpty());
@@ -542,6 +551,67 @@ class FirebaseAuthFilterTest {
             bearer("GET", "/api/challenges/5", "Bearer fb-token"), res, anonymous);
 
         assertEquals(200, res.getStatus());
+      });
+    }
+
+    /** 같은 이메일 다른 방식 계정 — 계정을 만들지 않고 409와 기존 방식 목록. */
+    @Test
+    void sameEmailOtherProviderIsA409WithProviders() throws Exception {
+      withMockedFirebaseAuth(() -> {
+        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), anyBoolean(), any()))
+            .thenThrow(new AccountExistsOtherProviderException(java.util.List.of("kakao", "google")));
+        MockHttpServletResponse res = new MockHttpServletResponse();
+
+        filter().doFilterInternal(bearer("POST", "/api/auth/login", "Bearer fb-token"), res, chain);
+
+        assertEquals(409, res.getStatus());
+        assertEquals("application/json", res.getContentType());
+        assertEquals(
+            "{\"error\":\"account_exists_other_provider\",\"providers\":[\"kakao\",\"google\"]}",
+            res.getContentAsString());
+        verify(chain, never()).doFilter(any(), any());
+        verify(errorLogService, never()).recordServiceError(any(), any(), any(), any(), any());
+      });
+    }
+
+    /** "새 계정으로 시작" 표시는 로그인 교환(POST /api/auth/login)에서만 서비스로 넘어간다. */
+    @Test
+    void newAccountHeaderOnlyCountsOnLoginExchange() throws Exception {
+      withMockedFirebaseAuth(() -> {
+        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), anyBoolean(), any()))
+            .thenReturn(principal);
+
+        MockHttpServletRequest login = bearer("POST", "/api/auth/login", "Bearer fb-token");
+        login.addHeader(FirebaseAuthFilter.CREATE_NEW_ACCOUNT_HEADER, "true");
+        filter().doFilterInternal(login, new MockHttpServletResponse(), chain);
+        verify(firebaseUserService).upsertAndCreatePrincipal(eq(decoded), anyString(), eq(true), any());
+
+        MockHttpServletRequest other = bearer("GET", "/api/me", "Bearer fb-token");
+        other.addHeader(FirebaseAuthFilter.CREATE_NEW_ACCOUNT_HEADER, "true");
+        filter().doFilterInternal(other, new MockHttpServletResponse(), chain);
+        MockHttpServletRequest plain = bearer("POST", "/api/auth/login", "Bearer fb-token");
+        filter().doFilterInternal(plain, new MockHttpServletResponse(), chain);
+        verify(firebaseUserService, org.mockito.Mockito.times(2))
+            .upsertAndCreatePrincipal(eq(decoded), anyString(), eq(false), any());
+      });
+    }
+
+    /** 탈퇴한 uid의 남은 세션 — 재생성 없이 401 account_withdrawn(장애 로그 아님). */
+    @Test
+    void withdrawnUidSessionIsRejected() throws Exception {
+      withMockedFirebaseAuth(() -> {
+        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), anyBoolean(), any()))
+            .thenThrow(ApiException.unauthorized("account_withdrawn"));
+        MockHttpServletResponse res = new MockHttpServletResponse();
+
+        filter().doFilterInternal(bearer("POST", "/api/auth/login", "Bearer fb-token"), res, chain);
+
+        assertEquals(401, res.getStatus());
+        assertEquals(
+            "{\"error\":\"unauthorized\",\"code\":\"account_withdrawn\"}",
+            res.getContentAsString());
+        verify(chain, never()).doFilter(any(), any());
+        verify(errorLogService, never()).recordServiceError(any(), any(), any(), any(), any());
       });
     }
   }

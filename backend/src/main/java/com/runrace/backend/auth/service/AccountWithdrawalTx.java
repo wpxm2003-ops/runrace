@@ -1,6 +1,7 @@
 package com.runrace.backend.auth.service;
 
 import com.runrace.backend.activity.repository.UserDailyActiveRepository;
+import com.runrace.backend.auth.repository.WithdrawnAuthUidRepository;
 import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
 import com.runrace.backend.challenge.repository.IndoorRunApprovalRepository;
 import com.runrace.backend.crew.service.CrewService;
@@ -47,6 +48,7 @@ class AccountWithdrawalTx {
   private final CrewService crewService;
   private final FeedbackRepository feedbackRepository;
   private final ActivityHistoryService activityHistoryService;
+  private final WithdrawnAuthUidRepository withdrawnAuthUidRepository;
 
   /** 정리 작업에 필요한 부수 정보(트랜잭션 밖에서 사용). */
   record WithdrawalCleanup(String firebaseUid, List<String> imageUrls) {}
@@ -94,8 +96,12 @@ class AccountWithdrawalTx {
         userId, ActivityAction.ACCOUNT_WITHDRAWN, ActivityTargetType.USER, userId);
 
     // 3. 계정 익명화 — 개인정보 제거, firebase_uid는 tombstone(재로그인 불가). challenge_member 등은 보존.
-    user.withdraw(OffsetDateTime.now());
+    OffsetDateTime withdrawnAt = OffsetDateTime.now();
+    user.withdraw(withdrawnAt);
     appUserRepository.save(user);
+    // 4. 원래 로그인 uid 차단 기록 — 같은 트랜잭션이라 익명화와 함께 커밋된다. 커밋 뒤 Firebase 계정
+    // 삭제가 늦거나 실패해도, 탈퇴 전에 받은 토큰이 빈 계정을 다시 만들지 못한다(UserProvisioningService).
+    withdrawnAuthUidRepository.record(originalFirebaseUid, withdrawnAt);
 
     return new WithdrawalCleanup(originalFirebaseUid, imageUrls);
   }

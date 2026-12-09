@@ -167,4 +167,30 @@ class AccountServiceTest {
       verify(appUserRepository, never()).getRequiredActiveForUpdate(any());
     }
   }
+
+  /**
+   * Firebase 계정 삭제가 실패해도 탈퇴는 성공으로 끝난다. 재생성 차단은 삭제가 아니라 탈퇴
+   * 트랜잭션이 이미 남긴 uid 차단 기록에 기대므로(AccountWithdrawalTxTest·UserProvisioningServiceTest),
+   * 여기서는 삭제 실패가 탈퇴를 되돌리거나 오류로 새지 않는지만 본다.
+   */
+  @Nested class DeleteAccount {
+    @Test void firebase삭제가실패해도_탈퇴는끝나고_예외가새지않는다() throws Exception {
+      UUID userId = UUID.randomUUID();
+      when(accountWithdrawalTx.anonymize(userId))
+          .thenReturn(new AccountWithdrawalTx.WithdrawalCleanup("google-uid", java.util.List.of()));
+      com.google.firebase.auth.FirebaseAuth firebaseAuth =
+          org.mockito.Mockito.mock(com.google.firebase.auth.FirebaseAuth.class);
+      org.mockito.Mockito.doThrow(new IllegalStateException("firebase down"))
+          .when(firebaseAuth).deleteUser("google-uid");
+      try (org.mockito.MockedStatic<com.google.firebase.auth.FirebaseAuth> statics =
+               org.mockito.Mockito.mockStatic(com.google.firebase.auth.FirebaseAuth.class)) {
+        statics.when(com.google.firebase.auth.FirebaseAuth::getInstance).thenReturn(firebaseAuth);
+
+        service.deleteAccount(userId);
+      }
+
+      verify(accountWithdrawalTx).anonymize(userId);
+      verify(firebaseAuth).deleteUser("google-uid");
+    }
+  }
 }

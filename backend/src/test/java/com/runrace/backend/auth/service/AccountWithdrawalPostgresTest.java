@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
 
 import com.runrace.backend.activity.repository.UserDailyActiveRepository;
+import com.runrace.backend.auth.repository.WithdrawnAuthUidRepository;
 import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
 import com.runrace.backend.challenge.repository.IndoorRunApprovalRepository;
 import com.runrace.backend.crew.repository.CrewJoinRequestRepository;
@@ -76,13 +77,14 @@ class AccountWithdrawalPostgresTest {
         new RaceInviteRepository(named),
         crewService,
         db.bean(FeedbackRepository.class),
-        history);
+        history,
+        new WithdrawnAuthUidRepository(named));
   }
 
   @BeforeEach
   void clean() {
     db.truncate("user_activity_history", "feedback", "crew_join_request", "crew_member", "crew",
-        "device_token", "workout_session", "users");
+        "device_token", "workout_session", "users", "withdrawn_auth_uid");
     jdbc = db.jdbc();
   }
 
@@ -127,6 +129,26 @@ class AccountWithdrawalPostgresTest {
     assertEquals(0, count("select count(*) from device_token where user_id = ?", me));
     assertEquals(1, count(
         "select count(*) from user_activity_history where actor_user_id = ? and action_type = 'ACCOUNT_WITHDRAWN'", me));
+    // 원래 로그인 uid 차단 기록 — uid와 탈퇴 시각만, 익명화와 같은 시각.
+    OffsetDateTime withdrawnAt = jdbc.queryForObject(
+        "select withdrawn_at from users where id = ?", OffsetDateTime.class, me);
+    OffsetDateTime blockedAt = jdbc.queryForObject(
+        "select withdrawn_at from withdrawn_auth_uid where firebase_uid = ?", OffsetDateTime.class, "uid-" + me);
+    assertEquals(withdrawnAt.toInstant(), blockedAt.toInstant());
+  }
+
+  /** 차단 기록은 롤백되면 함께 사라진다(같은 트랜잭션) — 탈퇴가 실패했는데 로그인이 막히지 않게. */
+  @Test
+  void withdrawnUidBlockRollsBackWithTheWithdrawal() {
+    UUID me = insertUser("me@x.com");
+
+    db.inTxVoid(s -> {
+      withdrawal.anonymize(me);
+      s.setRollbackOnly();
+    });
+
+    assertEquals(0, count("select count(*) from withdrawn_auth_uid"));
+    assertEquals("uid-" + me, jdbc.queryForObject("select firebase_uid from users where id = ?", String.class, me));
   }
 
   /** 크루 리더가 탈퇴하면 가장 먼저 들어온 멤버가 리더가 되고 내 멤버십만 지워진다. */
