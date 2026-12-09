@@ -46,8 +46,11 @@ public class MainActivity extends BridgeActivity {
      * Android 15+에서 이미 쓰이고 있는 경로를 구버전에도 그대로 적용하는 것이라 웹 쪽 변경은 없다.
      *
      * <p>앱 배경이 항상 흰색이라 다크 모드에서도 상태바 아이콘은 어둡게(light 스타일) 고정한다.
-     * 내비게이션 바 스크림 값은 androidx 기본 light 스타일과 같다 — 다크 아이콘을 못 쓰는
-     * API 26 미만에서만 darkScrim이 쓰인다.
+     * 내비게이션 바 스크림 값은 androidx 기본 light 스타일과 같다. darkScrim은 다크 아이콘을 못 쓰는
+     * API 26 미만용이라 minSdk 28인 지금은 쓰이지 않는다.
+     *
+     * <p>Play Console은 난독화된 DEX에서 이 EdgeToEdge.enable 호출을 찾는다 — proguard-rules.pro가
+     * 이름을 고정해 둔다.
      */
     private void enableEdgeToEdgeOnAllVersions() {
         EdgeToEdge.enable(

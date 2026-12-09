@@ -2,9 +2,12 @@ package com.runrace.app
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Button
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 
 /**
@@ -18,6 +21,16 @@ import androidx.appcompat.app.AppCompatActivity
 class HealthPermissionsRationaleActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // MainActivity와 같이 Android 14 이하에서도 edge-to-edge로 그린다(Android 15+는 이미 강제).
+        // 시스템 바 영역은 레이아웃 루트의 fitsSystemWindows가 피한다. 테마가 늘 라이트라 다크 모드에서도
+        // 아이콘을 어둡게 고정한다 — auto 스타일이면 다크 모드에서 흰 배경 위 흰 아이콘이 된다.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(
+                Color.argb(0xe6, 0xFF, 0xFF, 0xFF),
+                Color.argb(0x80, 0x1b, 0x1b, 0x1b),
+            ),
+        )
         setContentView(R.layout.activity_health_permissions_rationale)
         setTitle(R.string.hc_rationale_title)
         findViewById<Button>(R.id.hc_rationale_privacy).setOnClickListener {
