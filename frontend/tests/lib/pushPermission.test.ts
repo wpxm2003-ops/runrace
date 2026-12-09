@@ -9,11 +9,20 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@capacitor/core", () => ({
   Capacitor: { isNativePlatform: () => mocks.native },
 }));
+// 실제 Capacitor 플러그인처럼 프록시로 둔다 — 모르는 속성(then 포함)도 "네이티브 호출" 함수가 된다.
+// 플러그인을 async 함수에서 그대로 돌려주면 Promise가 then을 불러 영원히 멈추는데, 그 회귀를 잡는다.
 vi.mock("@capacitor-firebase/messaging", () => ({
-  FirebaseMessaging: {
-    checkPermissions: mocks.checkPermissions,
-    requestPermissions: mocks.requestPermissions,
-  },
+  FirebaseMessaging: new Proxy(
+    {},
+    {
+      get: (_target, prop) => {
+        if (prop === "checkPermissions") return mocks.checkPermissions;
+        if (prop === "requestPermissions") return mocks.requestPermissions;
+        return () =>
+          Promise.reject(new Error(`"FirebaseMessaging.${String(prop)}()" is not implemented on android`));
+      },
+    },
+  ),
 }));
 
 import {
