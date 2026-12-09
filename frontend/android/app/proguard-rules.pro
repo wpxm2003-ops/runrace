@@ -32,3 +32,21 @@
 
 # Hide original source file names in the shipped DEX; mapping.txt restores them.
 -renamesourcefileattribute SourceFile
+
+# ── Play Console edge-to-edge 검사 ──────────────────────────────────────
+# Play는 난독화된 DEX를 그대로 본다(경고 위치가 "a3.b.r"처럼 난독화 이름으로 찍힌다).
+#
+# 1) "일부 사용자에게는 더 넓은 화면이 표시되지 않을 수 있습니다": Play는 권장 API
+#    EdgeToEdge.enable() 호출을 찾는데, R8이 이름을 바꾸거나 호출부에 인라인하면 못 찾는다.
+#    이름과 호출을 그대로 남긴다.
+-keep class androidx.activity.EdgeToEdge {
+    public static *** enable(...);
+}
+#
+# 2) "지원 중단된 LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES": androidx의 EdgeToEdgeApi28이
+#    Android 9~10에서만 쓰는 값이다. minSdk가 24일 때는 R8이 그 대입(API 28 필드)을 합성 클래스
+#    (…$$ExternalSyntheticApiModelOutline)로 빼냈고, 그 클래스가 androidx 밖 패키지(a3)에 떨어져
+#    Play가 앱 코드로 보고 경고했다. androidx 안의 같은 종류 호출(setStatusBarColor 등)은 경고되지
+#    않는다. minSdk를 28로 올려 빼내기가 없어졌고, 여기서 클래스 이름까지 고정해 대입이
+#    androidx.activity.EdgeToEdgeApi28 안에 그대로 남게 한다.
+-keep class androidx.activity.EdgeToEdgeApi28 { *; }

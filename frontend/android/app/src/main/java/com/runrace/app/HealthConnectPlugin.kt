@@ -62,7 +62,7 @@ class HealthConnectPlugin : Plugin() {
      * - available: 바로 쓸 수 있음
      * - not_installed: Android 13 이하에서 Health Connect 앱이 없음(설치 필요)
      * - update_required: 설치돼 있지만 업데이트가 필요함
-     * - unsupported: 이 기기(Android 8 이하 등)에서는 쓸 수 없음
+     * - unsupported: 이 기기에서는 쓸 수 없음
      */
     @PluginMethod
     fun getStatus(call: PluginCall) {
@@ -315,8 +315,7 @@ class HealthConnectPlugin : Plugin() {
     }
 
     private fun status(): String {
-        // Health Connect는 Android 9(API 28)부터다. 그 아래에서는 클라이언트 클래스도 건드리지 않는다.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return STATUS_UNSUPPORTED
+        // Health Connect는 Android 9(API 28)부터다 — 앱 minSdk가 28이라 따로 막지 않는다.
         return when (HealthConnectClient.getSdkStatus(context, PROVIDER_PACKAGE)) {
             HealthConnectClient.SDK_AVAILABLE -> STATUS_AVAILABLE
             HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED ->
