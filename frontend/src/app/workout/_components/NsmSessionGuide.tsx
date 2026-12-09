@@ -137,7 +137,7 @@ export function NsmSessionGuide({
       <div className="mb-3 rounded-xl border border-zinc-900 bg-zinc-900 p-3 text-white">
         <div className="text-xs text-zinc-400">{t.nsm_guide_label}</div>
         <div className="mt-0.5 text-sm font-semibold">
-          {session.reps}횟 {session.repAmount}
+          {t.nsm_guide_reps(reps)} {session.repAmount}
           {session.repUnit} × {t.nsm_session_sub(formatPaceSec(targetPace), restSec)}
         </div>
         <button

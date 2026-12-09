@@ -351,7 +351,7 @@ class FirebaseAuthFilterTest {
 
         assertEquals(200, res.getStatus());
         verify(chain).doFilter(any(), any());
-        verify(firebaseUserService, never()).upsertAndCreatePrincipal(any(), anyString(), anyBoolean(), any());
+        verify(firebaseUserService, never()).upsertAndCreatePrincipal(any(), any(), anyBoolean(), any());
       });
     }
 
@@ -371,7 +371,7 @@ class FirebaseAuthFilterTest {
       assertEquals(401, res.getStatus());
       assertTrue(res.getContentAsString().contains("account_inactive"));
       verify(chain, never()).doFilter(any(), any());
-      verify(firebaseUserService, never()).upsertAndCreatePrincipal(any(), anyString(), anyBoolean(), any());
+      verify(firebaseUserService, never()).upsertAndCreatePrincipal(any(), any(), anyBoolean(), any());
     }
 
     /**
@@ -481,7 +481,7 @@ class FirebaseAuthFilterTest {
     @Test
     void existingUserIsNotRecheckedAgainstFirebase() throws Exception {
       withMockedFirebaseAuth(() -> {
-        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), anyBoolean(), any()))
+        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), any(), anyBoolean(), any()))
             .thenReturn(principal);
         MockHttpServletResponse res = new MockHttpServletResponse();
 
@@ -497,7 +497,7 @@ class FirebaseAuthFilterTest {
     @Test
     void newAccountCheckVerifiesTheSameTokenWithRevocation() throws Exception {
       withMockedFirebaseAuth(() -> {
-        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), anyBoolean(), any()))
+        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), any(), anyBoolean(), any()))
             .thenAnswer(inv -> {
               inv.getArgument(3, FirebaseUserService.NewAccountTokenCheck.class).verify();
               return principal;
@@ -517,7 +517,7 @@ class FirebaseAuthFilterTest {
       withMockedFirebaseAuth(() -> {
         when(firebaseAuth.verifyIdToken("fb-token", true)).thenThrow(new FirebaseAuthException(
             ErrorCode.NOT_FOUND, "no user record", null, null, AuthErrorCode.USER_NOT_FOUND));
-        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), anyBoolean(), any()))
+        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), any(), anyBoolean(), any()))
             .thenAnswer(inv -> {
               inv.getArgument(3, FirebaseUserService.NewAccountTokenCheck.class).verify();
               return principal;
@@ -540,7 +540,7 @@ class FirebaseAuthFilterTest {
       withMockedFirebaseAuth(() -> {
         when(firebaseAuth.verifyIdToken("fb-token", true)).thenThrow(new FirebaseAuthException(
             ErrorCode.NOT_FOUND, "no user record", null, null, AuthErrorCode.USER_NOT_FOUND));
-        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), anyBoolean(), any()))
+        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), any(), anyBoolean(), any()))
             .thenAnswer(inv -> {
               inv.getArgument(3, FirebaseUserService.NewAccountTokenCheck.class).verify();
               return principal;
@@ -559,7 +559,7 @@ class FirebaseAuthFilterTest {
     @Test
     void sameEmailOtherProviderIsA409WithProviders() throws Exception {
       withMockedFirebaseAuth(() -> {
-        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), anyBoolean(), any()))
+        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), any(), anyBoolean(), any()))
             .thenThrow(new AccountExistsOtherProviderException(java.util.List.of("kakao", "google")));
         MockHttpServletResponse res = new MockHttpServletResponse();
 
@@ -579,13 +579,13 @@ class FirebaseAuthFilterTest {
     @Test
     void newAccountHeaderOnlyCountsOnLoginExchange() throws Exception {
       withMockedFirebaseAuth(() -> {
-        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), anyBoolean(), any()))
+        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), any(), anyBoolean(), any()))
             .thenReturn(principal);
 
         MockHttpServletRequest login = bearer("POST", "/api/auth/login", "Bearer fb-token");
         login.addHeader(FirebaseAuthFilter.CREATE_NEW_ACCOUNT_HEADER, "true");
         filter().doFilterInternal(login, new MockHttpServletResponse(), chain);
-        verify(firebaseUserService).upsertAndCreatePrincipal(eq(decoded), anyString(), eq(true), any());
+        verify(firebaseUserService).upsertAndCreatePrincipal(eq(decoded), any(), eq(true), any());
 
         MockHttpServletRequest other = bearer("GET", "/api/me", "Bearer fb-token");
         other.addHeader(FirebaseAuthFilter.CREATE_NEW_ACCOUNT_HEADER, "true");
@@ -593,7 +593,7 @@ class FirebaseAuthFilterTest {
         MockHttpServletRequest plain = bearer("POST", "/api/auth/login", "Bearer fb-token");
         filter().doFilterInternal(plain, new MockHttpServletResponse(), chain);
         verify(firebaseUserService, org.mockito.Mockito.times(2))
-            .upsertAndCreatePrincipal(eq(decoded), anyString(), eq(false), any());
+            .upsertAndCreatePrincipal(eq(decoded), any(), eq(false), any());
       });
     }
 
@@ -601,7 +601,7 @@ class FirebaseAuthFilterTest {
     @Test
     void withdrawnUidSessionIsRejected() throws Exception {
       withMockedFirebaseAuth(() -> {
-        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), anyString(), anyBoolean(), any()))
+        when(firebaseUserService.upsertAndCreatePrincipal(eq(decoded), any(), anyBoolean(), any()))
             .thenThrow(ApiException.unauthorized("account_withdrawn"));
         MockHttpServletResponse res = new MockHttpServletResponse();
 
@@ -661,6 +661,38 @@ class FirebaseAuthFilterTest {
 
         assertTrue(AuthContext.getOptional().isEmpty());
       });
+    }
+  }
+
+  /** 처음 가입할 때 정할 언어 — 화면 언어 헤더 우선, 없으면 Accept-Language 중 첫 지원 언어, 없으면 null(기본 영어). */
+  @Nested
+  class PreferredLang {
+    @Test
+    void uiLocaleHeaderWins() {
+      MockHttpServletRequest req = request("POST", "/api/auth/login");
+      req.addHeader(FirebaseAuthFilter.UI_LOCALE_HEADER, "ko");
+      req.addHeader("Accept-Language", "en-US,en;q=0.9");
+      assertEquals("ko", FirebaseAuthFilter.preferredLang(req));
+    }
+
+    @Test
+    void unsupportedUiLocaleFallsBackToAcceptLanguage() {
+      MockHttpServletRequest req = request("POST", "/api/auth/login");
+      req.addHeader(FirebaseAuthFilter.UI_LOCALE_HEADER, "de");
+      req.addHeader("Accept-Language", "fr-FR,fr;q=0.9,ja;q=0.8");
+      assertEquals("ja", FirebaseAuthFilter.preferredLang(req));
+    }
+
+    @Test
+    void noSupportedLanguageIsNull() {
+      MockHttpServletRequest req = request("POST", "/api/auth/login");
+      req.addHeader("Accept-Language", "de-DE,fr;q=0.9");
+      assertEquals(null, FirebaseAuthFilter.preferredLang(req));
+    }
+
+    @Test
+    void missingAcceptLanguageIsNullNotServerDefault() {
+      assertEquals(null, FirebaseAuthFilter.preferredLang(request("POST", "/api/auth/login")));
     }
   }
 }

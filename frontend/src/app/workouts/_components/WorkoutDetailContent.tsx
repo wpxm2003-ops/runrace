@@ -9,6 +9,7 @@ import {
   deleteWorkout,
   firstErrorMessage,
   fetchErrorMessage,
+  toDisplayError,
   useWorkoutDetail,
   invalidateWorkoutDetail,
   invalidateWorkoutLists,
@@ -180,7 +181,7 @@ export default function WorkoutDetailContent() {
       invalidateWorkoutDetail(id, user.uid);
       invalidateWorkoutLists(user.uid);
     } catch (e) {
-      setDeleteError(String(e));
+      setDeleteError(toDisplayError(e));
       setDeleting(false);
     }
   }

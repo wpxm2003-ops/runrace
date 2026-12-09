@@ -11,7 +11,7 @@ import {
 import { usePathname, useSearchParams } from "next/navigation";
 import { localText } from "../safeStorage";
 import { type Locale, translations } from "./translations";
-import { setApiErrorTexts } from "@/lib/api/errorTexts";
+import { apiErrorTextsFor, setApiErrorTexts } from "@/lib/api/errorTexts";
 import { useIsomorphicLayoutEffect } from "@/lib/useIsomorphicLayoutEffect";
 import type { LocaleSource } from "./localeSource";
 import { localeEntryConfig, localeSelectionHref, resolveEntryLocale } from "./localeEntry";
@@ -86,11 +86,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   // 없으므로 기본값이 노출될 창도 없다.
   const t = translations[locale];
   useIsomorphicLayoutEffect(() => {
-    setApiErrorTexts({
-      serverError: t.api_err_server,
-      networkError: t.api_err_network,
-      loginRequired: t.api_err_login_required,
-    });
+    setApiErrorTexts(apiErrorTextsFor(t));
   }, [t]);
 
   const setLocale = useCallback((next: Locale) => {

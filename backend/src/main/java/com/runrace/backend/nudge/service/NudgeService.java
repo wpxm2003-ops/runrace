@@ -1,12 +1,12 @@
 package com.runrace.backend.nudge.service;
 
+import com.runrace.backend.activity.domain.UserTimeZones;
 import com.runrace.backend.auth.AuthPrincipal;
 import com.runrace.backend.challenge.domain.Challenge;
 import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
 import com.runrace.backend.challenge.repository.ChallengeRepository;
 import com.runrace.backend.challenge.service.ChallengeService;
 import com.runrace.backend.common.ApiException;
-import com.runrace.backend.common.KstTime;
 import com.runrace.backend.crew.domain.CrewMember;
 import com.runrace.backend.crew.repository.CrewMemberRepository;
 import com.runrace.backend.crew.service.CrewGuards;
@@ -34,7 +34,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class NudgeService {
   /** 프리셋 문구 개수 — messages.properties의 nudge.preset.0 ~ nudge.preset.{N-1}. */
   private static final int PRESET_COUNT = 4;
-  private static final ZoneId KST = KstTime.ZONE;
 
   private final AppUserRepository appUserRepository;
   private final ChallengeRepository challengeRepository;
@@ -99,13 +98,16 @@ public class NudgeService {
   /** 공통 발송 — 일일 제한 검사 + 저장 + 커밋 후 푸시 이벤트(titleKey로 출처 구분). */
   private void deliver(
       UUID senderId, UUID targetUserId, int preset, OffsetDateTime now, String titleKey) {
-    OffsetDateTime startOfDay = LocalDate.now(KST).atStartOfDay(KST).toOffsetDateTime();
+    AppUser sender = appUserRepository.getRequired(senderId);
+    // 하루 한 번은 보내는 사람의 현지 날짜 기준 — 해외 사용자가 KST 자정(LA 오전 7시)에 풀리지 않게.
+    ZoneId senderZone = UserTimeZones.resolve(sender.getTimeZone());
+    LocalDate today = now.atZoneSameInstant(senderZone).toLocalDate();
+    OffsetDateTime startOfDay = today.atStartOfDay(senderZone).toOffsetDateTime();
     if (nudgeRepository.existsBySenderIdAndReceiverIdAndSentAtGreaterThanEqual(
         senderId, targetUserId, startOfDay)) {
       throw ApiException.conflict("nudge_daily_limit");
     }
 
-    AppUser sender = appUserRepository.getRequired(senderId);
     AppUser receiver = appUserRepository.getRequired(targetUserId);
     try {
       // exists 체크는 빠른 경로일 뿐 — 동시 요청은 DB 유니크 제약(sender,receiver,sent_on)으로 막는다.
@@ -114,7 +116,7 @@ public class NudgeService {
           .receiver(receiver)
           .message("preset:" + preset)
           .sentAt(now)
-          .sentOn(LocalDate.now(KST))
+          .sentOn(today)
           .build());
     } catch (org.springframework.dao.DataIntegrityViolationException e) {
       throw ApiException.conflict("nudge_daily_limit");
@@ -122,7 +124,7 @@ public class NudgeService {
 
     // 외부 푸시(FCM)는 DB 트랜잭션 밖에서 — 커밋 후 처리(NudgeNotifications).
     // 본문은 수신자 언어의 프리셋 문구로 렌더링한다.
-    String senderNickname = sender.getNickname() != null ? sender.getNickname() : "친구";
+    String senderNickname = sender.getNickname() != null ? sender.getNickname() : "RunRace";
     eventPublisher.publishEvent(
         new NudgeEvents.NudgeSent(
             receiver.getId(), senderNickname, titleKey, "nudge.preset." + preset));

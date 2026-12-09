@@ -1,5 +1,6 @@
 package com.runrace.backend.user.service;
 
+import com.runrace.backend.common.SupportedLanguages;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -53,10 +54,11 @@ public final class NicknameGenerator {
   public static String generate(String lang) {
     String[] a;
     String[] b;
-    switch (lang == null ? "ko" : lang) {
-      case "en" -> {
-        a = EN_A;
-        b = EN_B;
+    // 미지원·미상 언어는 기본 언어(영어) 닉네임 — 한국어는 ko일 때만.
+    switch (SupportedLanguages.normalizeOrDefault(lang)) {
+      case "ko" -> {
+        a = KO_A;
+        b = KO_B;
       }
       case "es" -> {
         a = ES_A;
@@ -71,8 +73,8 @@ public final class NicknameGenerator {
         b = ZH_B;
       }
       default -> {
-        a = KO_A;
-        b = KO_B;
+        a = EN_A;
+        b = EN_B;
       }
     }
     ThreadLocalRandom rng = ThreadLocalRandom.current();

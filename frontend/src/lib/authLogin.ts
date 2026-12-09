@@ -50,7 +50,8 @@ export function isPopupClosedByUser(e: unknown): boolean {
   if (e && typeof e === "object" && "code" in e) {
     if (String((e as { code: string }).code) === "auth/popup-closed-by-user") return true;
   }
-  return /popup-closed-by-user|closed by user/i.test(String(e));
+  // 네이티브(Android) Google 로그인을 사용자가 취소하면 "...canceled..." 류 메시지가 온다 — 오류로 보이지 않게.
+  return /popup-closed-by-user|closed by user|user cancel+ed|sign[- ]?in (was )?cancel+ed/i.test(String(e));
 }
 
 export function isPopupBlockedError(e: unknown): boolean {
@@ -100,8 +101,14 @@ export function loginReturnPath(raw: string | null, locale?: Locale): string {
   return safeReturnPath(url.pathname + url.search + url.hash);
 }
 
-/** 인앱 브라우저 → 시스템 브라우저(Chrome/Safari)로 로그인 페이지 열기 */
-export async function openInExternalBrowser(url: string): Promise<"intent" | "copy" | "window"> {
+/**
+ * 인앱 브라우저 → 시스템 브라우저(Chrome/Safari)로 로그인 페이지 열기.
+ * `copyPrompt`는 iOS에서 클립보드 복사가 막혔을 때 주소와 함께 띄우는 안내(화면 언어로 번역된 문구)다.
+ */
+export async function openInExternalBrowser(
+  url: string,
+  copyPrompt: string,
+): Promise<"intent" | "copy" | "window"> {
   const ua = navigator.userAgent || "";
   const isAndroid = /Android/i.test(ua);
   const isIOS = /iPhone|iPad|iPod/i.test(ua);
@@ -126,7 +133,7 @@ export async function openInExternalBrowser(url: string): Promise<"intent" | "co
     try {
       await navigator.clipboard.writeText(url);
     } catch {
-      window.prompt("아래 주소를 복사해 Safari/Chrome에서 열어 주세요.", url);
+      window.prompt(copyPrompt, url);
     }
     return "copy";
   }

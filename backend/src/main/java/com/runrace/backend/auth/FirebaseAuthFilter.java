@@ -11,6 +11,7 @@ import com.runrace.backend.auth.service.FirebaseUserService;
 import com.runrace.backend.common.ApiException;
 import com.runrace.backend.common.ApiExceptionHandler;
 import com.runrace.backend.common.PathPatterns;
+import com.runrace.backend.common.SupportedLanguages;
 import com.runrace.backend.observability.RequestIdFilter;
 import com.runrace.backend.observability.service.ErrorLogService;
 import com.runrace.backend.user.repository.AppUserRepository;
@@ -19,6 +20,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.Collections;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -69,6 +72,8 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
    * ({@code POST /api/auth/login})에서만 읽는다 — 다른 요청이 우연히 계정을 만들지 않게.
    */
   public static final String CREATE_NEW_ACCOUNT_HEADER = "X-Runrace-New-Account";
+  /** 프런트의 지금 화면 언어 — 처음 가입할 때 닉네임·사용자 언어를 이 언어로 정한다. */
+  public static final String UI_LOCALE_HEADER = "X-Runrace-Locale";
 
   private final FirebaseUserService firebaseUserService;
   private final JwtService jwtService;
@@ -225,9 +230,20 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
     return Optional.empty();
   }
 
-  /** 최초 가입 시 닉네임·언어 추정에 쓸 Accept-Language 기본 언어. (기존 사용자에겐 무시됨) */
-  private String preferredLang(HttpServletRequest request) {
-    return request.getLocale().getLanguage();
+  /**
+   * 최초 가입 시 닉네임·언어를 정할 언어(기존 사용자에겐 무시됨). 프런트가 보낸 지금 화면 언어를 먼저 쓰고,
+   * 없으면(이전 버전 앱) Accept-Language 목록에서 처음 나오는 지원 언어를 쓴다 — [fr, en]이면 en.
+   * 하나도 없으면 null이라 가입이 기본 언어(영어)로 정한다.
+   */
+  static String preferredLang(HttpServletRequest request) {
+    String uiLocale = request.getHeader(UI_LOCALE_HEADER);
+    if (SupportedLanguages.isSupported(uiLocale)) return uiLocale;
+    // Accept-Language가 없으면 서블릿이 서버 기본 로케일을 돌려준다 — 그건 사용자 선호가 아니라 보지 않는다.
+    if (request.getHeader(HttpHeaders.ACCEPT_LANGUAGE) == null) return null;
+    for (Locale locale : Collections.list(request.getLocales())) {
+      if (SupportedLanguages.isSupported(locale.getLanguage())) return locale.getLanguage();
+    }
+    return null;
   }
 
   private Optional<String> bearerToken(HttpServletRequest request) {

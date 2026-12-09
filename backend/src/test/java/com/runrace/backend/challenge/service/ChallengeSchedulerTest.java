@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -13,17 +14,21 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.runrace.backend.challenge.repository.ChallengeRepository;
+import com.runrace.backend.challenge.service.ChallengeScheduler.OnrampRegion;
 import com.runrace.backend.challenge.service.ChallengeScheduler.OnrampWindow;
 import com.runrace.backend.observability.service.ErrorLogService;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -191,32 +196,79 @@ class ChallengeSchedulerTest {
 
   @Nested class EnsureOpenPublicRace {
     @Test void 이미모집중인공개레이스있으면_생성안함() {
-      when(challengeRepository.existsOpenPublicRace(any())).thenReturn(true);
+      when(challengeRepository.existsOpenPublicRace(any(), any())).thenReturn(true);
 
       scheduler.ensureOpenPublicRace();
 
-      verify(challengeService, never()).createOfficialRace(any(), any(), any(), anyInt(), any(), any());
+      verify(challengeService, never())
+          .createOfficialRace(any(), any(), any(), anyInt(), any(), any(), any());
     }
 
-    @Test void 없으면_운영자계정으로_새회차생성() {
-      when(challengeRepository.existsOpenPublicRace(any())).thenReturn(false);
+    @Test void 없으면_운영자계정으로_한국과_글로벌_새회차를_각각_생성() {
+      when(challengeRepository.existsOpenPublicRace(any(), any())).thenReturn(false);
 
       scheduler.ensureOpenPublicRace();
 
+      UUID operator = UUID.fromString("662963bb-41f8-4180-92de-ecf02a8b3ba7");
       verify(challengeService).createOfficialRace(
-          eq(UUID.fromString("662963bb-41f8-4180-92de-ecf02a8b3ba7")),
-          any(), any(), eq(50), any(), any());
+          eq(operator), contains("아무나 레이스"), any(), eq(50), any(), any(), eq("ko"));
+      verify(challengeService).createOfficialRace(
+          eq(operator), contains("Open Race"), any(), eq(50), any(), any(), eq("en"));
+    }
+
+    /** 해외 사용자가 만든 공개 레이스가 한국 온램프를 막지 않는다(반대도) — 모집 중 여부를 언어별로 본다. */
+    @Test void 모집중_여부는_레이스_언어별로_본다() {
+      when(challengeRepository.existsOpenPublicRace(any(), eq("ko"))).thenReturn(true);
+      when(challengeRepository.existsOpenPublicRace(any(), eq("en"))).thenReturn(false);
+
+      scheduler.ensureOpenPublicRace();
+
+      verify(challengeService, never())
+          .createOfficialRace(any(), any(), any(), anyInt(), any(), any(), eq("ko"));
+      verify(challengeService)
+          .createOfficialRace(any(), any(), any(), anyInt(), any(), any(), eq("en"));
+    }
+
+    /** 글로벌 회차는 어느 시간대에서도 현지 주말(또는 평일) 전체를 덮고, 시작은 미래다. */
+    @Test void 글로벌_회차는_모든_시간대의_현지_기간을_덮는다() {
+      when(challengeRepository.existsOpenPublicRace(any(), any())).thenReturn(false);
+      OffsetDateTime before = OffsetDateTime.now();
+
+      scheduler.ensureOpenPublicRace();
+
+      ArgumentCaptor<OffsetDateTime> start = ArgumentCaptor.forClass(OffsetDateTime.class);
+      ArgumentCaptor<OffsetDateTime> end = ArgumentCaptor.forClass(OffsetDateTime.class);
+      verify(challengeService).createOfficialRace(
+          any(), any(), any(), anyInt(), start.capture(), end.capture(), eq("en"));
+      assertTrue(start.getValue().isAfter(before));
+      LocalDate firstDay = start.getValue().atZoneSameInstant(ZoneOffset.ofHours(14)).toLocalDate();
+      LocalDate lastDay = end.getValue().atZoneSameInstant(ZoneOffset.ofHours(-12)).toLocalDate();
+      for (int offset = -12; offset <= 14; offset++) {
+        ZoneOffset zone = ZoneOffset.ofHours(offset);
+        assertFalse(start.getValue().isAfter(firstDay.atStartOfDay(zone).toOffsetDateTime()), "start " + zone);
+        assertFalse(end.getValue().isBefore(lastDay.atTime(23, 59, 59).atOffset(zone)), "end " + zone);
+      }
+    }
+
+    @Test void 글로벌_제목은_영어_월이름으로_시작일을_적는다() {
+      assertEquals("Weekend Open Race · Dec 12 start!",
+          ChallengeScheduler.nextOnrampWindow(LocalDate.of(2026, 12, 7), OnrampRegion.GLOBAL).title());
+      assertEquals("Weekday Open Race · Dec 14 start!",
+          ChallengeScheduler.nextOnrampWindow(LocalDate.of(2026, 12, 12), OnrampRegion.GLOBAL).title());
     }
 
     @Test void 생성중_예외나면_에러로그기록하고_전파안함() {
-      when(challengeRepository.existsOpenPublicRace(any())).thenReturn(false);
-      when(challengeService.createOfficialRace(any(), any(), any(), anyInt(), any(), any()))
+      when(challengeRepository.existsOpenPublicRace(any(), any())).thenReturn(false);
+      when(challengeService.createOfficialRace(any(), any(), any(), anyInt(), any(), any(), any()))
           .thenThrow(new RuntimeException("fail"));
 
       assertDoesNotThrow(() -> scheduler.ensureOpenPublicRace());
 
+      // 권역마다 따로 기록하고, 한쪽 실패가 다른 쪽을 막지 않는다.
       verify(errorLogService).recordServiceError(
-          eq("scheduler"), eq("RuntimeException"), eq("fail"), any(), eq("ensureOpenPublicRace"));
+          eq("scheduler"), eq("RuntimeException"), eq("fail"), any(), eq("ensureOpenPublicRace:KOREA"));
+      verify(errorLogService).recordServiceError(
+          eq("scheduler"), eq("RuntimeException"), eq("fail"), any(), eq("ensureOpenPublicRace:GLOBAL"));
     }
   }
 }

@@ -53,7 +53,9 @@ export function resolveEntryLocale(
     const primary = tag?.toLowerCase().split(/[-_]/)[0];
     if (supported(primary)) return { locale: primary, source: "browser" };
   }
-  return { locale: "ko", source: "default" };
+  // 기기 언어가 지원 언어가 아니면(독일어·프랑스어 등) 영어로 — 한국어는 기기 언어가 ko일 때 위에서 고른다.
+  // 접두사 없는 공개 페이지의 사전 렌더(위 "initial")는 한국어 정식 URL이라 그대로 한국어다.
+  return { locale: "en", source: "default" };
 }
 
 export function localeSelectionHref(current: URL, next: Locale): string {

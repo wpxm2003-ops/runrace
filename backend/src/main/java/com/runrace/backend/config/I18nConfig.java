@@ -14,7 +14,7 @@ public class I18nConfig {
     ReloadableResourceBundleMessageSource ms = new ReloadableResourceBundleMessageSource();
     ms.setBasename("classpath:messages");
     ms.setDefaultEncoding("UTF-8");
-    // 해당 로케일 번들이 없으면 시스템 로케일이 아니라 기본 번들(messages.properties=한국어)로 폴백.
+    // 해당 로케일 번들이 없으면 시스템 로케일이 아니라 기본 번들(messages.properties=영어)로 폴백. 한국어는 messages_ko.properties.
     ms.setFallbackToSystemLocale(false);
     return ms;
   }

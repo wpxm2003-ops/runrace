@@ -9,7 +9,10 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.TemporalAdjusters;
+import java.util.Locale;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -71,6 +74,10 @@ public class ChallengeScheduler {
    * <p>회차는 요일로 엇갈린다 — 평일에는 이번 주말(토~일) 레이스를, 주말에는 다음 평일(월~금) 레이스를
    * 만들어, 언제 가입해도 모집 중인 레이스가 최소 하나 존재하게 한다.
    *
+   * <p>권역({@link OnrampRegion})마다 따로 연다 — 한국(한국어 제목·KST 기간)과 글로벌(영어 제목·전 세계
+   * 어느 시간대에서도 현지 주말/평일 전체를 덮는 기간). 모집 중 여부도 레이스 언어별로 본다(해외 사용자가 만든
+   * 공개 레이스가 한국 온램프를 막지 않게, 반대도).
+   *
    * <p>온램프 레이스에는 기본 페이서가 붙어 있어, 아무도 참가하지 않아도 시작 시점에 지워지지 않고
    * 기간이 끝나면 확정된다(ChallengeLifecycleService.deleteIfSolo). 새 회차 생성은 "모집 중" 레이스가
    * 없는지만 보므로 영향이 없다 — 다음 실행이 새 회차를 연다.
@@ -78,25 +85,57 @@ public class ChallengeScheduler {
    */
   @Scheduled(cron = "0 0 4 * * *", zone = "Asia/Seoul")
   public void ensureOpenPublicRace() {
-    SchedulerGuard.runIsolated(log, errorLogService, "scheduler",
-        "공개 레이스 자동 보충 실패", "ensureOpenPublicRace", () -> {
-      OffsetDateTime now = OffsetDateTime.now();
-      if (challengeRepository.existsOpenPublicRace(now)) return; // 이미 모집 중인 게 있으면 유지
+    for (OnrampRegion region : OnrampRegion.values()) {
+      // 권역별 독립 — 한쪽 생성이 실패해도 다른 쪽은 연다.
+      SchedulerGuard.runIsolated(log, errorLogService, "scheduler",
+          "공개 레이스 자동 보충 실패 (" + region + ")", "ensureOpenPublicRace:" + region,
+          () -> ensureOpenPublicRace(region, OffsetDateTime.now()));
+    }
+  }
 
-      OnrampWindow w = nextOnrampWindow(LocalDate.now(KST));
+  private void ensureOpenPublicRace(OnrampRegion region, OffsetDateTime now) {
+    // 이 언어로 모집 중인 공개 레이스가 있으면 유지
+    if (challengeRepository.existsOpenPublicRace(now, region.langCd)) return;
 
-      OffsetDateTime startAt = w.startDay().atStartOfDay(KST).toOffsetDateTime();
-      OffsetDateTime endAt = w.endDay().atTime(23, 59, 59).atZone(KST).toOffsetDateTime();
+    // "오늘"은 시작 시각을 재는 시간대 기준 — 시작일이 항상 그 시간대의 내일 이후라 과거 시작이 되지 않는다.
+    OnrampWindow w = nextOnrampWindow(now.atZoneSameInstant(region.startZone).toLocalDate(), region);
+    OffsetDateTime startAt = w.startDay().atStartOfDay(region.startZone).toOffsetDateTime();
+    OffsetDateTime endAt = w.endDay().atTime(23, 59, 59).atZone(region.endZone).toOffsetDateTime();
 
-      challengeService.createOfficialRace(
-          AUTO_RACE_CREATOR_USER_ID, w.title(), w.goalKm(), OPEN_RACE_MAX_MEMBERS, startAt, endAt);
-      log.info("공개 온램프 레이스 생성 — {} ({} ~ {})", w.title(), startAt, endAt);
-    });
+    challengeService.createOfficialRace(
+        AUTO_RACE_CREATOR_USER_ID, w.title(), w.goalKm(), OPEN_RACE_MAX_MEMBERS, startAt, endAt,
+        region.langCd);
+    log.info("공개 온램프 레이스 생성 [{}] — {} ({} ~ {})", region, w.title(), startAt, endAt);
+  }
+
+  /**
+   * 온램프 권역 — 레이스 언어와 기간을 재는 시간대.
+   * 글로벌은 시작을 가장 이른 시간대(UTC+14)의 0시, 끝을 가장 늦은 시간대(UTC−12)의 23:59:59로 잡아
+   * 어느 나라 사용자든 현지 토·일(또는 월~금) 전체가 기간 안에 들어온다.
+   */
+  enum OnrampRegion {
+    KOREA("ko", KST, KST),
+    GLOBAL("en", ZoneOffset.ofHours(14), ZoneOffset.ofHours(-12));
+
+    final String langCd;
+    final ZoneId startZone;
+    final ZoneId endZone;
+
+    OnrampRegion(String langCd, ZoneId startZone, ZoneId endZone) {
+      this.langCd = langCd;
+      this.startZone = startZone;
+      this.endZone = endZone;
+    }
   }
 
   /** 다음 온램프 회차(시작일·종료일·라벨·목표·제목). */
   record OnrampWindow(
       LocalDate startDay, LocalDate endDay, String label, BigDecimal goalKm, String title) {}
+
+  /** 한국 권역의 다음 회차. */
+  static OnrampWindow nextOnrampWindow(LocalDate today) {
+    return nextOnrampWindow(today, OnrampRegion.KOREA);
+  }
 
   /**
    * 오늘 요일로 다음 회차를 정한다 — 평일이면 이번 주말(토~일), 주말이면 다음 평일(월~금).
@@ -104,7 +143,7 @@ public class ChallengeScheduler {
    * 시작일은 항상 오늘보다 미래라 RaceRules의 "과거 시작 금지"를 만족한다.
    * 시각 의존을 없애 테스트 가능하도록 순수 계산으로 분리했다.
    */
-  static OnrampWindow nextOnrampWindow(LocalDate today) {
+  static OnrampWindow nextOnrampWindow(LocalDate today, OnrampRegion region) {
     DayOfWeek dow = today.getDayOfWeek();
     boolean isWeekendToday = dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY;
 
@@ -113,10 +152,19 @@ public class ChallengeScheduler {
         : today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY));
     LocalDate endDay = isWeekendToday ? startDay.plusDays(4) : startDay.plusDays(1);
 
-    String label = isWeekendToday ? "평일" : "주말";
-    // 날짜만 있으면 무슨 날인지 모호해 "start"를 붙여 시작일임을 드러낸다.
-    String title = String.format(
-        "%s 아무나 레이스 %d/%d start!!", label, startDay.getMonthValue(), startDay.getDayOfMonth());
+    String label;
+    String title;
+    if (region == OnrampRegion.KOREA) {
+      label = isWeekendToday ? "평일" : "주말";
+      // 날짜만 있으면 무슨 날인지 모호해 "start"를 붙여 시작일임을 드러낸다.
+      title = String.format(
+          "%s 아무나 레이스 %d/%d start!!", label, startDay.getMonthValue(), startDay.getDayOfMonth());
+    } else {
+      label = isWeekendToday ? "Weekday" : "Weekend";
+      // 월/일 순서가 나라마다 달라 숫자 대신 영어 월 이름을 쓴다(예: "Dec 12").
+      title = String.format(Locale.ROOT, "%s Open Race · %s start!",
+          label, startDay.format(DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)));
+    }
 
     return new OnrampWindow(
         startDay,

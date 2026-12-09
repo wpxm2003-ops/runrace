@@ -90,7 +90,7 @@ export function ImageUploadField({ error, onChange }: Props) {
         <div className="mt-2">
           <img
             src={imagePreview}
-            alt="미리보기"
+            alt={t.indoor_field_image_preview_alt}
             className="h-40 w-full rounded-2xl object-cover"
           />
           <button

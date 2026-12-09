@@ -8,6 +8,7 @@ import {
   showKakaoAccountConflict,
 } from "@/lib/kakaoAuth";
 import { LOGIN_RETURN_KEY, safeReturnPath } from "@/lib/authLogin";
+import { toAuthDisplayError } from "@/lib/authErrors";
 import { nativeNavigate } from "@/lib/nativeNav";
 import { Card } from "@/app/_components/ui/Card";
 import { useLocale } from "@/lib/i18n";
@@ -72,7 +73,7 @@ export default function KakaoCallbackPage() {
       .catch((e) => {
         // 같은 이메일의 다른 방식 계정 — 전역 안내 창(AccountConflictDialog)이 이어서 처리한다.
         if (showKakaoAccountConflict(e, returnTo || "/")) return;
-        setError(String(e));
+        setError(toAuthDisplayError(e));
       });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code, isCancelled, searchParams]);

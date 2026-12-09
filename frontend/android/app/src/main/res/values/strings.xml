@@ -7,6 +7,8 @@
     <!-- Background-geolocation foreground-service notification. A dedicated
          monochrome icon avoids device-specific notification/service failures
          caused by using the adaptive launcher icon as a small notification icon. -->
-    <string name="capacitor_background_geolocation_notification_channel_name">운동 기록</string>
+    <!-- 알림 채널 이름은 Android 알림 설정 화면에 보인다. 기본은 영어, 언어별 번역은
+         values-ko/es/ja/zh의 strings_tracking.xml에 있다. -->
+    <string name="capacitor_background_geolocation_notification_channel_name">Workout tracking</string>
     <string name="capacitor_background_geolocation_notification_icon">drawable/ic_tracking</string>
 </resources>

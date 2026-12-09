@@ -10,6 +10,7 @@ import com.runrace.backend.common.ApiException;
 import com.runrace.backend.support.PostgresJpaTestContext;
 import com.runrace.backend.training.dto.NsmSessionLogRequest;
 import com.runrace.backend.training.service.NsmSessionLogService;
+import com.runrace.backend.user.repository.AppUserRepository;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -39,7 +40,8 @@ class NsmSessionLogPostgresTest {
     logRepository = db.bean(NsmSessionLogRepository.class);
     workoutSessionRepository = db.bean(WorkoutSessionRepository.class);
     service = new NsmSessionLogService(
-        logRepository, db.bean(TrainingPlanRepository.class), workoutSessionRepository);
+        logRepository, db.bean(TrainingPlanRepository.class), workoutSessionRepository,
+        db.bean(AppUserRepository.class));
   }
 
   @BeforeEach

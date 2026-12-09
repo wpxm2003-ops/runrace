@@ -8,6 +8,7 @@ import com.google.firebase.messaging.MessagingErrorCode;
 import com.google.firebase.messaging.Notification;
 import com.google.firebase.messaging.WebpushConfig;
 import com.google.firebase.messaging.WebpushNotification;
+import com.runrace.backend.common.SupportedLanguages;
 import com.runrace.backend.observability.service.ErrorLogService;
 import com.runrace.backend.push.domain.DeviceToken;
 import com.runrace.backend.push.domain.SystemPushHistory;
@@ -78,7 +79,7 @@ public class PushService {
         appUserRepository.findPushRecipient(userId).orElse(PushRecipient.UNKNOWN);
     // 알림을 끈 사용자에게는 모든 푸시(이벤트·리텐션)를 보내지 않는다.
     if (!recipient.pushEnabled()) return;
-    Locale locale = Locale.forLanguageTag(recipient.langCd() != null ? recipient.langCd() : "ko");
+    Locale locale = Locale.forLanguageTag(SupportedLanguages.normalizeOrDefault(recipient.langCd()));
     String title = render(titleKey, locale, args.length > 0 ? args[0] : null);
     String body = render(bodyKey, locale, args);
     int sent = sendToUserTokens(userId, title, body, link, analyticsType(pushType, titleKey));
