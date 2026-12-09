@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import {
   getAccountConflict,
   subscribeAccountConflict,
@@ -46,9 +46,12 @@ function ConflictDialogBody({ conflict }: { conflict: AccountConflict }) {
   const { t } = useLocale();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // busy는 리렌더 뒤에야 보인다 — 백을 빠르게 두 번 누르면 같은 렌더의 onBack이 두 번 불리므로 ref로도 막는다.
+  const inFlightRef = useRef(false);
 
   async function goOriginal() {
-    if (busy) return;
+    if (busy || inFlightRef.current) return;
+    inFlightRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -57,12 +60,14 @@ function ConflictDialogBody({ conflict }: { conflict: AccountConflict }) {
     } catch {
       setError(t.account_conflict_failed);
     } finally {
+      inFlightRef.current = false;
       setBusy(false);
     }
   }
 
   async function createNew() {
-    if (busy) return;
+    if (busy || inFlightRef.current) return;
+    inFlightRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -70,11 +75,13 @@ function ConflictDialogBody({ conflict }: { conflict: AccountConflict }) {
     } catch (e) {
       setError(isPendingSignupExpired(e) ? t.account_conflict_expired : t.account_conflict_failed);
     } finally {
+      inFlightRef.current = false;
       setBusy(false);
     }
   }
 
   // 백버튼은 고르지 않고 떠나는 것 — 계정을 만들지 않는 쪽(원래 방법)으로 정리한다.
+  // 실패·진행 중이면 창이 남고 인터셉터도 남으므로 다음 백은 다시 여기로 온다(아래 화면으로 새지 않는다).
   useNativeBack(() => void goOriginal());
 
   return (

@@ -5,6 +5,7 @@ import type {
 } from "@/lib/api/types";
 import { toWallClockIso } from "@/lib/format";
 import type { HealthConnectSession } from "@/lib/healthConnect";
+import { clearBannerRowsCache } from "@/lib/healthConnectBannerCache";
 import { localJson } from "@/lib/safeStorage";
 
 /**
@@ -189,6 +190,7 @@ export function isHealthConnectLinked(uid: string): boolean {
 }
 
 export function setHealthConnectLinked(uid: string, linked: boolean): void {
+  clearBannerRowsCache();
   if (linked) {
     connectedStore(uid).set(true);
     return;
@@ -204,6 +206,7 @@ export function getLastSyncedAt(uid: string): string | null {
 
 export function setLastSyncedAt(uid: string, at: Date): void {
   lastSyncStore(uid).set(at.toISOString());
+  clearBannerRowsCache();
 }
 
 export function getDismissed(uid: string): Set<string> {
@@ -215,4 +218,5 @@ export function addDismissed(uid: string, keys: string[]): void {
   const current = dismissedStore(uid).get() ?? [];
   const merged = [...current.filter((k) => !keys.includes(k)), ...keys];
   dismissedStore(uid).set(merged.slice(-MAX_DISMISSED));
+  clearBannerRowsCache();
 }

@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useNativeBack } from "@/lib/useNativeBack";
 
 export type ConfirmOptions = {
   title?: string;
@@ -135,6 +136,9 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [state, close]);
+
+  // 앱 백버튼도 Escape와 같게 취소한다 — 없으면 컨펌이 떠 있는 채로 아래 화면이 이동한다.
+  useNativeBack(() => close(false), state != null);
 
   return (
     <ConfirmContext.Provider value={{ confirm, alert }}>

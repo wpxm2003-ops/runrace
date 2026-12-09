@@ -79,23 +79,40 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("백 인터셉터", () => {
-  it("기본 인터셉터는 한 번 쓰면 빠지고, persistent는 해제 전까지 매번 가로챈다", () => {
-    const once = vi.fn();
-    const keep = vi.fn();
-    const releaseOnce = pushBackInterceptor(once);
-    const releaseKeep = pushBackInterceptor(keep, { persistent: true });
+  it("최상위 인터셉터가 해제될 때까지 매번 받고, 아래 것은 그동안 불리지 않는다", () => {
+    const lower = vi.fn();
+    const top = vi.fn();
+    const releaseLower = pushBackInterceptor(lower);
+    const releaseTop = pushBackInterceptor(top);
 
     handleNativeBack(false);
     handleNativeBack(false);
-    expect(keep).toHaveBeenCalledTimes(2);
-    expect(once).not.toHaveBeenCalled();
+    expect(top).toHaveBeenCalledTimes(2);
+    expect(lower).not.toHaveBeenCalled();
 
-    releaseKeep();
+    releaseTop();
     handleNativeBack(false);
-    expect(once).toHaveBeenCalledTimes(1);
-    releaseOnce(); // 이미 빠졌어도 안전
+    handleNativeBack(false);
+    expect(lower).toHaveBeenCalledTimes(2);
+    expect(top).toHaveBeenCalledTimes(2);
+    expect(push).not.toHaveBeenCalled();
 
+    releaseLower();
+    releaseLower(); // 두 번 해제해도 안전
     handleNativeBack(false);
+    expect(push).toHaveBeenCalledWith("/", expect.anything());
+  });
+
+  it("같은 함수를 두 번 등록해도 각각 따로 해제된다", () => {
+    const fn = vi.fn();
+    const releaseA = pushBackInterceptor(fn);
+    const releaseB = pushBackInterceptor(fn);
+    releaseB();
+    handleNativeBack(false);
+    expect(fn).toHaveBeenCalledTimes(1);
+    releaseA();
+    handleNativeBack(false);
+    expect(fn).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenCalledWith("/", expect.anything());
   });
 });

@@ -3,6 +3,7 @@ import { auth } from "./firebase";
 import { nativeNavigate } from "./nativeNav";
 import { AUTH_HINT_KEY } from "./AuthProvider";
 import { beginLogout, endLogout, isLoggingOut } from "./accessToken";
+import { clearBannerRowsCache } from "./healthConnectBannerCache";
 import { clearSwrCaches } from "./swrCacheProvider";
 import { appMutate } from "./swrMutate";
 import { LOCALE_PARAM, localeEntryConfig, resolveEntryLocale } from "./i18n/localeEntry";
@@ -93,6 +94,8 @@ export async function logout(opts: { redirectTo?: string } = {}): Promise<Logout
       localStorage.removeItem(AUTH_HINT_KEY);
     }
     // 이전 계정의 응답(가져온 기록 포함)이 메모리·기기에 남지 않게 SWR 캐시를 모두 비운다.
+    // Health Connect 배너 목록(메모리 전용)도 함께 — 동기라 SWR 정리가 실패해도 먼저 비워진다.
+    clearBannerRowsCache();
     await clearSwrCaches(() => appMutate(() => true, undefined, { revalidate: false }));
     await signOut(auth);
     succeeded = true;

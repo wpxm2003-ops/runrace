@@ -123,6 +123,49 @@ describe("같은 이메일 안내 창", () => {
       expect(getAccountConflict()).toBeNull();
     });
 
+    it("앱 백 — 로그아웃이 실패하면 창과 백 가로채기가 남고, 다시 백을 누르면 다시 시도한다", async () => {
+      mocks.logout.mockResolvedValueOnce("failed").mockResolvedValueOnce("done");
+      render(<AccountConflictDialog />);
+      act(() => showAccountConflict({ kind: "firebase", providers: ["kakao"], returnTo: "/" }));
+
+      await act(async () => {
+        mocks.backHandlers.at(-1)?.();
+      });
+      await settle();
+      expect(screen.getByRole("alert").textContent).toBe(ko.account_conflict_failed);
+      // 인터셉터가 그대로라 다음 백도 아래 화면이 아니라 이 창이 받는다.
+      expect(mocks.backHandlers).toHaveLength(1);
+
+      await act(async () => {
+        mocks.backHandlers.at(-1)?.();
+      });
+      await settle();
+      expect(mocks.logout).toHaveBeenCalledTimes(2);
+      expect(mocks.navigate).not.toHaveBeenCalled();
+      expect(getAccountConflict()).toBeNull();
+    });
+
+    it("앱 백 — 진행 중에 빠르게 두 번 눌러도 로그아웃은 한 번만 한다", async () => {
+      let finish!: (v: string) => void;
+      mocks.logout.mockReturnValue(new Promise((res) => (finish = res)));
+      render(<AccountConflictDialog />);
+      act(() => showAccountConflict({ kind: "firebase", providers: ["kakao"], returnTo: "/" }));
+
+      // 리렌더 전에 같은 렌더의 onBack이 두 번 불리는 경우
+      await act(async () => {
+        mocks.backHandlers.at(-1)?.();
+        mocks.backHandlers.at(-1)?.();
+      });
+      await act(async () => {
+        mocks.backHandlers.at(-1)?.();
+      });
+      expect(mocks.logout).toHaveBeenCalledTimes(1);
+
+      await act(async () => finish("done"));
+      await settle();
+      expect(mocks.logout).toHaveBeenCalledTimes(1);
+    });
+
     it("새 계정 — 실패하면 창을 유지하고 다시 시도할 수 있다", async () => {
       mocks.exchange.mockRejectedValueOnce(new ApiError(500, "API 500: x"));
       render(<AccountConflictDialog />);
@@ -182,6 +225,23 @@ describe("같은 이메일 안내 창", () => {
       await settle();
 
       expect(screen.getByRole("alert").textContent).toBe(ko.account_conflict_expired);
+    });
+
+    it("앱 백 — 보류 가입 폐기가 진행 중이면 연달은 백에도 한 번만 부른다", async () => {
+      let finish!: () => void;
+      mocks.cancelKakaoPendingSignup.mockReturnValue(new Promise<void>((res) => (finish = res)));
+      render(<AccountConflictDialog />);
+      act(() => showAccountConflict(conflict));
+
+      await act(async () => {
+        mocks.backHandlers.at(-1)?.();
+        mocks.backHandlers.at(-1)?.();
+      });
+      expect(mocks.cancelKakaoPendingSignup).toHaveBeenCalledTimes(1);
+
+      await act(async () => finish());
+      await settle();
+      expect(mocks.navigate).toHaveBeenCalledTimes(1);
     });
 
     it("앱 백버튼은 계정을 만들지 않는 쪽(원래 방법)으로 정리한다", async () => {

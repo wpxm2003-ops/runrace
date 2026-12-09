@@ -8,6 +8,7 @@ import {
   isHealthConnectLinked,
   type ImportRow,
 } from "@/lib/healthConnectImport";
+import { getBannerRows } from "@/lib/healthConnectBannerCache";
 import { useLocale } from "@/lib/i18n";
 import { HealthConnectImportSheet } from "./HealthConnectImportSheet";
 import { loadImportRows } from "./loadImportRows";
@@ -33,12 +34,15 @@ export function HealthConnectImportBanner({ user }: { user: User }) {
   useEffect(() => {
     if (!linked || !canRead) return;
     let cancelled = false;
-    const from = bannerWindowStart(getLastSyncedAt(user.uid), new Date());
-    loadImportRows(user, from)
+    // 연결·권한을 확인한 뒤에만 캐시를 본다. 60초 안에 다시 들어오면 다시 읽지 않는다(메모리 전용).
+    getBannerRows(user.uid, async () => {
+      const from = bannerWindowStart(getLastSyncedAt(user.uid), new Date());
+      return { start: from, rows: await loadImportRows(user, from) };
+    })
       .then((loaded) => {
         if (cancelled) return;
-        setStart(from);
-        setRows(loaded);
+        setStart(loaded.start);
+        setRows(loaded.rows);
       })
       .catch(() => {
         if (!cancelled) setRows(null);

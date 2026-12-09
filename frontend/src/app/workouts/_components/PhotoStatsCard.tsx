@@ -9,7 +9,7 @@ import { updateWorkoutImage, uploadImage, patchWorkoutDetailImage, mapErrorMessa
 import { useLocale } from "@/lib/i18n";
 import type { Translations } from "@/lib/i18n/translations";
 import type { PathPoint } from "@/lib/routePath";
-import { useNativeBack, useNativeBackLock } from "@/lib/useNativeBack";
+import { useNativeBack } from "@/lib/useNativeBack";
 import { useUnit } from "@/lib/UnitContext";
 import { formatDistance, formatPace, type DistanceUnit } from "@/lib/units";
 import { formatClock } from "@/lib/workoutTrack";
@@ -111,9 +111,10 @@ export function WorkoutPhotoEditor({
   const [busy, setBusy] = useState<"upload" | "download" | null>(null);
   // 업로드가 진행 중일 때 닫으면 업로드는 서버에서 끝까지 진행되는데 사용자는 취소됐다고
   // 생각하게 된다 — busy 동안은 백버튼/✕ 닫기를 막는다(버튼들도 이미 disabled).
-  // 백 인터셉터는 한 번 쓰면 빠지므로 닫기 콜백에서 무시하지 않고 잠금을 위에 따로 건다.
-  useNativeBack(onClose);
-  useNativeBackLock(busy != null);
+  // 인터셉터는 닫힐 때까지 남으므로 busy 동안 무시하면 백을 몇 번 눌러도 에디터가 유지된다.
+  useNativeBack(() => {
+    if (busy == null) onClose();
+  });
 
   const [insertStats, setInsertStats] = useState(false);
   const [showRoute, setShowRoute] = useState(true);

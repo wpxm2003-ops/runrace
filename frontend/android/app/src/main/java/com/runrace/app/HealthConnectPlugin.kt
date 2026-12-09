@@ -30,8 +30,13 @@ import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * Health Connect에서 러닝 기록을 "읽기만" 하는 브리지(설계 docs/health-sync-design.md 5.1).
@@ -197,10 +202,19 @@ class HealthConnectPlugin : Plugin() {
                     return@launch
                 }
                 val sessions = readSessions(c, start, end)
-                val out = JSArray()
-                for (session in sessions) {
-                    out.put(toJs(c, session, granted))
+                // 앱 이름은 앱마다 한 번만 찾는다(세션마다 PackageManager를 부르지 않게). 흩어지기 전에 다 만든다.
+                val labels = sessions.map { it.metadata.dataOrigin.packageName }
+                    .distinct()
+                    .associateWith { appLabel(it) }
+                // 세션별 거리·칼로리 합산(binder 호출)을 최대 4개씩 동시에 한다.
+                // 하나라도 실패하면 coroutineScope가 나머지를 취소하고 그 예외를 다시 던진다(전부 아니면 실패 유지).
+                // awaitAll은 순서를 지킨다. JSArray는 스레드 안전하지 않아 put은 이 코루틴에서만 한다.
+                val gate = Semaphore(MAX_CONCURRENT_AGGREGATES)
+                val objs = coroutineScope {
+                    sessions.map { s -> async { gate.withPermit { toJs(c, s, granted, labels) } } }.awaitAll()
                 }
+                val out = JSArray()
+                objs.forEach(out::put)
                 val result = JSObject()
                 result.put("sessions", out)
                 call.resolve(result)
@@ -235,7 +249,10 @@ class HealthConnectPlugin : Plugin() {
     }
 
     private suspend fun toJs(
-        c: HealthConnectClient, session: ExerciseSessionRecord, granted: Set<String>
+        c: HealthConnectClient,
+        session: ExerciseSessionRecord,
+        granted: Set<String>,
+        labels: Map<String, String?>,
     ): JSObject {
         val origin = session.metadata.dataOrigin.packageName
         val metrics = buildSet {
@@ -259,7 +276,7 @@ class HealthConnectPlugin : Plugin() {
         val js = JSObject()
         js.put("id", session.metadata.id)
         js.put("packageName", origin)
-        js.put("appLabel", appLabel(origin))
+        js.put("appLabel", labels[origin])
         js.put("exerciseType", session.exerciseType)
         js.put("treadmill", session.exerciseType == ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL)
         js.put("title", session.title)
@@ -342,6 +359,9 @@ class HealthConnectPlugin : Plugin() {
         private const val PAGE_SIZE = 200
         /** 30일 백필에서 한 번에 읽는 최대 페이지 — 비정상적으로 많은 기록에 묶이지 않게. */
         private const val MAX_PAGES = 10
+
+        /** 세션별 합산(aggregate)을 동시에 몇 개까지 보낼지 — Health Connect 호출 한도를 넘지 않게 작게. */
+        private const val MAX_CONCURRENT_AGGREGATES = 4
 
         private val RUNNING_TYPES = setOf(
             ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { BottomSheet } from "@/app/_components/ui/BottomSheet";
 import { Button, PrimaryButton } from "@/app/_components/ui/Button";
@@ -36,6 +36,8 @@ export function PushPermissionPrompt() {
   const pathname = usePathname() ?? "/";
   const [pending, setPending] = useState<PushPromptTrigger | null>(null);
   const [shown, setShown] = useState<PushPromptTrigger | null>(null);
+  // 떠 있는 시트에 이미 답했는지 — 리렌더 전에 백이 연달아 오면 onLater가 두 번 불려 유예·이벤트가 겹친다.
+  const answeredRef = useRef(false);
 
   // 먼저 온 순간 하나만 잡는다. 이미 떠 있거나 대기 중이면 뒤에 온 순간은 버린다.
   useEffect(() => onPushPromptTrigger((trigger) => setPending((prev) => prev ?? trigger)), []);
@@ -51,6 +53,7 @@ export function PushPermissionPrompt() {
           if (cancelled) return;
           setPending(null);
           if (!canShowPushPrompt(permission, loadPushPromptRecord(), Date.now())) return;
+          answeredRef.current = false;
           setShown(pending);
           void track("push_prompt_shown", { trigger: pending });
         });
@@ -65,12 +68,16 @@ export function PushPermissionPrompt() {
   const trigger = shown;
 
   function onLater(via: "button" | "dismiss") {
+    if (answeredRef.current) return;
+    answeredRef.current = true;
     snoozePushPrompt(Date.now());
     void track("push_prompt_later", { trigger, via });
     setShown(null);
   }
 
   async function onAccept() {
+    if (answeredRef.current) return;
+    answeredRef.current = true;
     void track("push_prompt_accepted", { trigger });
     // OS 팝업이 시트 위에 겹치지 않도록 먼저 닫는다.
     setShown(null);

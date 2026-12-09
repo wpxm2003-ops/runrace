@@ -66,22 +66,21 @@ function hydrateNavStack(): string[] {
 const navStack: string[] = hydrateNavStack();
 let backNavigation = false;
 
-type BackInterceptor = { fn: () => void; persistent: boolean };
+/** 같은 fn을 두 번 등록해도 각각 따로 해제되도록 항목마다 감싼다(식별용). */
+type BackInterceptor = { fn: () => void };
 
 /** 모달·바텀시트 등 오버레이가 백버튼을 가로채기 위한 LIFO 스택. */
 const backInterceptors: BackInterceptor[] = [];
 
 /**
  * 백버튼 인터셉터를 등록한다. 등록된 동안 하드웨어 백버튼은 SPA 네비게이션 대신
- * fn을 호출하고 종료된다. 기본은 한 번 호출 후 자동 제거 — 백이 오버레이를 닫는다는 전제다.
- * persistent면 호출 뒤에도 남아 cleanup 전까지 백을 매번 가로챈다(진행 중 작업이 끝날 때까지 닫기를 막는 경우).
+ * 최상위 fn을 호출하고 종료된다. 호출해도 빠지지 않는다 — 반환된 cleanup으로만 빠진다.
+ * 오버레이가 닫히면(언마운트·active=false) cleanup이 돌아 아래 인터셉터나 네비게이션이 다시 백을 받고,
+ * fn이 닫지 않으면(진행 중 작업 등) 다음 백도 다시 fn으로 온다.
  * 반환값은 cleanup 함수 — useEffect return으로 사용하면 컴포넌트 언마운트 시 해제된다.
  */
-export function pushBackInterceptor(
-  fn: () => void,
-  opts?: { persistent?: boolean },
-): () => void {
-  const entry: BackInterceptor = { fn, persistent: opts?.persistent ?? false };
+export function pushBackInterceptor(fn: () => void): () => void {
+  const entry: BackInterceptor = { fn };
   backInterceptors.push(entry);
   return () => {
     const idx = backInterceptors.lastIndexOf(entry);
@@ -186,10 +185,10 @@ export function resolveBackFallback(pathname: string, search: string): string | 
 export function handleNativeBack(canGoBack: boolean): void {
   if (!isNativeApp()) return;
 
-  // 0) 오버레이 인터셉터(모달·바텀시트 등) — 최상위 것을 꺼내 호출하고 종료(persistent는 남겨 둔다).
+  // 0) 오버레이 인터셉터(모달·바텀시트 등) — 최상위 것을 호출하고 종료. 꺼내지 않는다:
+  //    오버레이가 닫히며 cleanup이 해제하고, 닫지 않으면(진행 중·실패) 다음 백도 그 오버레이가 받는다.
   const top = backInterceptors[backInterceptors.length - 1];
   if (top) {
-    if (!top.persistent) backInterceptors.pop();
     top.fn();
     return;
   }
