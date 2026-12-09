@@ -217,7 +217,12 @@ export async function initAnalytics(): Promise<void> {
   await getAnalyticsInstance();
 }
 
+/**
+ * 가져온(Health Connect) 기록에 대한 이벤트는 보내지 않는다(개인정보처리방침 약속).
+ * 호출부마다 거르지 않도록 여기서 한 번에 막는다.
+ */
 export async function track(name: string, params?: EventParams): Promise<void> {
+  if (params?.workoutType === "IMPORTED") return;
   try {
     const analytics = await getAnalyticsInstance();
     if (!analytics) return;

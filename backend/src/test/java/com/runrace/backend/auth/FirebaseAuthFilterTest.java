@@ -43,6 +43,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 인증 필터 단위 테스트.
@@ -72,7 +73,7 @@ class FirebaseAuthFilterTest {
 
   private FirebaseAuthFilter filter() {
     return new FirebaseAuthFilter(
-        firebaseUserService, jwtService, errorLogService, appUserRepository);
+        firebaseUserService, jwtService, errorLogService, appUserRepository, new ObjectMapper());
   }
 
   @BeforeEach

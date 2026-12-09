@@ -103,14 +103,15 @@ public class WeeklyGoalService {
    * 값으로 정할 때 그 주를 축하 없이 선점해 두므로({@link #update}), 여기 오는 미축하 달성은
    * 저장으로 채운 경우뿐이다. 지난주로 소급 입력한 운동은 이번 주 진척과 무관하므로 제외한다.
    */
-  public Optional<WeeklyGoalReach> reachedBy(UUID userId, WorkoutSession saved) {
-    return reachedBy(userId, saved, Instant.now());
+  Optional<WeeklyGoalReach> reachedBy(UUID userId, WorkoutSession saved, Instant now) {
+    return reachedBy(userId, saved, todayFor(userId, now));
   }
 
-  Optional<WeeklyGoalReach> reachedBy(UUID userId, WorkoutSession saved, Instant now) {
+  /** {@code today}는 사용자 시간대의 오늘 — 호출부가 이미 시간대를 읽었으면 다시 조회하지 않게 받는다. */
+  public Optional<WeeklyGoalReach> reachedBy(UUID userId, WorkoutSession saved, LocalDate today) {
     WeeklyGoal goal = weeklyGoalRepository.findById(userId).orElse(null);
     if (goal == null) return Optional.empty();
-    WeekWindow week = WeekWindow.containing(todayFor(userId, now));
+    WeekWindow week = WeekWindow.containing(today);
     if (week.start().equals(goal.getLastAchievedWeek())) return Optional.empty();
     if (saved.getStartedAtLocal() == null || !week.contains(saved.getStartedAtLocal())) {
       return Optional.empty();

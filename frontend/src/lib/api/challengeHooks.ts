@@ -3,7 +3,7 @@
  * stale-while-revalidate — 캐시된 데이터를 즉시 보여주고 백그라운드에서 갱신한다.
  * 쓰기(참여/투표/기록 등) 후에는 각 invalidate* 헬퍼로 즉시 재검증한다.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import useSWR, { unstable_serialize } from "swr";
 import useSWRInfinite from "swr/infinite";
 import { ApiError } from "./apiError";
@@ -293,7 +293,7 @@ export type ApprovalKey = readonly ["challenge", number, ApprovalSegment, string
  *   새로 매기고, 그 활성화 안에서 시작해 성공한 서버 조회가 있어야 카드를 돌려준다.
  * - 401·403이면 이 키의 캐시를 지우고 카드를 내린다. 계정이 바뀌면 다른 계정의 카드 캐시도 지운다.
  * 데이터를 쓰는 길은 호출부가 캡처한 키(`key`)로 `appMutate`를 부르는 것뿐이다 — 실행 시점의 최신 키에
- * 쓰는 bound mutate는 돌려주지 않는다. `revalidate()`는 현재 키를 서버에서 다시 받기만 한다.
+ * 쓰는 bound mutate는 돌려주지 않는다.
  * `activation`은 이 훅 인스턴스의 활성화 세대다. 같은 키로 돌아와도 값이 달라지므로, 호출부는 쓰기 전에
  * 캡처한 값과 비교해 이전 방문에서 시작한 작업이 새 방문 화면에 쓰지 않게 한다.
  */
@@ -368,14 +368,11 @@ function useApprovalCards<T>(
   }, [serialized, activation, mutate]);
 
   const confirmed = serialized != null && confirmedActivation === activation && !isAccessDenied(swr.error);
-  const revalidate = useCallback(() => mutate(), [mutate]);
   return {
     data: confirmed ? swr.data : undefined,
-    error: swr.error,
     key,
     activation,
     confirmed,
-    revalidate,
   };
 }
 

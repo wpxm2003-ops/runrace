@@ -1,6 +1,8 @@
 import type { User } from "firebase/auth";
 import { apiFetch } from "./api/client";
-import { parseAcquisition, rememberAcquisitionTouch } from "./acquisition";
+import { parseAcquisition, rememberAcquisitionTouch, TOUCH_TTL_MS } from "./acquisition";
+import { challengeDetailHref } from "./challengeRoute";
+import { parsePositiveIntId } from "./routeId";
 import { track } from "./analytics";
 import { localJson } from "./safeStorage";
 import { safeReturnPath } from "./authLogin";
@@ -32,8 +34,8 @@ type StoredInvite = RaceInvite & { capturedAt: number };
 const INVITE_KEY = "runrace_race_invite";
 const inviteStore = localJson<StoredInvite>(INVITE_KEY);
 
-/** 보관한 초대의 유효 기간 — 가입 경로(TOUCH_TTL_MS)와 같다. */
-export const INVITE_TTL_MS = 30 * 86_400_000;
+/** 보관한 초대의 유효 기간 — 가입 경로와 같다. */
+export const INVITE_TTL_MS = TOUCH_TTL_MS;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CHALLENGE_PATH_RE = /^\/(?:api\/share\/)?challenges\/(\d{1,18})\/?$/;
@@ -55,7 +57,7 @@ export function raceReturnPath(challengeId: number, inviterId?: string | null, s
   if (isInviterId(inviterId)) params.set(INVITE_PARAM, inviterId.toLowerCase());
   else params.delete(INVITE_PARAM);
   const query = params.toString();
-  return `/challenges/${challengeId}${query ? `?${query}` : ""}${hash}`;
+  return `${challengeDetailHref(challengeId)}${query ? `?${query}` : ""}${hash}`;
 }
 
 /**
@@ -89,9 +91,9 @@ function parsePath(url: URL, depth: number): RaceInvite | null {
   }
   const match = url.pathname.match(CHALLENGE_PATH_RE);
   if (!match) return null;
-  const challengeId = Number(match[1]);
+  const challengeId = parsePositiveIntId(match[1]);
   const inviterId = url.searchParams.get(INVITE_PARAM)?.trim();
-  if (!Number.isSafeInteger(challengeId) || challengeId <= 0 || !isInviterId(inviterId)) return null;
+  if (challengeId == null || !isInviterId(inviterId)) return null;
   return { inviterId: inviterId.toLowerCase(), challengeId };
 }
 

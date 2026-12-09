@@ -13,7 +13,7 @@ import {
   revokeHealthConnectPermissions,
 } from "@/lib/healthConnect";
 import {
-  BACKFILL_DAYS,
+  backfillWindowStart,
   bannerWindowStart,
   getLastSyncedAt,
   isHealthConnectLinked,
@@ -23,8 +23,6 @@ import { useLocale } from "@/lib/i18n";
 import { HealthConnectImportSheet } from "./HealthConnectImportSheet";
 import { SamsungHealthGuide } from "./SamsungHealthGuide";
 import { useHealthConnectState } from "./useHealthConnectState";
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * 설정의 Health Connect 연결·해제(설계 5.2). Android 앱에서만 보이고 웹에서는 렌더하지 않는다.
@@ -88,7 +86,7 @@ export function HealthConnectSettingsCard({ user }: { user: User }) {
 
   function openBackfill() {
     setOfferBackfill(false);
-    setSheetStart(new Date(Date.now() - BACKFILL_DAYS * DAY_MS));
+    setSheetStart(backfillWindowStart(new Date()));
   }
 
   function openNew() {

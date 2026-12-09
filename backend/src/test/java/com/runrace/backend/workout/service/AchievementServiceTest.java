@@ -439,7 +439,7 @@ class AchievementServiceTest {
     private final Achievement reached = Achievement.of("WEEKLY_GOAL_REACHED", 15_000, 0);
 
     private void stubReached() {
-      when(weeklyGoalService.reachedBy(eq(userId), any()))
+      when(weeklyGoalService.reachedBy(eq(userId), any(), any(LocalDate.class)))
           .thenReturn(Optional.of(new WeeklyGoalReach(weekStart, reached)));
     }
 
@@ -506,7 +506,7 @@ class AchievementServiceTest {
 
     @Test void 너무_짧은_러닝은_주간_목표도_판정하지_않는다() {
       assertTrue(service.evaluate(userId, run(200)).isEmpty());
-      verify(weeklyGoalService, never()).reachedBy(any(), any());
+      verify(weeklyGoalService, never()).reachedBy(any(), any(), any(LocalDate.class));
     }
   }
 }

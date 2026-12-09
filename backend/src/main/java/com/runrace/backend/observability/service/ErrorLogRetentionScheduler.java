@@ -24,11 +24,6 @@ import org.springframework.stereotype.Component;
 public class ErrorLogRetentionScheduler {
   private static final Logger log = LoggerFactory.getLogger(ErrorLogRetentionScheduler.class);
 
-  /** 한 문장당 삭제 상한 — 긴 락을 피한다. */
-  private static final int BATCH_SIZE = 1_000;
-  /** 한 회차 총 상한. 남은 양은 다음 날 이어서 지운다. */
-  private static final int MAX_BATCHES = 50;
-
   private final AppErrorLogRepository repository;
   private final ErrorLogService errorLogService;
 
@@ -50,13 +45,7 @@ public class ErrorLogRetentionScheduler {
   void purge() {
     if (retentionDays <= 0) return;
     OffsetDateTime cutoff = OffsetDateTime.now(ZoneOffset.UTC).minusDays(retentionDays);
-
-    int total = 0;
-    for (int batch = 0; batch < MAX_BATCHES; batch++) {
-      int deleted = repository.deleteOlderThan(cutoff, BATCH_SIZE);
-      total += deleted;
-      if (deleted < BATCH_SIZE) break;
-    }
+    int total = BatchedPurge.run(limit -> repository.deleteOlderThan(cutoff, limit));
     if (total > 0) {
       log.info("에러 로그 {}건 정리 (기준 {} 이전)", total, cutoff);
     }

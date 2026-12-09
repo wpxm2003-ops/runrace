@@ -1,6 +1,7 @@
 package com.runrace.backend.auth.service;
 
 import com.runrace.backend.auth.repository.WithdrawnAuthUidRepository;
+import com.runrace.backend.observability.service.BatchedPurge;
 import com.runrace.backend.observability.service.ErrorLogService;
 import com.runrace.backend.observability.service.SchedulerGuard;
 import java.time.OffsetDateTime;
@@ -26,9 +27,6 @@ import org.springframework.stereotype.Component;
 public class WithdrawnAuthUidRetentionScheduler {
   private static final Logger log = LoggerFactory.getLogger(WithdrawnAuthUidRetentionScheduler.class);
 
-  private static final int BATCH_SIZE = 1_000;
-  private static final int MAX_BATCHES = 50;
-
   private final WithdrawnAuthUidRepository repository;
   private final ErrorLogService errorLogService;
 
@@ -49,13 +47,7 @@ public class WithdrawnAuthUidRetentionScheduler {
   /** 테스트에서 직접 호출한다(스케줄 트리거 없이 동작만 검증). */
   void purge() {
     if (retentionDays <= 0) return;
-    OffsetDateTime cutoff = OffsetDateTime.now(ZoneOffset.UTC).minusDays(retentionDays);
-    int total = 0;
-    for (int batch = 0; batch < MAX_BATCHES; batch++) {
-      int deleted = repository.deleteOlderThan(cutoff, BATCH_SIZE);
-      total += deleted;
-      if (deleted < BATCH_SIZE) break;
-    }
+    OffsetDateTime cutoff = OffsetDateTime.now(ZoneOffset.UTC).minusDays(retentionDays);    int total = BatchedPurge.run(limit -> repository.deleteOlderThan(cutoff, limit));
     if (total > 0) {
       log.info("탈퇴 uid 차단 기록 {}건 정리 (기준 {} 이전)", total, cutoff);
     }

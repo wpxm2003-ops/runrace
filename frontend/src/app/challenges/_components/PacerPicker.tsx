@@ -11,7 +11,6 @@ import {
   pacerForecast,
   pacerLevel,
 } from "@/lib/pacer";
-import { formatGoalDistance } from "@/lib/units";
 
 /** 미리보기에 쓰는 이 레이스의 기간·목표. startAt·endAt은 폼의 로컬 datetime 값, goalKm은 km. */
 export type PacerRaceWindow = { startAt: string; endAt: string; goalKm: number };
@@ -56,7 +55,7 @@ export function PacerPicker({
       : null;
   let forecastText: string | null = null;
   if (forecast && race) {
-    const goal = formatGoalDistance(race.goalKm, unit).replace(" ", "");
+    const goal = formatPacerKm(race.goalKm, unit);
     forecastText =
       forecast.kind === "finish"
         ? t.pacer_forecast_finish(forecast.day, goal)
