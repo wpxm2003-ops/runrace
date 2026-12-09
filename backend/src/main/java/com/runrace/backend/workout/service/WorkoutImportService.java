@@ -147,7 +147,7 @@ public class WorkoutImportService {
     List<Skipped> skipped = new ArrayList<>();
     List<Conflict> conflicts = new ArrayList<>();
     Set<String> seenKeys = new HashSet<>();
-    List<Accepted> acceptedInPreview = new ArrayList<>();
+    List<ParsedItem> acceptedInPreview = new ArrayList<>();
     WorkoutSession latest = null;
     long addedDistanceM = 0;
     long addedRuns = 0;
@@ -179,7 +179,7 @@ public class WorkoutImportService {
 
       if (!save) {
         imported.add(new Imported(item.externalApp(), item.externalId(), null));
-        acceptedInPreview.add(new Accepted(item));
+        acceptedInPreview.add(item);
         continue;
       }
 
@@ -289,7 +289,7 @@ public class WorkoutImportService {
     return externalApp + "\n" + externalId;
   }
 
-  /** 충돌 후보 한 건 — {@link WorkoutSessionRepository#findOverlapCandidates}의 행 또는 방금 저장한 기록. */
+  /** 충돌 후보 한 건 — {@link WorkoutSessionRepository#findOverlapCandidates}의 행, 방금 저장한 기록, 또는 미리보기에서 앞서 받아들인 항목(ID 없음). */
   private record Candidate(
       Long id, OffsetDateTime startedAt, OffsetDateTime endedAt, int distanceM, WorkoutType workoutType) {}
 
@@ -382,29 +382,25 @@ public class WorkoutImportService {
       Long recordId, String reason, String workoutType,
       OffsetDateTime startedAt, OffsetDateTime endedAt, int distanceM) {}
 
-  /** 미리보기에서 앞서 "가져올 수 있음"으로 분류한 같은 요청의 항목. */
-  private record Accepted(ParsedItem item) {}
-
+  /**
+   * 저장된 기록과, 미리보기에서 앞서 "가져올 수 있음"으로 분류한 같은 요청의 항목(기록 ID 없음) 중
+   * 이 항목과 겹치는 것.
+   */
   private static List<Overlap> findOverlaps(
-      KnownRecords known, ParsedItem item, List<Accepted> batch) {
+      KnownRecords known, ParsedItem item, List<ParsedItem> acceptedInBatch) {
+    List<Candidate> candidates = new ArrayList<>(known.candidatesIn(CandidateWindow.of(item)));
+    for (ParsedItem other : acceptedInBatch) {
+      candidates.add(new Candidate(
+          null, other.startedAt(), other.endedAt(), other.distanceM(), WorkoutType.IMPORTED));
+    }
     List<Overlap> out = new ArrayList<>();
-    for (Candidate c : known.candidatesIn(CandidateWindow.of(item))) {
+    for (Candidate c : candidates) {
       ImportDuplicateRules.Verdict verdict = ImportDuplicateRules.judge(
           item.startedAt(), item.endedAt(), item.distanceM(),
           c.startedAt(), c.endedAt(), c.distanceM());
       if (verdict != ImportDuplicateRules.Verdict.NONE) {
         out.add(new Overlap(c.id(), verdict.name(), c.workoutType().name(),
             c.startedAt(), c.endedAt(), c.distanceM()));
-      }
-    }
-    for (Accepted a : batch) {
-      ParsedItem other = a.item();
-      ImportDuplicateRules.Verdict verdict = ImportDuplicateRules.judge(
-          item.startedAt(), item.endedAt(), item.distanceM(),
-          other.startedAt(), other.endedAt(), other.distanceM());
-      if (verdict != ImportDuplicateRules.Verdict.NONE) {
-        out.add(new Overlap(null, verdict.name(), WorkoutType.IMPORTED.name(),
-            other.startedAt(), other.endedAt(), other.distanceM()));
       }
     }
     return out;

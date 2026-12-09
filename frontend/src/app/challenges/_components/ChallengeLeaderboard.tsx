@@ -336,6 +336,8 @@ const ResultSummary = memo(function ResultSummary({
   unit: ReturnType<typeof useUnit>["unit"];
 }) {
   const { t } = useLocale();
+  // 사람이 나 혼자면(페이서 레이스) 1위가 곧 우승이 아니다 — 서버 resolveWinner도 1인이면 승자 없음.
+  if (members.length <= 1) return null;
   const idx = members.findIndex((m) => m.userId === myUserId);
   if (idx < 0) return null;
   const me = members[idx];
@@ -407,8 +409,8 @@ export const ChallengeLeaderboard = memo(function ChallengeLeaderboard({
     <Card className="mt-6">
       <div className="text-base font-semibold">{heading}</div>
       <div className="mt-4">
-        {/* 사람이 나 혼자인 페이서 레이스는 1위가 곧 우승이 아니다 — 승부는 PacerResult 한 줄이 말한다. */}
-        {hasEnded && myUserId && !(pacer && members.length === 1) ? (
+        {/* 혼자 달린 페이서 레이스의 승부는 PacerResult 한 줄이 말한다. */}
+        {hasEnded && myUserId ? (
           <ResultSummary members={members} myUserId={myUserId} unit={unit} />
         ) : null}
         {hasEnded && me && pacer ? <PacerResult me={me} pacer={pacer} /> : null}

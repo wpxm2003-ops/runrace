@@ -81,9 +81,14 @@ export function mergeImportResponses(responses: WorkoutImportResponse[]): Workou
   };
 }
 
+/** "최근 N일 불러오기"가 읽기 시작할 시각 — 배너가 읽는 범위의 하한이기도 하다. */
+export function backfillWindowStart(now: Date): Date {
+  return new Date(now.getTime() - BACKFILL_DAYS * DAY_MS);
+}
+
 /** 배너가 Health Connect를 읽기 시작할 시각. */
 export function bannerWindowStart(lastSyncedAt: string | null, now: Date): Date {
-  const floor = now.getTime() - BACKFILL_DAYS * DAY_MS;
+  const floor = backfillWindowStart(now).getTime();
   if (!lastSyncedAt) return new Date(floor);
   const last = Date.parse(lastSyncedAt);
   if (!Number.isFinite(last)) return new Date(floor);

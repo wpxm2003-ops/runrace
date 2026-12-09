@@ -1,6 +1,7 @@
 package com.runrace.backend.activity.service;
 
 import com.runrace.backend.activity.repository.UserDailyActiveRepository;
+import com.runrace.backend.observability.service.BatchedPurge;
 import com.runrace.backend.observability.service.ErrorLogService;
 import com.runrace.backend.observability.service.SchedulerGuard;
 import java.time.LocalDate;
@@ -25,11 +26,6 @@ import org.springframework.stereotype.Component;
 public class DailyActiveRetentionScheduler {
   private static final Logger log = LoggerFactory.getLogger(DailyActiveRetentionScheduler.class);
 
-  /** 한 문장당 삭제 상한 — 긴 락을 피한다. */
-  private static final int BATCH_SIZE = 1_000;
-  /** 한 회차 총 상한. 남은 양은 다음 날 이어서 지운다. */
-  private static final int MAX_BATCHES = 50;
-
   private final UserDailyActiveRepository repository;
   private final ErrorLogService errorLogService;
 
@@ -51,13 +47,7 @@ public class DailyActiveRetentionScheduler {
   void purge() {
     if (retentionDays <= 0) return;
     LocalDate cutoff = LocalDate.now(ZoneOffset.UTC).minusDays(retentionDays);
-
-    int total = 0;
-    for (int batch = 0; batch < MAX_BATCHES; batch++) {
-      int deleted = repository.deleteOlderThan(cutoff, BATCH_SIZE);
-      total += deleted;
-      if (deleted < BATCH_SIZE) break;
-    }
+    int total = BatchedPurge.run(limit -> repository.deleteOlderThan(cutoff, limit));
     if (total > 0) {
       log.info("일일 활성 기록 {}건 정리 (기준 {} 이전)", total, cutoff);
     }

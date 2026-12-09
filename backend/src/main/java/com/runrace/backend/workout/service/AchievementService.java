@@ -146,7 +146,7 @@ public class AchievementService {
     }
 
     // 주간 목표는 첫 러닝이어도 따로 의미가 있어(목표를 먼저 세우고 뛴 경우) 분기 밖에서 판정한다.
-    Optional<WeeklyGoalReach> weeklyGoal = weeklyGoalService.reachedBy(userId, saved);
+    Optional<WeeklyGoalReach> weeklyGoal = weeklyGoalService.reachedBy(userId, saved, today);
     weeklyGoal.ifPresent(reach -> out.add(new Scored(WEEKLY_GOAL_TIER, reach.achievement())));
 
     List<Achievement> ranked = out.stream()

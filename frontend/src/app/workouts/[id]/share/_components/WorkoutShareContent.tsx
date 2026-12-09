@@ -23,10 +23,10 @@ export default function WorkoutShareContent() {
   const { data, error } = useWorkoutShare(Number.isFinite(id) ? id : null);
 
   // 공유 페이지 조회 — 유입 퍼널 측정(워크아웃당 1회).
-  // 가져온(Health Connect) 기록은 소유자만 열 수 있고, 분석에는 보내지 않는다.
+  // 가져온(Health Connect) 기록은 track()이 분석에서 뺀다.
   const viewTrackedRef = useRef(false);
   useEffect(() => {
-    if (data && data.workoutType !== "IMPORTED" && !viewTrackedRef.current) {
+    if (data && !viewTrackedRef.current) {
       viewTrackedRef.current = true;
       void track("share_view", { workoutType: data.workoutType });
     }
@@ -146,9 +146,7 @@ export default function WorkoutShareContent() {
         {/* 공유 링크를 본 사람을 유입으로 — 나도 시작하기 CTA */}
         <Link
           href="/login"
-          onClick={() => {
-            if (data.workoutType !== "IMPORTED") void track("share_cta_click", { workoutType: data.workoutType });
-          }}
+          onClick={() => void track("share_cta_click", { workoutType: data.workoutType })}
           className="mt-2 block rounded-2xl bg-zinc-900 px-4 py-4 text-center text-sm font-semibold text-white shadow-sm transition-colors hover:bg-zinc-800"
         >
           {t.share_cta} →

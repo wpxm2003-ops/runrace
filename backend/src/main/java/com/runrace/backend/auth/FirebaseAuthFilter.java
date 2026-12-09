@@ -9,6 +9,7 @@ import com.google.firebase.auth.FirebaseToken;
 import com.runrace.backend.auth.service.AccountExistsOtherProviderException;
 import com.runrace.backend.auth.service.FirebaseUserService;
 import com.runrace.backend.common.ApiException;
+import com.runrace.backend.common.ApiExceptionHandler;
 import com.runrace.backend.common.PathPatterns;
 import com.runrace.backend.observability.RequestIdFilter;
 import com.runrace.backend.observability.service.ErrorLogService;
@@ -21,7 +22,6 @@ import java.io.IOException;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,6 +29,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 모든 {@code /api/**} 요청(공개 경로 제외)에 Firebase ID 토큰 인증을 적용한다.
@@ -73,6 +74,7 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
   private final JwtService jwtService;
   private final ErrorLogService errorLogService;
   private final AppUserRepository appUserRepository;
+  private final ObjectMapper objectMapper;
 
   @Override
   protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -294,17 +296,13 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
     return code != null && INFRA_ERROR_CODES.contains(code);
   }
 
-  /** 같은 이메일 안내 — ApiExceptionHandler의 409 본문과 같은 모양(error·providers). */
+  /** 같은 이메일 안내 — ApiExceptionHandler와 같은 409 본문(record)을 그대로 직렬화한다. */
   private void accountExists(HttpServletResponse response, AccountExistsOtherProviderException e)
       throws IOException {
-    response.setStatus(409);
+    response.setStatus(e.status().value());
     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-    // 방식 이름은 서버가 정규화한 소문자 식별자(google·kakao 등)라 따옴표만 막으면 된다.
-    String providers = e.providers().stream()
-        .map(p -> "\"" + p.replaceAll("[^a-z0-9_.-]", "") + "\"")
-        .collect(Collectors.joining(","));
-    response.getWriter().write(
-        "{\"error\":\"" + AccountExistsOtherProviderException.CODE + "\",\"providers\":[" + providers + "]}");
+    objectMapper.writeValue(response.getWriter(), new ApiExceptionHandler.AccountExistsError(
+        e.code(), RequestIdFilter.current(), e.providers(), e.pendingSignupToken()));
   }
 
   private void unauthorized(HttpServletResponse response, String code) throws IOException {

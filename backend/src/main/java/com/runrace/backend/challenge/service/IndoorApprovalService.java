@@ -17,6 +17,7 @@ import com.runrace.backend.challenge.dto.RejectedApprovalResponse;
 import com.runrace.backend.challenge.service.ChallengeProgressService.ActiveMembership;
 import com.runrace.backend.event.WorkoutEvents;
 import com.runrace.backend.workout.domain.WorkoutSession;
+import com.runrace.backend.workout.domain.WorkoutType;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -314,7 +315,7 @@ public class IndoorApprovalService {
    * 가져온 기록에는 사진을 붙일 수 없지만(WorkoutMutationService) 그 전에 저장된 값이 있을 수 있어 비운다.
    */
   private static boolean isImported(WorkoutSession ws) {
-    return ws.getWorkoutType() == com.runrace.backend.workout.domain.WorkoutType.IMPORTED;
+    return ws.getWorkoutType() == WorkoutType.IMPORTED;
   }
 
   /** 여러 ChallengeWorkout의 투표를 한 번의 쿼리로 조회해 workoutId별로 묶는다(N+1 방지). */
