@@ -198,6 +198,31 @@ describe("가입 경로 보고", () => {
     expect(storedAcquisitionTouch()).toBeNull();
   });
 
+  it("A 진행 중 B를 거쳐 A가 다시 보내면, 처음 A가 끝나도 두 번째 A 요청 자리를 지우지 않는다", async () => {
+    visit("https://runrace.co.kr/?utm_source=blind");
+    const pending: Array<{ resolve: (v: unknown) => void; reject: (e: unknown) => void }> = [];
+    apiFetch.mockImplementation(
+      () => new Promise((resolve, reject) => pending.push({ resolve, reject })),
+    );
+
+    const firstA = reportAcquisition(user("u1"));
+    void reportAcquisition(user("u2"));
+    const secondA = reportAcquisition(user("u1"));
+    expect(apiFetch).toHaveBeenCalledTimes(3);
+
+    // 계정 전환으로 처음 A 요청은 멈춘다(StaleAuthError).
+    pending[0].reject(new Error("stale"));
+    await firstA;
+
+    // 두 번째 A 요청이 아직 진행 중이면 세 번째 호출은 그 요청을 기다린다.
+    expect(reportAcquisition(user("u1"))).toBe(secondA);
+    expect(apiFetch).toHaveBeenCalledTimes(3);
+
+    pending[1].resolve({});
+    pending[2].resolve({});
+    await secondA;
+  });
+
   it("동시에 여러 번 불러도 한 번만 보낸다", async () => {
     visit("https://runrace.co.kr/?utm_source=blind");
 

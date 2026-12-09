@@ -45,6 +45,32 @@ class WorkoutNotificationsTest {
   private final UUID runnerId = UUID.randomUUID();
   private final UUID recipientId = UUID.randomUUID();
 
+  /** 가져온 기록이 한 건이면 예전(항목마다 보내던 때)과 같은 문구·링크로 투표자마다 한 통. */
+  @Test
+  void singleImportApprovalUsesTheOriginalImportMessage() {
+    UUID otherVoter = UUID.randomUUID();
+
+    notifications.onImportApprovalsRequested(new WorkoutEvents.ImportApprovalsRequestedEvent(
+        42L, runnerId, List.of(recipientId, otherVoter), "민수", 1));
+
+    for (UUID voter : List.of(recipientId, otherVoter)) {
+      verify(pushService).sendLocalized(voter, "workout.import_approval_request.title",
+          "workout.import_approval_request.body", "민수", "/challenges/42");
+    }
+    verify(pushService, never()).sendLocalized(any(), any(), any(), any(), any(), any(), any());
+  }
+
+  /** 여러 건이면 같은 제목에 건수를 담은 본문({1})으로 투표자마다 한 통만. */
+  @Test
+  void multipleImportApprovalsSendOneCountedMessagePerVoter() {
+    notifications.onImportApprovalsRequested(new WorkoutEvents.ImportApprovalsRequestedEvent(
+        42L, runnerId, List.of(recipientId), null, 12));
+
+    verify(pushService).sendLocalized(recipientId, "workout.import_approval_request.title",
+        "workout.import_approval_request_multi.body", "", "12", "/challenges/42", null);
+    verify(pushService, never()).sendLocalized(any(), any(), any(), any(), any());
+  }
+
   @Test
   void sharedRaceParticipantGetsRaceNotificationInsteadOfRivalNotification() {
     when(rivalRepository.findUserIdsWhoHaveMeAsRival(runnerId)).thenReturn(List.of(recipientId));

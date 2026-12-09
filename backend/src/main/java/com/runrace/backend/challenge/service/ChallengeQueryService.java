@@ -143,7 +143,9 @@ public class ChallengeQueryService {
   public List<ChallengeWorkoutListItem> listWorkouts(Long challengeId) {
     requireChallenge(challengeId);
     String imported = WorkoutType.IMPORTED.name();
-    return challengeWorkoutRepository.findApprovedWorkoutListItems(challengeId).stream()
+    // 쿼리가 이미 IMPORTED를 뺀다. 그래도 한 번 더 거른다 — 개인정보처리방침이 걸린 노출이라 쿼리가
+    // 바뀌거나 다른 조회로 갈아 끼워져도 공개 목록에 가져온 기록이 새지 않게 하는 이중 방어다.
+    return challengeWorkoutRepository.findApprovedNonImportedWorkoutListItems(challengeId).stream()
         .filter(it -> !imported.equals(it.workoutType()))
         .toList();
   }

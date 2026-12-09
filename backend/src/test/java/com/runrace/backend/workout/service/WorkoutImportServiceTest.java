@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -43,6 +44,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -152,7 +154,7 @@ class WorkoutImportServiceTest {
     assertTrue(s.getImportedAt() != null);
 
     // 레이스 거리에는 바로 더하지 않고 실내런과 같은 구성원 승인을 거친다.
-    verify(indoorApprovalService).createPendingImportApprovals(eq(userId), eq(s), eq(10_000), any());
+    verify(indoorApprovalService).createPendingImportApprovals(eq(userId), eq(s), eq(10_000), any(), any());
     verify(shoeAttribution).attribute(s);
     verify(activityHistoryService).recordSelf(
         eq(userId), eq(ActivityAction.WORKOUT_IMPORTED), eq(ActivityTargetType.WORKOUT),
@@ -178,9 +180,14 @@ class WorkoutImportServiceTest {
 
     assertEquals(2, saved.size());
     assertEquals("b", outcome.latestImported().getExternalId());
-    // 레이스에는 구성원 승인 요청으로만 간다.
-    verify(indoorApprovalService, times(2))
-        .createPendingImportApprovals(eq(userId), any(), anyInt(), any());
+    // 레이스에는 구성원 승인 요청으로만 간다. 두 항목의 요청은 한 묶음에 모였다가, 저장을 다 마친 뒤
+    // 한 번에 발행된다(레이스당 푸시 한 통).
+    var requests = ArgumentCaptor.forClass(IndoorApprovalService.ImportApprovalRequests.class);
+    InOrder order = inOrder(indoorApprovalService);
+    order.verify(indoorApprovalService, times(2))
+        .createPendingImportApprovals(eq(userId), any(), anyInt(), any(), requests.capture());
+    order.verify(indoorApprovalService).publishImportApprovalRequests(userId, requests.getValue());
+    assertSame(requests.getAllValues().get(0), requests.getAllValues().get(1));
   }
 
   // ── 완전 중복(멱등) ──────────────────────────────────────────────────────
@@ -453,7 +460,7 @@ class WorkoutImportServiceTest {
     verify(workoutRepository, times(1)).findOverlapCandidates(eq(userId), any(), any(), any());
     verify(indoorApprovalService, times(2)).activeRacesForImport(eq(userId), any());
     verify(indoorApprovalService, times(3))
-        .createPendingImportApprovals(eq(userId), any(), anyInt(), any());
+        .createPendingImportApprovals(eq(userId), any(), anyInt(), any(), any());
     verify(shoeService, times(1)).startImportAttribution(userId);
     verify(shoeAttribution, times(3)).attribute(any());
     verify(shoeAttribution, times(1)).recount();
@@ -568,7 +575,7 @@ class WorkoutImportServiceTest {
     var outcome = service.importWorkouts(principal, req(item(SHEALTH, "a", hoursAgo(2), 30, 0)));
 
     assertTrue(saved.isEmpty());
-    verify(indoorApprovalService, never()).createPendingImportApprovals(any(), any(), anyInt(), any());
+    verify(indoorApprovalService, never()).createPendingImportApprovals(any(), any(), anyInt(), any(), any());
     assertEquals("INVALID_DISTANCE", outcome.response().skipped().get(0).reason());
   }
 

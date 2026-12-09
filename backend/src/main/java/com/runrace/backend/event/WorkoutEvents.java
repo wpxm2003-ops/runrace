@@ -7,17 +7,28 @@ import java.util.UUID;
 public final class WorkoutEvents {
   private WorkoutEvents() {}
 
-  /**
-   * 실내러닝(또는 가져온 워치 기록) 승인 요청 — 투표자들에게 푸시 발송용.
-   * {@code imported}면 러닝머신 기록이 아니라 Health Connect에서 가져온 기록이라 문구가 다르다.
-   */
+  /** 실내러닝(러닝머신) 승인 요청 — 투표자들에게 푸시 발송용. */
   public record IndoorRunPendingApprovalEvent(
       long challengeWorkoutId,
       long challengeId,
       UUID submitterUserId,
       List<UUID> voterUserIds,
+      String submitterNickname
+  ) {}
+
+  /**
+   * 가져온 워치·헬스 기록 승인 요청 — 가져오기 요청 한 번에 레이스당 한 건만 발행한다.
+   * 30일 백필처럼 여러 건을 한꺼번에 가져와도 투표자는 레이스마다 푸시를 한 번만 받는다.
+   *
+   * @param voterUserIds 그 레이스에서 이번에 만든 승인 대기들의 투표자 합집합
+   * @param count 그 레이스에 이번에 만든 승인 대기 수(1 이상)
+   */
+  public record ImportApprovalsRequestedEvent(
+      long challengeId,
+      UUID submitterUserId,
+      List<UUID> voterUserIds,
       String submitterNickname,
-      boolean imported
+      int count
   ) {}
 
   /** 실내러닝 전원 승인 완료 — 제출자에게 푸시 발송용. */

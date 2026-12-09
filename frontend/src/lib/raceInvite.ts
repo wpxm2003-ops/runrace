@@ -194,7 +194,9 @@ export function reportRaceInvite(user: User, now: number = Date.now()): Promise<
       // 다음 부팅 때 재시도
     })
     .finally(() => {
-      if (inFlight?.uid === user.uid) inFlight = null;
+      // uid가 아니라 이 요청인지로 비운다 — A 진행 중 B를 거쳐 A가 다시 보낸 요청의 자리를
+      // 처음 A 요청이 끝나며 지우면 세 번째 A 호출이 중복 전송된다.
+      if (inFlight?.promise === promise) inFlight = null;
     });
   inFlight = { uid: user.uid, promise };
   return promise;

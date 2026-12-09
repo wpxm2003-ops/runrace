@@ -1,7 +1,6 @@
 package com.runrace.backend.notification;
 
 import com.runrace.backend.activity.domain.UserTimeZones;
-import com.runrace.backend.config.PushAsyncConfig;
 import com.runrace.backend.event.WorkoutEvents;
 import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
 import com.runrace.backend.push.repository.SystemPushHistoryRepository;
@@ -18,7 +17,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -39,19 +37,36 @@ public class WorkoutNotifications {
   private final SystemPushHistoryRepository systemPushHistoryRepository;
   private final AppUserRepository appUserRepository;
 
-  @Async(PushAsyncConfig.PUSH_EXECUTOR)
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  @AsyncPushListener
   public void onIndoorRunPendingApproval(WorkoutEvents.IndoorRunPendingApprovalEvent event) {
     String name = event.submitterNickname() != null ? event.submitterNickname() : "";
     String link = NotificationLinks.challengeLink(event.challengeId());
-    String prefix = event.imported() ? "workout.import_approval_request" : "workout.approval_request";
     for (UUID voterId : event.voterUserIds()) {
-      pushService.sendLocalized(voterId, prefix + ".title", prefix + ".body", name, link);
+      pushService.sendLocalized(
+          voterId, "workout.approval_request.title", "workout.approval_request.body", name, link);
     }
   }
 
-  @Async(PushAsyncConfig.PUSH_EXECUTOR)
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  /**
+   * 가져온 기록 승인 요청 — 가져오기 요청 한 번에 레이스당 한 통. 한 건이면 예전과 같은 문구,
+   * 여러 건이면 건수를 담은 문구로 보낸다(30일 백필이 항목마다 푸시를 쏟지 않게).
+   */
+  @AsyncPushListener
+  public void onImportApprovalsRequested(WorkoutEvents.ImportApprovalsRequestedEvent event) {
+    String name = event.submitterNickname() != null ? event.submitterNickname() : "";
+    String link = NotificationLinks.challengeLink(event.challengeId());
+    String titleKey = "workout.import_approval_request.title";
+    for (UUID voterId : event.voterUserIds()) {
+      if (event.count() == 1) {
+        pushService.sendLocalized(voterId, titleKey, "workout.import_approval_request.body", name, link);
+      } else {
+        pushService.sendLocalized(voterId, titleKey, "workout.import_approval_request_multi.body",
+            name, String.valueOf(event.count()), link, null);
+      }
+    }
+  }
+
+  @AsyncPushListener
   public void onIndoorRunApproved(WorkoutEvents.IndoorRunApprovedEvent event) {
     pushService.sendLocalized(
         event.submitterUserId(), "workout.approved.title", "workout.approved.body", null);
@@ -62,8 +77,7 @@ public class WorkoutNotifications {
    * 같은 라이벌의 알림은 하루 1회로 제한한다. "하루"는 받는 사람의 시간대(users.time_zone) 기준
    * 자정부터다 — 서버 JVM 시간대로 자르면 해외 사용자는 현지 낮에 한도가 초기화된다.
    */
-  @Async(PushAsyncConfig.PUSH_EXECUTOR)
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  @AsyncPushListener
   public void onWorkoutSaved(WorkoutEvents.WorkoutSavedEvent event) {
     var toNotify = rivalRepository.findUserIdsWhoHaveMeAsRival(event.userId());
     String distanceKm = String.format("%.1f", event.distanceM() / 1000.0);
@@ -129,8 +143,7 @@ public class WorkoutNotifications {
    * 활성 신발이 교체 목표 거리에 도달하면 소유자에게 교체 권장 푸시를 보낸다.
    * 같은 신발에 대해서는 1회만 발송한다.
    */
-  @Async(PushAsyncConfig.PUSH_EXECUTOR)
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  @AsyncPushListener
   public void onShoeReplacementDue(WorkoutEvents.ShoeReplacementDueEvent event) {
     String pushType = "shoe_replace:" + event.shoeId();
     if (systemPushHistoryRepository.existsByUserIdAndPushType(event.userId(), pushType)) return;

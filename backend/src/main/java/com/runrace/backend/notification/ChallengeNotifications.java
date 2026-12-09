@@ -9,7 +9,6 @@ import com.runrace.backend.event.ChallengeEvents.RankOvertakeEvent;
 import com.runrace.backend.push.service.PushService;
 import com.runrace.backend.upload.ImageUploadService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -34,8 +33,7 @@ public class ChallengeNotifications {
   /** 풀별 변형 개수(messages*.properties의 challenge.milestone50.0~9 등과 일치). */
   private static final int VARIANTS = 10;
 
-  @Async(PushAsyncConfig.PUSH_EXECUTOR)
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  @AsyncPushListener
   public void onMilestoneReached(MilestoneReachedEvent event) {
     // 변형은 이벤트당 한 번만 골라(=모두 같은 문구) 각 수신자의 언어로 렌더링한다.
     String bodyKey = NotificationVariants.randomKey("challenge.milestone50.", VARIANTS);
@@ -45,8 +43,7 @@ public class ChallengeNotifications {
             userId, "challenge.milestone.title", bodyKey, event.achieverNickname(), link));
   }
 
-  @Async(PushAsyncConfig.PUSH_EXECUTOR)
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  @AsyncPushListener
   public void onChallengeEndedNoParticipants(ChallengeEndedNoParticipantsEvent event) {
     pushService.sendLocalized(
         event.creatorUserId(),
@@ -56,8 +53,7 @@ public class ChallengeNotifications {
         NotificationLinks.challengeLink(event.challengeId()));
   }
 
-  @Async(PushAsyncConfig.PUSH_EXECUTOR)
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  @AsyncPushListener
   public void onChallengeEnded(ChallengeEndedEvent event) {
     String bodyKey =
         event.winnerNickname() != null ? "challenge.ended.body" : "challenge.ended.body_no_winner";
@@ -73,8 +69,7 @@ public class ChallengeNotifications {
     imageUploadService.deleteAllPrivate(event.imageKeys());
   }
 
-  @Async(PushAsyncConfig.PUSH_EXECUTOR)
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  @AsyncPushListener
   public void onRankOvertake(RankOvertakeEvent event) {
     String bodyKey = NotificationVariants.randomKey("challenge.overtake.", VARIANTS);
     String link = NotificationLinks.challengeLink(event.challengeId());

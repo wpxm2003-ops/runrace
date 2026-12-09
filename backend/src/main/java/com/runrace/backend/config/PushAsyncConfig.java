@@ -18,7 +18,9 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
  * 커밋 후 푸시 알림 리스너({@code notification/*Notifications})를 요청 스레드에서 떼어 내는 전용 실행기.
  *
  * <p>예전에는 {@code AFTER_COMMIT} 리스너가 요청 스레드에서 그대로 돌아, 수신자별 DB 조회와 FCM 호출이
- * 끝날 때까지 운동 저장 같은 응답이 늦어졌다. 리스너는 {@code @Async(PUSH_EXECUTOR)}로 여기에 넘긴다.
+ * 끝날 때까지 운동 저장 같은 응답이 늦어졌다. 리스너는
+ * {@link com.runrace.backend.notification.AsyncPushListener @AsyncPushListener}(= {@code @Async(PUSH_EXECUTOR)}
+ * + {@code @TransactionalEventListener(AFTER_COMMIT)})를 붙여 여기에 넘긴다 — 두 애너테이션을 따로 붙이지 않는다.
  * 이벤트는 커밋 전에 값(UUID·문자열·리스트)으로 다 꺼내 담은 record라 다른 스레드에서 읽어도 지연 로딩이
  * 없고, 리스너가 쓰는 조회·쓰기는 각자 자체 트랜잭션으로 돈다(요청의 트랜잭션·AuthContext에 기대지 않음).
  *

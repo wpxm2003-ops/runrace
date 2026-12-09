@@ -1,11 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import type { User } from "firebase/auth";
 import {
   getAdminRetention,
   type AdminActiveUsers,
-  type AdminRetention,
   type AdminRetentionCell,
 } from "@/lib/api";
 import {
@@ -15,6 +13,7 @@ import {
   retentionRateLabel,
   visitCollectionDay,
 } from "@/lib/adminRetention";
+import { useAdminLoad } from "./useAdminLoad";
 
 function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
@@ -77,22 +76,7 @@ function RateCell({ cell }: { cell: AdminRetentionCell }) {
  * 대시보드 목록과 다른 엔드포인트라 따로 불러오고, 실패해도 목록 화면은 그대로 둔다.
  */
 export function RetentionSection({ user }: { user: User }) {
-  const [data, setData] = useState<AdminRetention | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    void getAdminRetention(user)
-      .then((result) => {
-        if (!cancelled) setData(result);
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [user]);
+  const { data, failed } = useAdminLoad(getAdminRetention, user);
 
   const collectionDay = data ? visitCollectionDay(data.visitCollectionStartDate, data.referenceDate) : 0;
 

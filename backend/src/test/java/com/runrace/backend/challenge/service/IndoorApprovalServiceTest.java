@@ -341,9 +341,13 @@ class IndoorApprovalServiceTest {
     when(challengeWorkoutRepository.findById(500L)).thenAnswer(inv -> Optional.of(saved.get()));
     when(challengeRepository.getRequiredForUpdate(11L)).thenReturn(open);
 
+    var requests = new IndoorApprovalService.ImportApprovalRequests();
     service.createPendingImportApprovals(
-        me.getId(), importedAt(JOINED.plusHours(1)), 5000, resolved(mine, List.of(mine)));
+        me.getId(), importedAt(JOINED.plusHours(1)), 5000, resolved(mine, List.of(mine)), requests);
+    service.publishImportApprovalRequests(me.getId(), requests);
 
+    // 바로 반영됐으니 승인 요청 푸시는 없다.
+    verify(eventPublisher, never()).publishEvent(any(WorkoutEvents.ImportApprovalsRequestedEvent.class));
     assertEquals(ApprovalStatus.APPROVED, saved.get().getApprovalStatus());
     verify(challengeProgressService)
         .applyDistanceToMember(eq(11L), eq(me.getId()), any(BigDecimal.class), any());
@@ -355,8 +359,8 @@ class IndoorApprovalServiceTest {
     Challenge c = ongoingRace();
     ChallengeMember mine = member(c, me, JOINED);
 
-    service.createPendingImportApprovals(
-        me.getId(), importedAt(JOINED.minusHours(1)), 5000, resolved(mine, List.of(mine)));
+    service.createPendingImportApprovals(me.getId(), importedAt(JOINED.minusHours(1)), 5000,
+        resolved(mine, List.of(mine)), new IndoorApprovalService.ImportApprovalRequests());
 
     verify(challengeWorkoutRepository, never()).save(any());
     verifyNoInteractions(eventPublisher);
@@ -375,13 +379,59 @@ class IndoorApprovalServiceTest {
           .approvalStatus(saved.getApprovalStatus()).build();
     });
 
+    var requests = new IndoorApprovalService.ImportApprovalRequests();
     service.createPendingImportApprovals(me.getId(), importedAt(JOINED.plusHours(1)), 5000,
-        resolved(mine, List.of(mine, member(c, friend, JOINED))));
+        resolved(mine, List.of(mine, member(c, friend, JOINED))), requests);
 
-    var captor = org.mockito.ArgumentCaptor.forClass(WorkoutEvents.IndoorRunPendingApprovalEvent.class);
+    // 항목마다 바로 보내지 않고 모았다가, 호출자가 저장을 마친 뒤 레이스당 한 번 보낸다.
+    verifyNoInteractions(eventPublisher);
+    service.publishImportApprovalRequests(me.getId(), requests);
+
+    var captor = org.mockito.ArgumentCaptor.forClass(WorkoutEvents.ImportApprovalsRequestedEvent.class);
     verify(eventPublisher).publishEvent(captor.capture());
-    assertTrue(captor.getValue().imported());
-    assertEquals(List.of(friend.getId()), captor.getValue().voterUserIds());
+    assertEquals(new WorkoutEvents.ImportApprovalsRequestedEvent(
+        10L, me.getId(), List.of(friend.getId()), "me", 1), captor.getValue());
+  }
+
+  /**
+   * 30일 백필처럼 같은 레이스에 여러 건을 가져오면 투표자에게 푸시를 레이스당 한 번만 보낸다. 투표자는
+   * 합집합이다 — 바꾸기로 진행 중 레이스를 다시 풀면 그 사이 들어온 구성원도 투표자가 된다.
+   */
+  @Test
+  void 같은_레이스에_여러_건을_가져오면_승인_요청은_레이스당_한_건이다() {
+    AppUser me = user("me");
+    AppUser friend = user("friend");
+    AppUser newcomer = user("newcomer");
+    Challenge c = ongoingRace();
+    Challenge other = Challenge.builder().id(20L).goalKm(BigDecimal.TEN)
+        .startAt(RACE_START).endAt(OffsetDateTime.now().plusDays(30)).build();
+    ChallengeMember mine = member(c, me, JOINED);
+    ChallengeMember mineInOther = member(other, me, JOINED);
+    when(challengeWorkoutRepository.save(any())).thenAnswer(inv -> {
+      ChallengeWorkout saved = inv.getArgument(0);
+      return ChallengeWorkout.builder().id(5L).challenge(saved.getChallenge())
+          .user(saved.getUser()).appliedDistanceM(saved.getAppliedDistanceM())
+          .approvalStatus(saved.getApprovalStatus()).build();
+    });
+    var requests = new IndoorApprovalService.ImportApprovalRequests();
+
+    service.createPendingImportApprovals(me.getId(), importedAt(JOINED.plusHours(1)), 5000, List.of(
+        new ChallengeProgressService.ActiveMembership(mine, List.of(mine, member(c, friend, JOINED))),
+        new ChallengeProgressService.ActiveMembership(
+            mineInOther, List.of(mineInOther, member(other, friend, JOINED)))), requests);
+    service.createPendingImportApprovals(me.getId(), importedAt(JOINED.plusHours(5)), 3000, List.of(
+        new ChallengeProgressService.ActiveMembership(mine, List.of(
+            mine, member(c, friend, JOINED), member(c, newcomer, JOINED.plusHours(2))))), requests);
+    service.publishImportApprovalRequests(me.getId(), requests);
+
+    var captor = org.mockito.ArgumentCaptor.forClass(WorkoutEvents.ImportApprovalsRequestedEvent.class);
+    verify(eventPublisher, org.mockito.Mockito.times(2)).publishEvent(captor.capture());
+    assertEquals(List.of(
+            new WorkoutEvents.ImportApprovalsRequestedEvent(
+                10L, me.getId(), List.of(friend.getId(), newcomer.getId()), "me", 2),
+            new WorkoutEvents.ImportApprovalsRequestedEvent(
+                20L, me.getId(), List.of(friend.getId()), "me", 1)),
+        captor.getAllValues());
   }
 
   /**
@@ -401,14 +451,15 @@ class IndoorApprovalServiceTest {
 
     service.createPendingImportApprovals(me.getId(), importedAt(JOINED.plusHours(1)), 5000, List.of(
         new ChallengeProgressService.ActiveMembership(finished, List.of(finished)),
-        new ChallengeProgressService.ActiveMembership(inEnded, List.of(inEnded))));
+        new ChallengeProgressService.ActiveMembership(inEnded, List.of(inEnded))),
+        new IndoorApprovalService.ImportApprovalRequests());
 
     verify(challengeWorkoutRepository, never()).save(any());
     verifyNoInteractions(eventPublisher);
   }
 
   @Test
-  void 실내런_승인_요청은_가져온_기록_표시가_없다() {
+  void 실내런은_레이스마다_바로_실내런_승인_요청을_보낸다() {
     AppUser me = user("me");
     AppUser friend = user("friend");
     Challenge c = race();
@@ -426,6 +477,7 @@ class IndoorApprovalServiceTest {
 
     var captor = org.mockito.ArgumentCaptor.forClass(WorkoutEvents.IndoorRunPendingApprovalEvent.class);
     verify(eventPublisher).publishEvent(captor.capture());
-    assertFalse(captor.getValue().imported());
+    assertEquals(new WorkoutEvents.IndoorRunPendingApprovalEvent(
+        6L, 10L, me.getId(), List.of(friend.getId()), "me"), captor.getValue());
   }
 }

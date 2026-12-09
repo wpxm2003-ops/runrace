@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.runrace.backend.challenge.domain.Challenge;
 import com.runrace.backend.challenge.domain.ChallengeWorkout;
+import com.runrace.backend.challenge.dto.ChallengeWorkoutListItem;
 import com.runrace.backend.support.PostgresJpaTestContext;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -19,7 +20,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 레이스 쪽 조회·잠금 쿼리를 실제 PostgreSQL에서 읽기 전용으로 실행한다 — 경품 이미지 키 수집,
- * 운동 링크 잠금 조회(투표·삭제 경로)와 그 뒤의 레이스 행 잠금 재조회.
+ * 운동 링크 잠금 조회(투표·삭제 경로)와 그 뒤의 레이스 행 잠금 재조회, 공개 반영 운동 목록.
  */
 @EnabledIfEnvironmentVariable(named = "RUNRACE_IT_DB_URL", matches = ".+")
 class ChallengeRepositoryPostgresTest {
@@ -109,6 +110,34 @@ class ChallengeRepositoryPostgresTest {
     assertFalse(db.isRowLockedElsewhere("challenge", race));
   }
 
+  /**
+   * 공개 반영 운동 목록은 SQL에서 가져온 기록(IMPORTED)을 뺀다 — 승인된 GPS·실내런만, 시작 시각 내림차순.
+   * 승인 대기 링크와 다른 레이스의 링크도 나오지 않는다.
+   */
+  @Test
+  void approvedWorkoutListExcludesImportedRecordsInSql() {
+    UUID runner = insertUser();
+    long race = insertChallenge(runner);
+    long otherRace = insertChallenge(runner);
+    long gps = insertWorkout(runner, "GPS", START.plusDays(1));
+    long indoor = insertWorkout(runner, "INDOOR", START.plusDays(2));
+    long imported = insertWorkout(runner, "IMPORTED", START.plusDays(3));
+    long pending = insertWorkout(runner, "GPS", START.plusDays(4));
+    insertLink(race, gps, runner);
+    insertLink(race, indoor, runner);
+    insertLink(race, imported, runner);
+    long pendingLink = insertLink(race, pending, runner);
+    jdbc.update("update challenge_workout set approval_status = 'PENDING' where id = ?", pendingLink);
+    insertLink(otherRace, insertWorkout(runner, "GPS", START.plusDays(5)), runner);
+
+    List<ChallengeWorkoutListItem> items =
+        db.inTx(s -> links.findApprovedNonImportedWorkoutListItems(race));
+
+    assertEquals(List.of("INDOOR", "GPS"),
+        items.stream().map(ChallengeWorkoutListItem::workoutType).toList());
+    assertEquals(List.of(runner, runner), items.stream().map(ChallengeWorkoutListItem::userId).toList());
+  }
+
   private UUID insertUser() {
     UUID id = UUID.randomUUID();
     jdbc.update("insert into users (id, firebase_uid, created_at, row_version) values (?, ?, ?, 0)",
@@ -124,13 +153,21 @@ class ChallengeRepositoryPostgresTest {
   }
 
   private long insertWorkout(UUID user) {
+    return insertWorkout(user, "GPS", START.plusDays(1));
+  }
+
+  /** IMPORTED는 출처 구분·가져온 시각이 함께 있어야 한다(V80 체크 제약). */
+  private long insertWorkout(UUID user, String type, OffsetDateTime startedAt) {
+    boolean imported = "IMPORTED".equals(type);
     return jdbc.queryForObject("""
         insert into workout_session (user_id, started_at, started_at_local, ended_at, duration_sec,
-          distance_m, calories, avg_pace_sec_per_km, path_json, workout_type)
-        values (?, ?, ?, ?, 3000, 10000, 650, 300, '[]'::jsonb, 'GPS')
+          distance_m, calories, avg_pace_sec_per_km, path_json, workout_type,
+          external_source, imported_at)
+        values (?, ?, ?, ?, 3000, 10000, 650, 300, '[]'::jsonb, ?, ?, ?)
         returning id
-        """, Long.class, user, START.plusDays(1), START.plusDays(1).plusHours(9).toLocalDateTime(),
-        START.plusDays(1).plusMinutes(50));
+        """, Long.class, user, startedAt, startedAt.plusHours(9).toLocalDateTime(),
+        startedAt.plusMinutes(50), type,
+        imported ? "HEALTH_CONNECT" : null, imported ? startedAt.plusDays(1) : null);
   }
 
   private long insertLink(long challengeId, long workoutId, UUID user) {

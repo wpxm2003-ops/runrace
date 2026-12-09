@@ -4,7 +4,7 @@ import com.runrace.backend.common.ApiException;
 import com.runrace.backend.common.ForbiddenTextChars;
 import com.runrace.backend.common.KstTime;
 import com.runrace.backend.crew.repository.CrewJoinRequestRepository;
-import java.time.LocalDate;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Set;
 import java.util.UUID;
@@ -12,8 +12,9 @@ import java.util.UUID;
 /**
  * 크루 서비스들이 함께 쓰는 규칙값과 판정. 생성·수정(CrewService), 신청(CrewApplicationService),
  * 조회(CrewQueryService·CrewInsightsReader)가 같은 값을 각자 복사하면 한쪽만 바뀌어 어긋난다.
+ * 크루 밖에서는 월간 보드 경계({@link #monthStartKst(Instant)})만 쓴다(운동 성과의 크루 순위).
  */
-final class CrewRules {
+public final class CrewRules {
   private CrewRules() {}
 
   /** 크루 프로필 이미지 최대 장수. */
@@ -50,8 +51,17 @@ final class CrewRules {
     return text;
   }
 
-  /** 월간 보드 경계의 단일 기준 — 기존 운동일 집계와 동일하게 이번 달 1일 00:00 KST. */
+  /** 지금 기준 {@link #monthStartKst(Instant)}. */
   static OffsetDateTime monthStartKst() {
-    return LocalDate.now(KstTime.ZONE).withDayOfMonth(1).atStartOfDay(KstTime.ZONE).toOffsetDateTime();
+    return monthStartKst(Instant.now());
+  }
+
+  /**
+   * 월간 보드 경계의 단일 기준 — 기존 운동일 집계와 동일하게 {@code now}가 속한 달 1일 00:00 KST.
+   * 크루 성과(AchievementService)도 이 경계를 써야 크루 월간 보드와 순위가 맞는다.
+   */
+  public static OffsetDateTime monthStartKst(Instant now) {
+    return now.atZone(KstTime.ZONE).toLocalDate()
+        .withDayOfMonth(1).atStartOfDay(KstTime.ZONE).toOffsetDateTime();
   }
 }

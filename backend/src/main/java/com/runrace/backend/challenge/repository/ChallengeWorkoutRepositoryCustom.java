@@ -20,8 +20,10 @@ public interface ChallengeWorkoutRepositoryCustom {
   /**
    * 승인된 반영 운동 목록 — 거리·시간 등 스칼라만 projection한다.
    * 엔티티(특히 대용량 path_json GPS 트랙)를 로딩하지 않아 전체 공개·대량 조회에도 안전하다.
+   * 가져온 기록(IMPORTED)은 SQL에서 뺀다 — 공개 목록에 개별 기록이 나가면 안 된다
+   * ({@link com.runrace.backend.challenge.service.ChallengeQueryService#listWorkouts}).
    */
-  List<ChallengeWorkoutListItem> findApprovedWorkoutListItems(Long challengeId);
+  List<ChallengeWorkoutListItem> findApprovedNonImportedWorkoutListItems(Long challengeId);
 
   /** 레이스에 반영된 운동 — 상태 필터. 시작일 내림차순 정렬이 계약에 포함된다. */
   List<ChallengeWorkout> findAllByChallengeIdAndApprovalStatus(
