@@ -32,7 +32,7 @@ export function updateNickname(user: User, nickname: string): Promise<MeResponse
 
 export function updatePreferences(
   user: User,
-  preferences: { langCd?: string; timeZone?: string },
+  preferences: { langCd?: string; timeZone?: string; distanceUnit?: "km" | "mi" },
 ): Promise<MeResponse> {
   return apiFetch<MeResponse>("/api/me/preferences", {
     method: "PATCH",

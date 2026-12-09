@@ -54,5 +54,5 @@ public final class WorkoutEvents {
    * 활성 신발 누적 거리가 교체 목표에 도달 — 소유자에게 교체 권장 푸시 발송용.
    * 신발당 1회만 발송한다(system_push_history로 중복 차단).
    */
-  public record ShoeReplacementDueEvent(UUID userId, long shoeId, String shoeName, String totalKm) {}
+  public record ShoeReplacementDueEvent(UUID userId, long shoeId, String shoeName, long totalM) {}
 }

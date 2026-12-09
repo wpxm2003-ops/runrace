@@ -351,7 +351,7 @@ class ShoeServiceTest {
       assertEquals(userId, event.userId());
       assertEquals(1L, event.shoeId());
       assertEquals("애정템", event.shoeName());
-      assertEquals("500", event.totalKm());
+      assertEquals(500_400L, event.totalM());
     }
   }
 
@@ -376,11 +376,11 @@ class ShoeServiceTest {
           .endedAt(start.plusMinutes(30)).distanceM(distanceM).pathJson("[]").build();
     }
 
-    private List<String> publishedTotals() {
+    private List<Long> publishedTotals() {
       ArgumentCaptor<WorkoutEvents.ShoeReplacementDueEvent> captor =
           ArgumentCaptor.forClass(WorkoutEvents.ShoeReplacementDueEvent.class);
       verify(eventPublisher, org.mockito.Mockito.atLeast(0)).publishEvent(captor.capture());
-      return captor.getAllValues().stream().map(WorkoutEvents.ShoeReplacementDueEvent::totalKm).toList();
+      return captor.getAllValues().stream().map(WorkoutEvents.ShoeReplacementDueEvent::totalM).toList();
     }
 
     @Test void 활성_신발은_한_번만_찾고_누적은_처음_한_번만_합산한다() {
@@ -400,7 +400,7 @@ class ShoeServiceTest {
       verify(shoeRepository, times(1)).findByUser_IdAndActiveTrue(userId);
       verify(workoutSessionRepository, times(1)).sumDistanceByShoeId(1L);
       // 항목마다 합산했다면 496 → 502 → 507: 목표(500km)를 넘은 두 번 알린다.
-      assertEquals(List.of("502", "507"), publishedTotals());
+      assertEquals(List.of(502_000L, 507_000L), publishedTotals());
     }
 
     @Test void 등록_전에_뛴_운동은_귀속하지_않고_합산도_하지_않는다() {

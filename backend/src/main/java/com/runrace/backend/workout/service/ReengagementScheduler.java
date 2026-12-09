@@ -7,14 +7,13 @@ import com.runrace.backend.goal.service.WeeklyGoalService;
 import com.runrace.backend.observability.service.ErrorLogService;
 import com.runrace.backend.observability.service.SchedulerGuard;
 import com.runrace.backend.push.repository.SystemPushHistoryRepository;
+import com.runrace.backend.push.service.PushDistance;
 import com.runrace.backend.push.service.PushService;
 import com.runrace.backend.user.repository.AppUserRepository;
 import com.runrace.backend.user.repository.AppUserRepository.InactiveSignupCandidate;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository.ReengageCandidate;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository.UserLastWorkoutDate;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -163,16 +162,8 @@ public class ReengagementScheduler {
     pushService.sendLocalized(
         userId, "reengage.streak_risk.title",
         distance ? "reengage.streak_risk.body_goal_distance" : "reengage.streak_risk.body_goal_runs",
-        streakArg, distance ? remainingKm(r.amount()) : String.valueOf(r.amount()),
+        streakArg, distance ? PushDistance.tenthsUp(r.amount()) : String.valueOf(r.amount()),
         LINK_INDOOR, TYPE_STREAK_RISK);
-  }
-
-  /** 남은 거리(m) → km 문자열. 0.1km 단위로 올려 "이만큼 뛰면 채운다"가 거짓이 되지 않게 한다(예: 6.8, 7). */
-  static String remainingKm(long meters) {
-    return BigDecimal.valueOf(meters)
-        .divide(BigDecimal.valueOf(1000), 1, RoundingMode.CEILING)
-        .stripTrailingZeros()
-        .toPlainString();
   }
 
   /** 한 사용자 발송 실패가 배치 전체를 중단시키지 않도록 격리한다. */

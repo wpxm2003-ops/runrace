@@ -14,6 +14,7 @@ import com.runrace.backend.goal.domain.WeeklyGoalType;
 import com.runrace.backend.goal.service.WeeklyGoalService;
 import com.runrace.backend.observability.service.ErrorLogService;
 import com.runrace.backend.push.repository.SystemPushHistoryRepository;
+import com.runrace.backend.push.service.PushDistance;
 import com.runrace.backend.push.service.PushService;
 import com.runrace.backend.user.repository.AppUserRepository;
 import com.runrace.backend.user.repository.AppUserRepository.InactiveSignupCandidate;
@@ -267,7 +268,7 @@ class ReengagementSchedulerTest {
 
       verify(pushService).sendLocalized(
           eq(userId), eq("reengage.streak_risk.title"), eq("reengage.streak_risk.body_goal_distance"),
-          eq("6"), eq("6.8"), eq("/workout/indoor"), eq("streak_risk"));
+          eq("6"), eq(PushDistance.tenthsUp(6_750)), eq("/workout/indoor"), eq("streak_risk"));
     }
 
     @Test void 주간_횟수목표를_못채웠으면_남은_횟수를_본문에_넣는다() {
@@ -311,10 +312,4 @@ class ReengagementSchedulerTest {
     }
   }
 
-  @Test void 남은_거리는_0_1km_단위로_올림하고_끝자리_0은_뺀다() {
-    org.junit.jupiter.api.Assertions.assertEquals("6.8", ReengagementScheduler.remainingKm(6_750));
-    org.junit.jupiter.api.Assertions.assertEquals("7", ReengagementScheduler.remainingKm(7_000));
-    org.junit.jupiter.api.Assertions.assertEquals("0.1", ReengagementScheduler.remainingKm(1));
-    org.junit.jupiter.api.Assertions.assertEquals("12.5", ReengagementScheduler.remainingKm(12_450));
-  }
 }

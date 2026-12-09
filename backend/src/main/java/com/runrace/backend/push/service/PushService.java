@@ -8,6 +8,7 @@ import com.google.firebase.messaging.MessagingErrorCode;
 import com.google.firebase.messaging.Notification;
 import com.google.firebase.messaging.WebpushConfig;
 import com.google.firebase.messaging.WebpushNotification;
+import com.runrace.backend.common.DistanceUnit;
 import com.runrace.backend.common.SupportedLanguages;
 import com.runrace.backend.observability.service.ErrorLogService;
 import com.runrace.backend.push.domain.DeviceToken;
@@ -62,9 +63,12 @@ public class PushService {
     send(userId, titleKey, bodyKey, link, pushType, arg);
   }
 
-  /** {0}=arg0, {1}=arg1 두 인자 치환 — 라이벌 알림 등 복수 인자 메시지용. */
+  /**
+   * {0}=arg0, {1}=arg1 두 인자 치환 — 라이벌 알림 등 복수 인자 메시지용.
+   * arg1이 {@link PushDistance}면 받는 사람의 거리 단위·언어로 숫자와 단위를 함께 렌더한다.
+   */
   public void sendLocalized(UUID userId, String titleKey, String bodyKey,
-      String arg0, String arg1, String link, String pushType) {
+      String arg0, Object arg1, String link, String pushType) {
     send(userId, titleKey, bodyKey, link, pushType, arg0, arg1);
   }
 
@@ -72,7 +76,7 @@ public class PushService {
    * 발송 코어 — 가드·로케일·렌더·전송·이력 저장을 한 곳에 모은다.
    * title은 첫 인자({0})만, body는 모든 인자({0},{1},…)를 치환한다.
    */
-  private void send(UUID userId, String titleKey, String bodyKey, String link, String pushType, String... args) {
+  private void send(UUID userId, String titleKey, String bodyKey, String link, String pushType, Object... args) {
     if (FirebaseApp.getApps().isEmpty()) return;
     // 수신 선호와 언어를 한 번에 읽는다(예전에는 수신 선호 2번 + 언어 1번, 수신자당 3쿼리).
     PushRecipient recipient =
@@ -80,8 +84,11 @@ public class PushService {
     // 알림을 끈 사용자에게는 모든 푸시(이벤트·리텐션)를 보내지 않는다.
     if (!recipient.pushEnabled()) return;
     Locale locale = Locale.forLanguageTag(SupportedLanguages.normalizeOrDefault(recipient.langCd()));
-    String title = render(titleKey, locale, args.length > 0 ? args[0] : null);
-    String body = render(bodyKey, locale, args);
+    DistanceUnit unit = DistanceUnit.orDefault(recipient.distanceUnit());
+    String[] texts = new String[args.length];
+    for (int i = 0; i < args.length; i++) texts[i] = argText(args[i], locale, unit);
+    String title = render(titleKey, locale, texts.length > 0 ? texts[0] : null);
+    String body = render(bodyKey, locale, texts);
     int sent = sendToUserTokens(userId, title, body, link, analyticsType(pushType, titleKey));
     // 토큰이 없어 실제로 한 건도 접수되지 않았으면 이력을 남기지 않는다.
     if (pushType != null && sent > 0) {
@@ -105,6 +112,14 @@ public class PushService {
     return titleKey.endsWith(TITLE_SUFFIX)
         ? titleKey.substring(0, titleKey.length() - TITLE_SUFFIX.length())
         : titleKey;
+  }
+
+  /** 자리표시자 값 — 거리는 받는 사람 단위로 "5.2 km"/"3.2 mi"처럼(표기는 언어별 push.distance.*), 그 밖은 그대로. */
+  private String argText(Object arg, Locale locale, DistanceUnit unit) {
+    if (arg instanceof PushDistance distance) {
+      return render("push.distance." + unit.code(), locale, distance.number(unit));
+    }
+    return arg != null ? arg.toString() : null;
   }
 
   /**

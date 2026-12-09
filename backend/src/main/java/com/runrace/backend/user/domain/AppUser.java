@@ -60,6 +60,10 @@ public class AppUser {
   @Column(name = "time_zone", nullable = false, length = 64)
   private String timeZone = "Asia/Seoul";
 
+  /** 거리 단위 선호(km/mi). 앱이 아직 알려 주지 않았으면 null — 푸시는 km로 보낸다. */
+  @Column(name = "distance_unit", length = 2)
+  private String distanceUnit;
+
   /**
    * 푸시 알림 수신 선호. 기본 false — 알림을 허용해 '첫' 디바이스 토큰이 등록되는 시점에 true로 전환된다
    * (DeviceTokenService). 끄면 모든 푸시(이벤트·리텐션)를 보내지 않는다.
@@ -117,6 +121,10 @@ public class AppUser {
 
   public void changeTimeZone(String timeZone) {
     this.timeZone = timeZone;
+  }
+
+  public void changeDistanceUnit(String distanceUnit) {
+    this.distanceUnit = distanceUnit;
   }
 
   /** 푸시 알림 수신 선호 변경(내정보 토글). */

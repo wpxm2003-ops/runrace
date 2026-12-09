@@ -70,7 +70,7 @@ public class AuthController {
   public ResponseEntity<MeResponse> updatePreferences(
       AuthPrincipal principal, @RequestBody PreferencesUpdateRequest body) {
     AppUser user = accountService.updatePreferences(
-        principal.userId(), body.langCd(), body.timeZone());
+        principal.userId(), body.langCd(), body.timeZone(), body.distanceUnit());
     return ResponseEntity.ok(MeResponse.from(user));
   }
 
