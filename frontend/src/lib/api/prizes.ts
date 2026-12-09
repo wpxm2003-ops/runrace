@@ -48,21 +48,23 @@ export async function fetchPrizeImageObjectUrl(
   user: User,
 ): Promise<string> {
   // 토큰을 받기 전·후(= 전송 직전)에 인증 세대를 확인한다 — 로그아웃 중이면 이전 계정 토큰으로 보내지 않는다.
-  const guard = authGuard(user);
-  const token = await guard(user.getIdToken());
+  const checkAuth = authGuard(user);
+  const token = await user.getIdToken();
+  checkAuth();
   // 응답을 기다리는 사이 로그아웃·계정 전환이 있었으면 이전 계정의 이미지를 띄우거나 401로
   // 로그인 화면을 열지 않는다(StaleAuthError — 호출부가 조용히 무시한다).
-  const res = await guard(
-    fetch(apiUrl(`/api/challenges/${challengeId}/prizes/${rank}/image`), {
-      headers: { Authorization: `Bearer ${token}` },
-    }),
-  );
+  const res = await fetch(apiUrl(`/api/challenges/${challengeId}/prizes/${rank}/image`), {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  checkAuth();
   if (!res.ok) {
     // 상태 코드를 담아 던진다 — 401은 호출부에서 handleAuthFailure로 로그인 유도.
     // 본문을 읽는 사이 로그아웃·계정 전환이 있었으면 401을 로그인 유도로 넘기지 않는다.
-    const text = await guard(res.text().catch(() => ""));
+    const text = await res.text().catch(() => "");
+    checkAuth();
     throw new ApiError(res.status, `prize_image ${res.status}: ${text}`);
   }
-  const blob = await guard(res.blob());
+  const blob = await res.blob();
+  checkAuth();
   return URL.createObjectURL(blob);
 }

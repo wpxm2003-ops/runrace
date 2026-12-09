@@ -286,6 +286,27 @@ class WorkoutImportServiceTest {
     assertTrue(outcome.response().conflicts().isEmpty());
   }
 
+  /**
+   * 기존 기록이 완주를 만든 레이스 — 그 기록을 지우면 완주가 풀린다. 승인 대기를 지우기 전에 만들면 그
+   * 레이스는 완주라 건너뛰어 대체 기록이 레이스에 들어가지 않는다. 지운 뒤 레이스를 풀어 승인 대기를 만든다.
+   */
+  @Test
+  void 바꾸기는_기존_기록을_지운_뒤_진행_중_레이스를_풀어_승인_대기를_만든다() {
+    OffsetDateTime start = hoursAgo(2);
+    when(workoutRepository.findOverlapCandidates(eq(userId), any(), any(), any())).thenReturn(List.of(
+        new Candidate(7L, start, start.plusMinutes(50), 10_000, WorkoutType.GPS)));
+
+    service.importWorkouts(principal, req(
+        replacing(item(SHEALTH, "hc-1", start, 50, 10_000), List.of(7L))));
+
+    InOrder order = inOrder(workoutMutationService, indoorApprovalService);
+    order.verify(workoutMutationService).replaceWith(principal, 7L, 100L);
+    order.verify(indoorApprovalService).activeRacesForImport(eq(userId), any());
+    order.verify(indoorApprovalService)
+        .createPendingImportApprovals(eq(userId), any(), eq(10_000), any(), any());
+    verify(indoorApprovalService, times(1)).activeRacesForImport(eq(userId), any());
+  }
+
   /** 성과 판정용 순증가분 — 새로 저장한 기록 합에서 바꾸기로 지운 기록을 뺀다. */
   @Test
   void 누적_성과용_순증가분은_바꾸기로_지운_기록을_뺀다() {
@@ -455,10 +476,10 @@ class WorkoutImportServiceTest {
     assertEquals(new AchievementService.Added(10_200 - 10_000 + 5_000 + 4_000, 2), outcome.added());
     verify(workoutMutationService).replaceWith(principal, 7L, 100L);
 
-    // 조회는 요청 전체에 한 번씩. 레이스는 첫 저장 때 풀고, 바꾸기로 기록을 지운 뒤 한 번 더 푼다.
+    // 조회는 요청 전체에 한 번씩. 레이스는 첫 승인 대기를 만들 때 푼다 — 첫 항목이 바꾸기라 지운 뒤 한 번.
     verify(workoutRepository, times(1)).findExternalKeys(eq(userId), any());
     verify(workoutRepository, times(1)).findOverlapCandidates(eq(userId), any(), any(), any());
-    verify(indoorApprovalService, times(2)).activeRacesForImport(eq(userId), any());
+    verify(indoorApprovalService, times(1)).activeRacesForImport(eq(userId), any());
     verify(indoorApprovalService, times(3))
         .createPendingImportApprovals(eq(userId), any(), anyInt(), any(), any());
     verify(shoeService, times(1)).startImportAttribution(userId);

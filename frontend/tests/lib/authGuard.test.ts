@@ -16,24 +16,15 @@ afterEach(() => {
 });
 
 describe("authGuard", () => {
-  it("인증이 그대로면 값을 그대로 넘긴다", async () => {
-    const guard = authGuard(user);
-    await expect(guard(Promise.resolve(42))).resolves.toBe(42);
+  it("인증이 그대로면 다시 확인해도 통과한다", () => {
+    const checkAuth = authGuard(user);
+    expect(() => checkAuth()).not.toThrow();
   });
 
-  it("기다리는 사이 로그아웃이 시작되고 값이 오면 StaleAuthError로 멈춘다", async () => {
-    const guard = authGuard(user);
-    const pending = guard(Promise.resolve("late"));
+  it("만든 뒤 로그아웃이 시작되면 다시 확인할 때 StaleAuthError를 던진다", () => {
+    const checkAuth = authGuard(user);
     beginLogout();
-    await expect(pending).rejects.toBeInstanceOf(StaleAuthError);
-  });
-
-  it("기다리는 사이 로그아웃이 시작돼도 거부는 원래 오류 그대로 나온다", async () => {
-    const original = new TypeError("network down");
-    const guard = authGuard(user);
-    const pending = guard(Promise.reject(original));
-    beginLogout();
-    await expect(pending).rejects.toBe(original);
+    expect(() => checkAuth()).toThrow(StaleAuthError);
   });
 
   it("만들 때 이미 로그아웃 중이면 바로 StaleAuthError를 던진다", () => {

@@ -1,4 +1,5 @@
 import type { User } from "firebase/auth";
+import { clearBannerRowsCache } from "@/lib/healthConnectBannerCache";
 import { anonymousFetch, apiFetch, uploadMultipart } from "./client";
 import type {
   CreateWorkoutResponse,
@@ -33,8 +34,17 @@ export function fetchWorkout(id: number, user: User) {
   return apiFetch<WorkoutDetail>(`/api/workouts/${id}`, { user });
 }
 
+/**
+ * 내 운동 기록을 더하거나 지우는 요청 — 끝나면(실패 포함) Health Connect 배너 목록 캐시를 비운다.
+ * 배너의 "새 기록·이미 있음·충돌" 분류가 서버의 내 기록에 달려 있어서다. 실패해도 비우는 건
+ * 서버는 저장했는데 응답만 끊긴 경우가 있어서다.
+ */
+function changingWorkouts<T>(request: Promise<T>): Promise<T> {
+  return request.finally(clearBannerRowsCache);
+}
+
 export function createWorkout(body: WorkoutCreateBody, user: User) {
-  return apiFetch<CreateWorkoutResponse>("/api/workouts", { method: "POST", user, body });
+  return changingWorkouts(apiFetch<CreateWorkoutResponse>("/api/workouts", { method: "POST", user, body }));
 }
 
 /** GPS 운동 시작 버튼을 누른 시점을 활동 이력에 기록한다. */
@@ -44,12 +54,12 @@ export function recordWorkoutStart(user: User) {
 
 /** 정적 export 환경에서 DELETE가 막히는 경우가 있어 POST .../delete 를 사용한다. */
 export function deleteWorkout(id: number, user: User) {
-  return apiFetch<void>(`/api/workouts/${id}/delete`, { method: "POST", user });
+  return changingWorkouts(apiFetch<void>(`/api/workouts/${id}/delete`, { method: "POST", user }));
 }
 
 /** 실내러닝 등록. GPS와 마찬가지로 성과를 함께 돌려준다(PB는 GPS 전용이라 항상 null). */
 export function createIndoorRun(body: IndoorRunCreateBody, user: User) {
-  return apiFetch<CreateWorkoutResponse>("/api/workouts/indoor", { method: "POST", user, body });
+  return changingWorkouts(apiFetch<CreateWorkoutResponse>("/api/workouts/indoor", { method: "POST", user, body }));
 }
 
 /** Health Connect 가져오기 미리보기 — 저장하지 않고 항목별 분류만 받는다. */
@@ -63,11 +73,13 @@ export function previewWorkoutImport(items: WorkoutImportItem[], user: User) {
 
 /** Health Connect 가져오기(배치·멱등). 한 번에 최대 100건. */
 export function importWorkouts(items: WorkoutImportItem[], user: User) {
-  return apiFetch<WorkoutImportResponse>("/api/workouts/import", {
-    method: "POST",
-    user,
-    body: { items },
-  });
+  return changingWorkouts(
+    apiFetch<WorkoutImportResponse>("/api/workouts/import", {
+      method: "POST",
+      user,
+      body: { items },
+    }),
+  );
 }
 
 /** 실내러닝 승인/거부 투표. */

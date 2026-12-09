@@ -165,6 +165,26 @@ class PushServiceTest {
       }
     }
 
+    @Test void 앞_인자에_든_자리표시자는_뒤_인자로_바꾸지_않는다() throws Exception {
+      try (MockedStatic<FirebaseApp> app = appConfigured();
+           MockedStatic<FirebaseMessaging> fm = mockStatic(FirebaseMessaging.class)) {
+        fm.when(FirebaseMessaging::getInstance).thenReturn(firebaseMessaging);
+        when(appUserRepository.findPushRecipient(userId)).thenReturn(Optional.of(new PushRecipient(true, "ko")));
+        when(messageSource.getMessage(eq("t"), any(), any(Locale.class))).thenReturn("{0}님 알림");
+        when(messageSource.getMessage(eq("b"), any(), any(Locale.class))).thenReturn("{0}님 기록 {1}건 {2}");
+        when(deviceTokenRepository.findAllByUserId(userId)).thenReturn(List.of(token("android", "tok1")));
+        when(firebaseMessaging.send(any(Message.class))).thenReturn("msg-1");
+
+        service.sendLocalized(userId, "t", "b", "Runner{1}$1", "3", "/link", "some_type");
+
+        ArgumentCaptor<SystemPushHistory> captor = ArgumentCaptor.forClass(SystemPushHistory.class);
+        verify(pushHistoryWriter).write(captor.capture());
+        assertEquals("Runner{1}$1님 알림", captor.getValue().getTitle());
+        // 인자가 없는 {2}는 그대로 둔다(예전과 같다).
+        assertEquals("Runner{1}$1님 기록 3건 {2}", captor.getValue().getBody());
+      }
+    }
+
     @Test void pushType없으면_이력저장안함() throws Exception {
       try (MockedStatic<FirebaseApp> app = appConfigured();
            MockedStatic<FirebaseMessaging> fm = mockStatic(FirebaseMessaging.class)) {
