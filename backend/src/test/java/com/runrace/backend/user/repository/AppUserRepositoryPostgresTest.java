@@ -16,6 +16,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -41,37 +42,38 @@ class AppUserRepositoryPostgresTest {
     jdbc = db.jdbc();
   }
 
-  // ── 이메일 병합 대상 ─────────────────────────────────────────────
+  // ── 같은 이메일 활성 계정(다른 방식 계정 안내용) ──────────────────────
 
-  /** 같은 이메일 행이 여럿이어도(미검증 이메일 가입) 단건 조회가 터지지 않고 가장 먼저 가입한 활성 계정을 고른다. */
-  @Test
-  void mergeTargetIsTheOldestActiveAccountAmongDuplicates() {
-    // 탈퇴 계정은 실제로는 이메일이 지워지지만, 남아 있어도 병합 대상이 되면 안 된다.
-    insertUser("dup@x.com", T0, T0.plusDays(1));
-    UUID oldestActive = insertUser("dup@x.com", T0.plusHours(1), null);
-    insertUser("dup@x.com", T0.plusHours(2), null);
-    insertUser("other@x.com", T0.minusDays(1), null);
-
-    assertEquals(oldestActive, repository.findMergeTargetByEmail("dup@x.com").orElseThrow().getId());
-    assertEquals(oldestActive, db.inTx(s ->
-        repository.findMergeTargetByEmailForUpdate("dup@x.com").orElseThrow().getId()));
-    // 탈퇴 계정만 남은 이메일은 병합 대상이 없다.
-    jdbc.update("update users set withdrawn_at = ? where email = 'dup@x.com'", T0.plusDays(2));
-    assertTrue(repository.findMergeTargetByEmail("dup@x.com").isEmpty());
-    assertTrue(db.inTx(s -> repository.findMergeTargetByEmailForUpdate("dup@x.com")).isEmpty());
+  private List<UUID> activeIds(String email) {
+    return repository.findActiveByEmailOldestFirst(email, PageRequest.ofSize(20)).stream()
+        .map(AppUser::getId).toList();
   }
 
-  /** 가입 시각이 같으면 id 순 — 호출마다 다른 계정을 고르지 않는다. */
+  /** 같은 이메일 행이 여럿이어도 활성 계정만 가입 순으로 준다. */
+  @Test
+  void sameEmailAccountsAreActiveOnlyOldestFirst() {
+    // 탈퇴 계정은 실제로는 이메일이 지워지지만, 남아 있어도 안내 대상이 되면 안 된다.
+    insertUser("dup@x.com", T0, T0.plusDays(1));
+    UUID oldestActive = insertUser("dup@x.com", T0.plusHours(1), null);
+    UUID newer = insertUser("dup@x.com", T0.plusHours(2), null);
+    insertUser("other@x.com", T0.minusDays(1), null);
+
+    assertEquals(List.of(oldestActive, newer), activeIds("dup@x.com"));
+    jdbc.update("update users set withdrawn_at = ? where email = 'dup@x.com'", T0.plusDays(2));
+    assertTrue(activeIds("dup@x.com").isEmpty());
+  }
+
+  /** 가입 시각이 같으면 id 순 — 호출마다 순서가 바뀌지 않는다. */
   @Test
   void tieOnCreatedAtIsBrokenById() {
     insertUser("tie@x.com", T0, null);
     insertUser("tie@x.com", T0, null);
     // uuid 정렬 기준은 DB(바이트 순)라 자바 UUID.compareTo와 다를 수 있다 — DB가 고른 값과 비교한다.
-    UUID expected = jdbc.queryForObject(
-        "select id from users where email = 'tie@x.com' order by id limit 1", UUID.class);
+    List<UUID> expected = jdbc.queryForList(
+        "select id from users where email = 'tie@x.com' order by id", UUID.class);
 
     for (int i = 0; i < 3; i++) {
-      assertEquals(expected, repository.findMergeTargetByEmail("tie@x.com").orElseThrow().getId());
+      assertEquals(expected, activeIds("tie@x.com"));
     }
   }
 
@@ -80,28 +82,13 @@ class AppUserRepositoryPostgresTest {
   void matchIsExactCase() {
     insertUser("runner@x.com", T0, null);
 
-    assertTrue(repository.findMergeTargetByEmail("Runner@x.com").isEmpty());
-    assertTrue(repository.findMergeTargetByEmail("runner@x.com").isPresent());
+    assertTrue(activeIds("Runner@x.com").isEmpty());
+    assertEquals(1, activeIds("runner@x.com").size());
   }
 
-  /** 잠금 조회는 고른 한 행만 잠근다(limit 1 + 잠금 절이 PostgreSQL에서 그대로 실행된다). */
+  /** V81 인덱스가 있고, 같은 이메일 조회 형태(email = ? and withdrawn_at is null)에 실제로 쓰인다. */
   @Test
-  void lockingLookupLocksOnlyTheChosenRow() {
-    UUID oldest = insertUser("lock@x.com", T0, null);
-    UUID newer = insertUser("lock@x.com", T0.plusHours(1), null);
-
-    db.inTxVoid(s -> {
-      AppUser target = repository.findMergeTargetByEmailForUpdate("lock@x.com").orElseThrow();
-      assertEquals(oldest, target.getId());
-      assertTrue(db.isRowLockedElsewhere("users", oldest));
-      assertFalse(db.isRowLockedElsewhere("users", newer));
-    });
-    assertFalse(db.isRowLockedElsewhere("users", oldest));
-  }
-
-  /** V81 인덱스가 있고, 병합 조회 형태(email = ? and withdrawn_at is null)에 실제로 쓰인다. */
-  @Test
-  void emailIndexIsUsableForTheMergeLookup() {
+  void emailIndexIsUsableForTheSameEmailLookup() {
     for (int i = 0; i < 50; i++) insertUser("bulk" + i + "@x.com", T0.plusMinutes(i), null);
     jdbc.execute("analyze users");
 

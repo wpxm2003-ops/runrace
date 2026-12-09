@@ -82,3 +82,47 @@ export function isRetryableApiError(err: unknown): boolean {
   // 네트워크 단절·타임아웃 등 (status 없음)
   return true;
 }
+
+/** 같은 이메일의 다른 로그인 방식 계정이 있어 서버가 가입을 멈췄을 때(409) 내려주는 코드. */
+export const ACCOUNT_EXISTS_CODE = "account_exists_other_provider";
+
+/**
+ * 로그인했더니 같은(인증된) 이메일 계정이 다른 방식(구글·카카오)으로 이미 있다 — 서버는 계정을
+ * 만들지 않았다. 사용자가 "원래 방법으로 로그인"과 "새 계정으로 시작" 중에 고른다.
+ * 카카오는 인가 코드를 다시 쓸 수 없어 보류 가입 토큰(10분, 1회용)이 함께 온다.
+ */
+export class AccountExistsError extends ApiError {
+  readonly providers: string[];
+  readonly pendingSignupToken: string | null;
+
+  constructor(providers: string[], pendingSignupToken: string | null) {
+    super(409, `API 409: ${ACCOUNT_EXISTS_CODE}`);
+    this.name = "AccountExistsError";
+    this.providers = providers;
+    this.pendingSignupToken = pendingSignupToken;
+  }
+}
+
+/** 409 응답 본문이 같은 이메일 안내면 AccountExistsError로, 아니면 null. */
+export function parseAccountExists(status: number, body: string): AccountExistsError | null {
+  if (status !== 409) return null;
+  try {
+    const data = JSON.parse(body) as {
+      error?: unknown;
+      providers?: unknown;
+      pendingSignupToken?: unknown;
+    };
+    if (data.error !== ACCOUNT_EXISTS_CODE) return null;
+    const providers = Array.isArray(data.providers)
+      ? data.providers.filter((p): p is string => typeof p === "string")
+      : [];
+    const token = typeof data.pendingSignupToken === "string" ? data.pendingSignupToken : null;
+    return new AccountExistsError(providers, token);
+  } catch {
+    return null;
+  }
+}
+
+export function isAccountExistsError(err: unknown): err is AccountExistsError {
+  return err instanceof AccountExistsError;
+}

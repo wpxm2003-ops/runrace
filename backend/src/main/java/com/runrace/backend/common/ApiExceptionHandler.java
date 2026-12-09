@@ -2,10 +2,13 @@ package com.runrace.backend.common;
 
 import com.runrace.backend.auth.AuthContext;
 import com.runrace.backend.auth.AuthPrincipal;
+import com.runrace.backend.auth.service.AccountExistsOtherProviderException;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.runrace.backend.observability.service.ErrorLogService;
 import com.runrace.backend.observability.RequestIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.format.DateTimeParseException;
+import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.UUID;
@@ -44,6 +47,11 @@ public class ApiExceptionHandler {
 
   public record ApiError(String error, String requestId) {}
 
+  /** 같은 이메일 계정 안내(409) — 기존 로그인 방식과(카카오면) 보류 가입 토큰을 함께 준다. */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record AccountExistsError(
+      String error, String requestId, List<String> providers, String pendingSignupToken) {}
+
   /**
    * error_log 수집 대상인 4xx 코드(opt-in). 기본은 비어 있다.
    *
@@ -68,6 +76,12 @@ public class ApiExceptionHandler {
           RequestIdFilter.current());
     }
     return ResponseEntity.status(e.status()).body(error(e.code()));
+  }
+
+  @ExceptionHandler(AccountExistsOtherProviderException.class)
+  public ResponseEntity<AccountExistsError> handleAccountExists(AccountExistsOtherProviderException e) {
+    return ResponseEntity.status(e.status()).body(new AccountExistsError(
+        e.code(), RequestIdFilter.current(), e.providers(), e.pendingSignupToken()));
   }
 
   /** {@code Optional.orElseThrow()} 등 엔티티 미존재. */

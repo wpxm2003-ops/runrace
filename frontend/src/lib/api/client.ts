@@ -13,7 +13,8 @@ import {
   isLoggingOut,
 } from "@/lib/accessToken";
 import { compressImageForUpload } from "@/lib/compressImage";
-import { ApiError, StaleAuthError } from "./apiError";
+import { ApiError, StaleAuthError, parseAccountExists } from "./apiError";
+import { returnPathForCurrentPage, showAccountConflict } from "@/lib/accountConflict";
 import { apiErrorTexts } from "./errorTexts";
 
 /** 웹(EC2+Nginx): 비우면 /api. 로컬 dev: 빈 문자열 → Next.js rewrite 프록시(/api/*) 경유 */
@@ -144,14 +145,22 @@ async function authHeaders(user: User, forceRefresh = false, signal?: AbortSigna
   return { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` };
 }
 
+/** 같은 이메일 안내 창에서 "새 계정으로 시작"을 고른 교환 요청 표시(백엔드 FirebaseAuthFilter와 같은 이름). */
+export const CREATE_NEW_ACCOUNT_HEADER = "X-Runrace-New-Account";
+
 /**
  * Firebase 토큰을 백엔드(/api/auth/login)에 보내 자체 JWT를 발급받아 저장한다.
  * 토큰 교환의 단일 출처(로그인 동기화·만료 재발급 공용). 에러는 호출부가 처리한다(여기선 삼키지 않음).
+ *
+ * <p>같은 이메일의 다른 방식 계정이 있어 서버가 가입을 멈추면(409) AccountExistsError를 던진다.
+ * createNewAccount면 안내 창에서 "새 계정으로 시작"을 고른 재요청이라 표시 헤더를 붙이고,
+ * 실패를 조용히 넘기지 않는다(새 계정이 실제로 생겼는지 호출부가 알아야 한다).
  */
 export async function exchangeFirebaseTokenForJwt(
   user: User,
   forceRefresh = false,
   signal?: AbortSignal,
+  opts: { createNewAccount?: boolean } = {},
 ): Promise<void> {
   // 로그아웃 중에는 새 교환을 시작하지 않는다(signOut 전까지 currentUser가 이전 계정이라서).
   if (isLoggingOut()) return;
@@ -160,12 +169,25 @@ export async function exchangeFirebaseTokenForJwt(
   const firebaseToken = await waitForWithSignal(user.getIdToken(forceRefresh), signal);
   // 토큰을 기다리는 사이 로그아웃이 시작됐으면 교환 요청을 보내지 않는다.
   if (isAuthStale(generation)) return;
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${firebaseToken}`,
+  };
+  if (opts.createNewAccount) headers[CREATE_NEW_ACCOUNT_HEADER] = "true";
   const res = await fetch(apiUrl("/api/auth/login"), {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${firebaseToken}` },
+    headers,
     cache: "no-store",
     signal,
   });
+  if (res.status === 409 || (!res.ok && opts.createNewAccount)) {
+    const text = await res.text().catch(() => "");
+    const conflict = parseAccountExists(res.status, text);
+    if (conflict) throw conflict;
+    if (opts.createNewAccount) {
+      throw new ApiError(res.status, `API ${res.status}: ${cleanErrorText(res.status, text)}`);
+    }
+  }
   if (res.ok) {
     const data = (await res.json()) as { accessToken?: string; firebaseUid?: string };
     throwIfAborted(signal);
@@ -256,6 +278,8 @@ function cleanErrorText(status: number, text: string): string {
 async function throwIfNotOk(res: Response): Promise<void> {
   if (res.ok) return;
   const text = await res.text().catch(() => "");
+  const conflict = parseAccountExists(res.status, text);
+  if (conflict) throw conflict;
   throw new ApiError(res.status, `API ${res.status}: ${cleanErrorText(res.status, text)}`);
 }
 
@@ -367,6 +391,17 @@ export async function apiFetch<T>(
     }
     // 오류 본문을 읽는 사이 로그아웃·계정 전환이 있었으면 이전 계정의 오류를 현재 화면에 넘기지 않는다.
     assertAuthCurrent(generation, opts.user);
+    const conflict = parseAccountExists(res.status, text);
+    if (conflict) {
+      // Firebase 로그인은 됐는데 서버 계정이 없다(같은 이메일 다른 방식 계정) — 앱 재시작 등으로
+      // 로그인 화면을 거치지 않았어도 어느 화면에서든 안내 창을 띄운다.
+      showAccountConflict({
+        kind: "firebase",
+        providers: conflict.providers,
+        returnTo: returnPathForCurrentPage(),
+      });
+      throw conflict;
+    }
     throw new ApiError(res.status, `API ${res.status}: ${cleanErrorText(res.status, text)}`);
   }
 

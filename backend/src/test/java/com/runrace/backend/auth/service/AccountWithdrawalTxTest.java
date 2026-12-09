@@ -1,9 +1,11 @@
 package com.runrace.backend.auth.service;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.runrace.backend.activity.repository.UserDailyActiveRepository;
+import com.runrace.backend.auth.repository.WithdrawnAuthUidRepository;
 import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
 import com.runrace.backend.challenge.repository.IndoorRunApprovalRepository;
 import com.runrace.backend.crew.service.CrewService;
@@ -42,6 +44,7 @@ class AccountWithdrawalTxTest {
   @Mock CrewService crewService;
   @Mock FeedbackRepository feedbackRepository;
   @Mock ActivityHistoryService activityHistoryService;
+  @Mock WithdrawnAuthUidRepository withdrawnAuthUidRepository;
 
   @InjectMocks AccountWithdrawalTx tx;
 
@@ -85,5 +88,26 @@ class AccountWithdrawalTxTest {
 
     verify(feedbackRepository).clearDisplayNameByUser(userId);
     verify(crewService).cancelPendingApplicationsForWithdrawal(userId);
+  }
+
+  /**
+   * 원래 로그인 uid 차단 기록을 같은 트랜잭션에서 남긴다 — 커밋 뒤 Firebase 계정 삭제가 실패해도
+   * 탈퇴 전에 받은 토큰으로 빈 계정이 다시 생기지 않는다. 시각은 익명화 시각과 같다.
+   */
+  @Test
+  void recordsWithdrawnUidBlockInTheSameTransaction() {
+    UUID userId = UUID.randomUUID();
+    AppUser user = AppUser.builder()
+        .id(userId)
+        .firebaseUid("google-uid")
+        .createdAt(OffsetDateTime.parse("2026-11-01T00:00:00Z"))
+        .build();
+    when(appUserRepository.getRequiredActiveForUpdate(userId)).thenReturn(user);
+    when(workoutSessionRepository.findAllByUserId(userId)).thenReturn(List.of());
+
+    AccountWithdrawalTx.WithdrawalCleanup cleanup = tx.anonymize(userId);
+
+    assertEquals("google-uid", cleanup.firebaseUid());
+    verify(withdrawnAuthUidRepository).record("google-uid", user.getWithdrawnAt());
   }
 }

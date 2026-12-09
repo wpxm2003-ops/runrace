@@ -71,7 +71,7 @@ async function unregisterPushTokenBestEffort(registered: RegisteredPushToken): P
  * 로그아웃. 결과를 돌려준다 — "failed"면 호출부가 오류를 보여 주고 다시 시도하게 한다.
  * 진행 중에 또 부르면 아무것도 하지 않고 "busy". 성공을 확인한 뒤에만 첫 화면으로 보낸다.
  */
-export async function logout(): Promise<LogoutResult> {
+export async function logout(opts: { redirectTo?: string } = {}): Promise<LogoutResult> {
   if (isLoggingOut() || unregisteringPush) return "busy";
   // 등록한 푸시 토큰이 있으면 인증 토큰을 지우기 전에 서버 등록부터 해제한다(없으면 동기 경로 그대로).
   const pushToken = currentRegisteredPushToken();
@@ -103,7 +103,7 @@ export async function logout(): Promise<LogoutResult> {
   }
   if (!succeeded) return "failed";
   if (typeof window !== "undefined") {
-    nativeNavigate("/");
+    nativeNavigate(opts.redirectTo ?? "/");
   }
   return "done";
 }

@@ -3,6 +3,7 @@ package com.runrace.backend.auth.controller;
 import com.runrace.backend.auth.FirebaseAuthFilter;
 import com.runrace.backend.auth.dto.KakaoLoginRequest;
 import com.runrace.backend.auth.dto.KakaoLoginResponse;
+import com.runrace.backend.auth.dto.KakaoPendingSignupRequest;
 import com.runrace.backend.auth.service.KakaoAuthService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -26,5 +27,20 @@ public class KakaoAuthController {
     String customToken = kakaoAuthService.exchangeCodeForCustomToken(
         body.code(), body.redirectUri());
     return ResponseEntity.ok(new KakaoLoginResponse(customToken));
+  }
+
+  /** 같은 이메일 안내에서 "새 계정으로 시작" — 보류 가입 토큰(1회용, 10분)으로 새 계정을 만든다. */
+  @PostMapping("/new-account")
+  public ResponseEntity<KakaoLoginResponse> createNewAccount(
+      @RequestBody KakaoPendingSignupRequest body) {
+    String customToken = kakaoAuthService.createPendingAccount(body.pendingSignupToken());
+    return ResponseEntity.ok(new KakaoLoginResponse(customToken));
+  }
+
+  /** 같은 이메일 안내에서 "원래 방법으로 로그인" — 보류 가입을 버린다. */
+  @PostMapping("/pending-cancel")
+  public ResponseEntity<Void> cancelPending(@RequestBody KakaoPendingSignupRequest body) {
+    kakaoAuthService.discardPendingAccount(body.pendingSignupToken());
+    return ResponseEntity.noContent().build();
   }
 }
