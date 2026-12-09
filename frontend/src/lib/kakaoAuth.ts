@@ -6,6 +6,8 @@ import { LOGIN_RETURN_KEY, safeReturnPath } from "./authLogin";
 import { markLoggedIn } from "./AuthProvider";
 import { nativeNavigate } from "./nativeNav";
 import { setAnalyticsUser, track } from "./analytics";
+import { isAccountExistsError } from "./api/apiError";
+import { showAccountConflict } from "./accountConflict";
 
 /** 네이티브 앱 복귀용 커스텀 스킴 — 카카오 OAuth redirect_uri로는 사용 불가(KOE006) */
 export const KAKAO_NATIVE_CALLBACK_SCHEME = "com.runrace.app://kakao/callback";
@@ -123,7 +125,13 @@ export async function processKakaoOAuthReturn(url: string): Promise<boolean> {
       : safeReturnPath(sessionStorage.getItem(LOGIN_RETURN_KEY)) || "/";
     sessionStorage.removeItem(LOGIN_RETURN_KEY);
 
-    await completeKakaoLogin(code);
+    try {
+      await completeKakaoLogin(code);
+    } catch (e) {
+      // 같은 이메일의 다른 방식 계정 — 안내 창을 띄우고 지금 화면(로그인)에 머문다.
+      if (showKakaoAccountConflict(e, returnTo)) return true;
+      throw e;
+    }
     const user = auth.currentUser;
     if (user) {
       void setAnalyticsUser(user.uid);
@@ -159,8 +167,24 @@ export async function startKakaoLogin(returnTo?: string | null): Promise<void> {
 }
 
 /**
+ * 카카오 로그인이 같은 이메일 안내(409)로 멈췄으면 안내 창을 띄우고 true.
+ * 카카오 인가 코드는 이미 썼으므로 이어갈 보류 가입 토큰이 있어야 한다.
+ */
+export function showKakaoAccountConflict(e: unknown, returnTo: string): boolean {
+  if (!isAccountExistsError(e) || !e.pendingSignupToken) return false;
+  showAccountConflict({
+    kind: "kakao",
+    providers: e.providers,
+    returnTo,
+    pendingSignupToken: e.pendingSignupToken,
+  }, { replace: true });
+  return true;
+}
+
+/**
  * 카카오 콜백 페이지(웹)에서 호출.
  * authorization code → 백엔드 → Firebase Custom Token → Firebase 세션 생성.
+ * 같은 이메일의 다른 방식 계정이 있으면 AccountExistsError(보류 가입 토큰 포함)를 던진다.
  */
 export async function completeKakaoLogin(code: string): Promise<void> {
   const redirectUri = kakaoRedirectUri();
@@ -170,6 +194,28 @@ export async function completeKakaoLogin(code: string): Promise<void> {
     { code, redirectUri },
   );
 
+  await finishKakaoSignIn(firebaseCustomToken);
+}
+
+/** 같은 이메일 안내에서 "새 계정으로 시작" — 보류 가입 토큰으로 새 카카오 계정을 만들고 로그인한다. */
+export async function completeKakaoNewAccount(pendingSignupToken: string): Promise<void> {
+  const { firebaseCustomToken } = await publicPost<{ firebaseCustomToken: string }>(
+    "/api/auth/kakao/new-account",
+    { pendingSignupToken },
+  );
+  await finishKakaoSignIn(firebaseCustomToken);
+}
+
+/** 같은 이메일 안내에서 "원래 방법으로 로그인" — 서버의 보류 가입을 버린다(실패해도 10분 뒤 만료). */
+export async function cancelKakaoPendingSignup(pendingSignupToken: string): Promise<void> {
+  try {
+    await publicPost<void>("/api/auth/kakao/pending-cancel", { pendingSignupToken });
+  } catch {
+    // 버리기 실패는 흐름을 막지 않는다 — 토큰은 짧게 만료되고 쓰지 않으면 계정도 생기지 않는다.
+  }
+}
+
+async function finishKakaoSignIn(firebaseCustomToken: string): Promise<void> {
   await signInWithCustomToken(auth, firebaseCustomToken);
 
   const user = auth.currentUser;

@@ -1,10 +1,16 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { GoogleAuthProvider, signInWithRedirect } from "firebase/auth";
 import { useSearchParams } from "next/navigation";
 import { auth } from "@/lib/firebase";
 import { syncBackendLogin } from "@/lib/api";
+import { isAccountExistsError } from "@/lib/api/apiError";
+import {
+  getAccountConflict,
+  showAccountConflict,
+  subscribeAccountConflict,
+} from "@/lib/accountConflict";
 import {
   LOGIN_PENDING_KEY,
   OAUTH_REDIRECT_FAILED_KEY,
@@ -49,6 +55,12 @@ function LoginContent() {
   // 로그인 뒤 갈 곳: 돌아갈 곳(대결 초대 링크 → 그 레이스 상세)이 있으면 거기, 없으면 내 정보.
   // 예전에는 항상 /my로 보내 레이스로 돌아가기 전에 /my가 잠깐 보였다.
   const destination = returnTo === "/" ? "/my" : returnTo;
+  // 같은 이메일 안내에서 "원래 방법으로 로그인"을 고르고 돌아오면 그 방법 버튼을 강조한다.
+  const highlight = searchParams.get("highlight");
+  const highlightGoogle = highlight === "google";
+  const highlightKakao = highlight === "kakao";
+  // 같은 이메일 안내 창이 떠 있는 동안에는 Firebase 사용자가 있어도 이동하지 않는다(서버 계정이 아직 없다).
+  const conflict = useSyncExternalStore(subscribeAccountConflict, getAccountConflict, () => null);
   const [error, setError] = useState<string | null>(null);
   const [inAppHint, setInAppHint] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -61,10 +73,10 @@ function LoginContent() {
 
   useEffect(() => {
     // 이미 로그인한 채로 들어왔으면(리다이렉트 복귀 포함) 돌아갈 곳으로 보낸다.
-    if (user && !signingInRef.current) {
+    if (user && !signingInRef.current && !conflict) {
       nativeNavigate(destination, { replace: true });
     }
-  }, [user, destination]);
+  }, [user, destination, conflict]);
 
   useEffect(() => {
     if (sessionStorage.getItem(OAUTH_REDIRECT_FAILED_KEY)) {
@@ -114,10 +126,19 @@ function LoginContent() {
         await signInWithRedirect(auth, new GoogleAuthProvider());
         return;
       }
+      if (isAccountExistsError(e)) {
+        // 같은 이메일의 다른 방식 계정 — 안내 창이 "원래 방법"·"새 계정" 이후 이동을 맡는다.
+        showAccountConflict(
+          { kind: "firebase", providers: e.providers, returnTo: destination },
+          { replace: true },
+        );
+        return;
+      }
       setError(toSignInErrorMessage(e, t.login_popup_blocked));
       sessionStorage.removeItem(LOGIN_PENDING_KEY);
     } finally {
-      if (!navigated) signingInRef.current = false;
+      // 안내 창이 떠 있으면 그 결정이 이동을 맡으므로 진행 중 표시를 풀지 않는다.
+      if (!navigated && !getAccountConflict()) signingInRef.current = false;
       if (!redirecting) setBusy(false);
     }
   }
@@ -148,6 +169,11 @@ function LoginContent() {
         {error && (
           <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>
         )}
+        {(highlightGoogle || highlightKakao) && (
+          <p className="mt-4 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-900" data-testid="login-highlight-hint">
+            {highlightGoogle ? t.login_highlight_google : t.login_highlight_kakao}
+          </p>
+        )}
 
         <div className="mt-6 space-y-3">
           {!kakaoTalkInApp && (
@@ -155,7 +181,8 @@ function LoginContent() {
             type="button"
             onClick={signInGoogle}
             disabled={busy || inApp}
-            className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white text-sm font-medium text-zinc-800 shadow-sm hover:bg-zinc-50 disabled:opacity-50"
+            data-highlighted={highlightGoogle || undefined}
+            className={`flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white text-sm font-medium text-zinc-800 shadow-sm hover:bg-zinc-50 disabled:opacity-50${highlightGoogle ? " ring-2 ring-blue-500 ring-offset-2" : ""}`}
           >
             <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
               <path
@@ -184,7 +211,8 @@ function LoginContent() {
             // Google OAuth만 인앱 브라우저에서 차단된다. 카카오 OAuth는 카카오톡
             // 인앱에서도 로그인 흐름을 처리할 수 있으므로 계속 제공한다.
             disabled={busy}
-            className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#FEE500] text-sm font-medium text-[#191919] shadow-sm hover:brightness-95 disabled:opacity-50"
+            data-highlighted={highlightKakao || undefined}
+            className={`flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#FEE500] text-sm font-medium text-[#191919] shadow-sm hover:brightness-95 disabled:opacity-50${highlightKakao ? " ring-2 ring-blue-500 ring-offset-2" : ""}`}
           >
             <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden fill="currentColor">
               <path d="M12 3C6.477 3 2 6.477 2 10.5c0 2.543 1.493 4.77 3.75 6.117l-.96 3.573a.25.25 0 0 0 .37.277L9.5 18.13A11.6 11.6 0 0 0 12 18c5.523 0 10-3.477 10-7.5S17.523 3 12 3z" />

@@ -1,5 +1,6 @@
 "use client";
 
+import { AccountConflictDialog } from "./AccountConflictDialog";
 import { AuthRedirectHandler } from "./AuthRedirectHandler";
 import { ClientErrorReporter } from "./ClientErrorReporter";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -94,6 +95,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <Toaster position="top-center" richColors duration={2500} />
       <ClientErrorReporter />
       <AuthRedirectHandler />
+      <AccountConflictDialog />
       <NativeNavBootstrap />
       <KakaoOAuthBootstrap />
       <DeepLinkBootstrap />

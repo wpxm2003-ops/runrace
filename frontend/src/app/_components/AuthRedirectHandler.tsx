@@ -4,6 +4,8 @@ import { useEffect, useRef } from "react";
 import { getRedirectResult } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { syncBackendLogin } from "@/lib/api";
+import { isAccountExistsError } from "@/lib/api/apiError";
+import { showAccountConflict } from "@/lib/accountConflict";
 import {
   LOGIN_RETURN_KEY,
   LOGIN_PENDING_KEY,
@@ -39,7 +41,20 @@ export function AuthRedirectHandler() {
 
         sessionStorage.removeItem(LOGIN_PENDING_KEY);
         markLoggedIn();
-        await syncBackendLogin(user);
+        try {
+          await syncBackendLogin(user);
+        } catch (e) {
+          if (!isAccountExistsError(e)) throw e;
+          // 같은 이메일의 다른 방식 계정 — 안내 창에서 "원래 방법"·"새 계정"을 고르게 한다.
+          const saved = sessionStorage.getItem(LOGIN_RETURN_KEY);
+          sessionStorage.removeItem(LOGIN_RETURN_KEY);
+          showAccountConflict({
+            kind: "firebase",
+            providers: e.providers,
+            returnTo: safeReturnPath(saved) || "/",
+          }, { replace: true });
+          return;
+        }
         void setAnalyticsUser(user.uid);
         const created = user.metadata.creationTime ? new Date(user.metadata.creationTime).getTime() : 0;
         const lastSignIn = user.metadata.lastSignInTime ? new Date(user.metadata.lastSignInTime).getTime() : 0;
