@@ -81,9 +81,12 @@ public class ChallengeScheduler {
    * <p>온램프 레이스에는 기본 페이서가 붙어 있어, 아무도 참가하지 않아도 시작 시점에 지워지지 않고
    * 기간이 끝나면 확정된다(ChallengeLifecycleService.deleteIfSolo). 새 회차 생성은 "모집 중" 레이스가
    * 없는지만 보므로 영향이 없다 — 다음 실행이 새 회차를 연다.
-   * 하루 1회로 충분하다(3분 주기 스윕에 얹으면 불필요한 조회만 늘어난다).
+   *
+   * <p>매시 정각에 돈다 — 회차는 정각(한국 0시, 글로벌은 UTC+14 0시 = 19:00 KST)에 시작하므로 시작과 거의
+   * 동시에 다음 회차가 열린다. 하루 1회였을 때는 회차 시작부터 다음 실행까지 참가할 레이스가 없었다
+   * (한국 4시간, 글로벌 9시간). 모집 중인 레이스가 있으면 언어당 존재 확인 쿼리 한 번으로 끝난다.
    */
-  @Scheduled(cron = "0 0 4 * * *", zone = "Asia/Seoul")
+  @Scheduled(cron = "0 0 * * * *", zone = "Asia/Seoul")
   public void ensureOpenPublicRace() {
     for (OnrampRegion region : OnrampRegion.values()) {
       // 권역별 독립 — 한쪽 생성이 실패해도 다른 쪽은 연다.
@@ -132,6 +135,15 @@ public class ChallengeScheduler {
   record OnrampWindow(
       LocalDate startDay, LocalDate endDay, String label, BigDecimal goalKm, String title) {}
 
+  /** "Dec 12–13", 달이 바뀌면 "Nov 30–Dec 4". */
+  private static String dateRange(LocalDate from, LocalDate to) {
+    DateTimeFormatter monthDay = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH);
+    String end = from.getMonth() == to.getMonth()
+        ? String.valueOf(to.getDayOfMonth())
+        : to.format(monthDay);
+    return from.format(monthDay) + "–" + end;
+  }
+
   /** 한국 권역의 다음 회차. */
   static OnrampWindow nextOnrampWindow(LocalDate today) {
     return nextOnrampWindow(today, OnrampRegion.KOREA);
@@ -161,9 +173,9 @@ public class ChallengeScheduler {
           "%s 아무나 레이스 %d/%d start!!", label, startDay.getMonthValue(), startDay.getDayOfMonth());
     } else {
       label = isWeekendToday ? "Weekday" : "Weekend";
-      // 월/일 순서가 나라마다 달라 숫자 대신 영어 월 이름을 쓴다(예: "Dec 12").
-      title = String.format(Locale.ROOT, "%s Open Race · %s start!",
-          label, startDay.format(DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)));
+      // 시작 시각이 시간대마다 달라(UTC+14 0시 = LA 전날 아침) "언제 시작"보다 "어느 날들의 레이스"를 적는다 —
+      // 어느 시간대든 현지 그 날짜들 전체가 기간 안에 든다. 월/일 순서가 나라마다 달라 영어 월 이름을 쓴다.
+      title = String.format(Locale.ROOT, "%s Open Race · %s", label, dateRange(startDay, endDay));
     }
 
     return new OnrampWindow(

@@ -3,8 +3,10 @@
 import { useEffect, useRef } from "react";
 import { useMe } from "@/lib/api";
 import { updatePreferences } from "@/lib/api/auth";
+import { invalidateNsmWeeklyProgress } from "@/lib/api/trainingHooks";
 import { useLocale } from "@/lib/i18n";
-import { shouldSyncLocaleToServer } from "@/lib/i18n/localeSource";
+import { accountLocaleToAdopt, shouldSyncLocaleToServer } from "@/lib/i18n/localeSource";
+import { localeEntryConfig } from "@/lib/i18n/localeEntry";
 import { useAuthUser } from "@/lib/useAuthUser";
 
 /**
@@ -13,10 +15,17 @@ import { useAuthUser } from "@/lib/useAuthUser";
  */
 export function LanguageSync() {
   const { user } = useAuthUser();
-  const { locale, localeSource } = useLocale();
+  const { locale, localeSource, adoptAccountLocale } = useLocale();
   // 전역 mutate는 커스텀 provider 캐시에 닿지 않으므로, 훅에 바인딩된 mutate로 갱신한다.
   const { data: me, mutate: mutateMe } = useMe(user);
   const syncingRef = useRef(false);
+
+  // 화면 언어가 기본값(영어)뿐이면 계정 언어를 따른다 — 기기 언어가 미지원인 기존 ko 계정이 영어로 바뀌지 않게.
+  useEffect(() => {
+    if (!user || !me) return;
+    const next = accountLocaleToAdopt(localeSource, locale, me.langCd, localeEntryConfig.codes);
+    if (next) adoptAccountLocale(next);
+  }, [user, me, locale, localeSource, adoptAccountLocale]);
 
   useEffect(() => {
     if (!user || !me) return;
@@ -33,6 +42,8 @@ export function LanguageSync() {
     })
       .then((updated) => {
         void mutateMe(updated, { revalidate: false });
+        // NSM 이번 주 진척은 서버가 사용자 시간대로 주 경계를 잡는다 — 시간대가 바뀌었으면 다시 받는다.
+        if (shouldSyncTimeZone) void invalidateNsmWeeklyProgress();
       })
       .catch(() => {
         // 실패 시 다음 effect에서 재시도

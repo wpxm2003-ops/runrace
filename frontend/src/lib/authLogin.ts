@@ -50,8 +50,11 @@ export function isPopupClosedByUser(e: unknown): boolean {
   if (e && typeof e === "object" && "code" in e) {
     if (String((e as { code: string }).code) === "auth/popup-closed-by-user") return true;
   }
-  // 네이티브(Android) Google 로그인을 사용자가 취소하면 "...canceled..." 류 메시지가 온다 — 오류로 보이지 않게.
-  return /popup-closed-by-user|closed by user|user cancel+ed|sign[- ]?in (was )?cancel+ed/i.test(String(e));
+  // 네이티브(Android) Google 로그인을 사용자가 취소한 경우도 조용히 닫는다. 앱이 쓰는 예전 GoogleSignIn 경로는
+  // Google Play 서비스의 ApiException을 "12501: "(SIGN_IN_CANCELLED)로 넘기고, 다른 경로는 "...canceled..."를 넘긴다.
+  return /popup-closed-by-user|closed by user|user cancel+ed|sign[- ]?in (was )?cancel+ed|(^|\D)12501:/i.test(
+    String(e),
+  );
 }
 
 export function isPopupBlockedError(e: unknown): boolean {

@@ -7,6 +7,7 @@ import {
   fetchTrainingPlan,
 } from "./training";
 import { BASE_CONFIG, COLD_CONFIG } from "./hookConfig";
+import { appMutate } from "@/lib/swrMutate";
 
 /** 내 활성 NSM 훈련 플랜. */
 export function useTrainingPlan(user: User | null) {
@@ -24,6 +25,11 @@ export function useNsmWeeklyProgress(user: User | null) {
     () => fetchNsmWeeklyProgress(user!),
     BASE_CONFIG,
   );
+}
+
+/** 주 경계가 사용자 시간대에 달려 있어, 서버의 시간대가 바뀌면 이번 주 진척을 다시 받는다. */
+export function invalidateNsmWeeklyProgress() {
+  return appMutate((key) => Array.isArray(key) && key[0] === "nsm-weekly-progress");
 }
 
 /** 내 NSM 성장 리포트(역치 추이 + 누적). */

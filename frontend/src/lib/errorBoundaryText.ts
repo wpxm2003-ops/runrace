@@ -1,5 +1,5 @@
 import type { Locale } from "@/lib/i18n/translationTypes";
-import { localeEntryConfig } from "@/lib/i18n/localeEntry";
+import { localeEntryConfig, resolveEntryLocale } from "@/lib/i18n/localeEntry";
 
 /**
  * 오류 경계(ErrorBoundary) 문구. 오류 경계는 로케일 프로바이더 밖에서도 렌더될 수 있어
@@ -19,29 +19,27 @@ function supported(value: string | null | undefined): value is Locale {
   return localeEntryConfig.codes.includes(value as Locale);
 }
 
-/** 저장된 언어 → 기기 언어 목록(앞에서부터) → 영어 순으로 고른다. */
-export function pickErrorBoundaryLocale(
-  stored: string | null | undefined,
-  languages: readonly (string | null | undefined)[],
-): Locale {
-  if (supported(stored)) return stored;
-  for (const tag of languages) {
-    const primary = tag?.toLowerCase().split(/[-_]/)[0];
-    if (supported(primary)) return primary;
+type ErrorBoundaryBrowser = NonNullable<Parameters<typeof resolveEntryLocale>[2]> & {
+  document: Pick<Document, "documentElement">;
+};
+
+/**
+ * 오류 경계의 언어 — 지금 화면 언어와 같게.
+ * 언어가 확정된 화면이면 문서 언어(<html lang>, 계정 언어를 따른 경우 포함)를, 확정 전이면 화면과 같은 규칙
+ * (경로 접두사 → ?lang → 탭 문맥 → 저장값 → 기기 언어 → 영어)으로 고른다.
+ */
+export function pickErrorBoundaryLocale(browser: ErrorBoundaryBrowser): Locale {
+  const root = browser.document.documentElement;
+  if (!root.hasAttribute("data-locale-pending") && supported(root.lang)) return root.lang;
+  try {
+    return resolveEntryLocale(browser.location.pathname, localeEntryConfig, browser).locale;
+  } catch {
+    return "en";
   }
-  return "en";
 }
 
-/** 지금 브라우저(저장된 언어·navigator)에 맞는 오류 경계 문구. 브라우저 밖에서는 영어. */
+/** 지금 화면 언어에 맞는 오류 경계 문구. 브라우저 밖에서는 영어. */
 export function errorBoundaryText(): ErrorBoundaryText {
   if (typeof window === "undefined") return ERROR_BOUNDARY_TEXT.en;
-  let stored: string | null = null;
-  try {
-    stored = window.localStorage.getItem(localeEntryConfig.preferenceKey);
-  } catch {
-    // 저장소를 못 쓰면 기기 언어로 고른다.
-  }
-  const nav = window.navigator;
-  const languages = nav?.languages?.length ? nav.languages : [nav?.language];
-  return ERROR_BOUNDARY_TEXT[pickErrorBoundaryLocale(stored, languages)];
+  return ERROR_BOUNDARY_TEXT[pickErrorBoundaryLocale(window)];
 }

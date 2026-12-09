@@ -75,7 +75,8 @@ export function apiErrorCode(err: unknown): string | null {
 /**
  * 에러를 사용자에게 보여줄 문자열로 변환. 없으면 null.
  * 5xx → 서버 오류 문구, 401 → 로그인 필요 문구, 그 밖의 4xx → 아는 `error` 코드면 번역 문구,
- * 모르면 "요청을 처리하지 못했어요 (코드)" — 응답 원문(JSON)은 내보이지 않는다. 그 밖의 실패 → 네트워크 문구.
+ * 모르면 "요청을 처리하지 못했어요" — 응답 원문(JSON)도 서버 코드도 내보이지 않는다(코드는 오류 보고에 남는다).
+ * 그 밖의 실패 → 네트워크 문구.
  * 문구는 로케일별로 등록된다({@link apiErrorTexts}).
  */
 export function toDisplayError(err: unknown): string | null {
@@ -85,11 +86,8 @@ export function toDisplayError(err: unknown): string | null {
     if (err.status >= 500) return texts.serverError;
     if (err.status === 401) return texts.loginRequired;
     const code = apiErrorCode(err);
-    if (!code) return texts.requestFailed(String(err.status));
-    return (
-      texts.codes[code] ??
-      (code.endsWith("_not_found") ? texts.notFound : texts.requestFailed(code))
-    );
+    if (!code) return texts.requestFailed;
+    return texts.codes[code] ?? (code.endsWith("_not_found") ? texts.notFound : texts.requestFailed);
   }
   return texts.networkError;
 }

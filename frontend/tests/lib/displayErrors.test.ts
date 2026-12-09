@@ -11,7 +11,7 @@ import { apiErrorTextsFor, setApiErrorTexts } from "@/lib/api/errorTexts";
 import { GoogleSignInUnavailableError, firebaseAuthCode, toAuthDisplayError } from "@/lib/authErrors";
 import { translations } from "@/lib/i18n/translations";
 
-const { ko, en } = translations;
+const { ko, en, ja } = translations;
 
 function jsonError(status: number, code: string): ApiError {
   return new ApiError(status, `API ${status}: {"error":"${code}","requestId":"req-123"}`);
@@ -49,27 +49,33 @@ describe("toDisplayError", () => {
     expect(toDisplayError(jsonError(400, "kakao_auth_failed"))).toBe(ko.kakao_callback_error);
   });
 
-  it("wraps unknown codes in a localized message without the raw JSON", () => {
+  it("translates common race and vote codes", () => {
+    setApiErrorTexts(apiErrorTextsFor(ja));
+    expect(toDisplayError(jsonError(409, "room_full"))).toBe(ja.race_err_room_full);
+    expect(toDisplayError(jsonError(400, "already_voted"))).toBe(ja.api_err_already_voted);
+    expect(toDisplayError(jsonError(400, "max_members_too_small"))).toBe(ja.api_err_max_members_too_small);
+    expect(toDisplayError(jsonError(409, "race_not_in_progress"))).toBe(ja.api_err_race_not_in_progress);
+  });
+
+  it("shows a localized message without the raw JSON or the server code for unknown codes", () => {
     setApiErrorTexts(apiErrorTextsFor(ko));
     const ko409 = toDisplayError(jsonError(409, "shoe_limit_reached"));
-    expect(ko409).toBe("요청을 처리하지 못했어요 (shoe_limit_reached)");
+    expect(ko409).toBe(ko.api_err_request_failed);
 
     setApiErrorTexts(apiErrorTextsFor(en));
     const en409 = toDisplayError(jsonError(409, "shoe_limit_reached"));
-    expect(en409).toBe("Couldn't complete the request (shoe_limit_reached)");
+    expect(en409).toBe(en.api_err_request_failed);
     for (const text of [ko409, en409]) {
-      expect(text).not.toMatch(/[{}"]|requestId|ApiError|API 409/);
+      expect(text).not.toMatch(/[{}"]|requestId|ApiError|API 409|shoe_limit_reached/);
     }
   });
 
-  it("falls back to the status when the body has no code", () => {
-    expect(toDisplayError(new ApiError(404, "API 404: HTTP 404"))).toBe(en.api_err_request_failed("404"));
+  it("uses the same message when the body has no code", () => {
+    expect(toDisplayError(new ApiError(404, "API 404: HTTP 404"))).toBe(en.api_err_request_failed);
     expect(toDisplayError(new ApiError(400, "API 400: <html>bad</html> with spaces"))).toBe(
-      en.api_err_request_failed("400"),
+      en.api_err_request_failed,
     );
-    expect(toDisplayError(new AccountExistsError(["google"], null))).toBe(
-      en.api_err_request_failed("account_exists_other_provider"),
-    );
+    expect(toDisplayError(new AccountExistsError(["google"], null))).toBe(en.api_err_request_failed);
   });
 
   it("uses the friendly not-found text through fetchErrorMessage", () => {
