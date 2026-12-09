@@ -63,6 +63,8 @@ public class ChallengeRepositoryImpl implements ChallengeRepositoryCustom {
         .where(
             challenge.crewId.isNull(), // 공개 레이스만(크루 내부 제외)
             challenge.langCd.eq(langCd),
+            // 정원이 찬 레이스는 참가할 수 없다(joinRoom의 room_full) — 모집 중으로 치지 않는다.
+            challenge.maxMembers.gt(memberCount()),
             challenge.isEnded.isFalse(),
             challenge.startAt.gt(now)) // 아직 시작 전 = 참가 가능
         .fetchFirst();
@@ -75,7 +77,7 @@ public class ChallengeRepositoryImpl implements ChallengeRepositoryCustom {
     List<Challenge> rows = query.selectFrom(challenge)
         .join(challenge.creator).fetchJoin()
         .where(
-            lang == null ? null : challenge.langCd.eq(lang),
+            lang == null ? null : challenge.langCd.in(listedLanguages(lang)),
             phaseFilter(phase, now),
             notSoloEnded(now),
             // 크루 내부 레이스는 공개 목록에서 제외(크루 홈에서만 노출)
@@ -153,14 +155,29 @@ public class ChallengeRepositoryImpl implements ChallengeRepositoryCustom {
    * 끝난 뒤에도 숨기지 않는다.
    */
   private static BooleanExpression notSoloEnded(OffsetDateTime now) {
-    NumberExpression<Long> memberCount = Expressions.asNumber(
+    return endedCond(now)
+        .and(challenge.pacerPaceSec.isNull())
+        .and(memberCount().loe(1L))
+        .not();
+  }
+
+  /** 레이스의 현재 참가자 수(서브쿼리). */
+  private static NumberExpression<Long> memberCount() {
+    return Expressions.asNumber(
         JPAExpressions.select(member.count())
             .from(member)
             .where(member.challenge.id.eq(challenge.id)));
-    return endedCond(now)
-        .and(challenge.pacerPaceSec.isNull())
-        .and(memberCount.loe(1L))
-        .not();
+  }
+
+  /**
+   * 공개 목록의 언어 필터 — 화면 언어의 레이스. 스페인어·일본어·중국어는 아직 레이스가 적어
+   * 영어 레이스(글로벌 온램프 포함)도 함께 보여 준다. 한국어·영어는 그 언어만.
+   */
+  static List<String> listedLanguages(String lang) {
+    return switch (lang) {
+      case "es", "ja", "zh" -> List.of(lang, "en");
+      default -> List.of(lang);
+    };
   }
 
   /**

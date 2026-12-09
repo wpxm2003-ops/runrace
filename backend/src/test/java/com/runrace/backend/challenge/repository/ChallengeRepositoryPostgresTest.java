@@ -42,7 +42,7 @@ class ChallengeRepositoryPostgresTest {
 
   @BeforeEach
   void clean() {
-    db.truncate("challenge_prize", "challenge_workout", "challenge", "workout_session", "users");
+    db.truncate("challenge_prize", "challenge_workout", "challenge_member", "challenge", "workout_session", "users");
     jdbc = db.jdbc();
   }
 
@@ -136,6 +136,52 @@ class ChallengeRepositoryPostgresTest {
     assertEquals(List.of("INDOOR", "GPS"),
         items.stream().map(ChallengeWorkoutListItem::workoutType).toList());
     assertEquals(List.of(runner, runner), items.stream().map(ChallengeWorkoutListItem::userId).toList());
+  }
+
+  /** 온램프 보충 판정 — 같은 언어·시작 전·정원 여유가 있는 공개 레이스만 "모집 중"이다. */
+  @Test
+  void openPublicRaceCountsOnlyJoinableRacesOfThatLanguage() {
+    OffsetDateTime now = START.minusDays(1);
+    UUID creator = insertUser();
+    long full = insertRace(creator, "en", 1);
+    jdbc.update("insert into challenge_member (challenge_id, user_id) values (?, ?)", full, creator);
+
+    assertFalse(challenges.existsOpenPublicRace(now, "en"), "정원이 찬 레이스는 모집 중이 아니다");
+
+    insertRace(creator, "ko", 10);
+    assertFalse(challenges.existsOpenPublicRace(now, "en"), "다른 언어 레이스는 세지 않는다");
+    assertTrue(challenges.existsOpenPublicRace(now, "ko"));
+
+    long open = insertRace(creator, "en", 2);
+    jdbc.update("insert into challenge_member (challenge_id, user_id) values (?, ?)", open, creator);
+    assertTrue(challenges.existsOpenPublicRace(now, "en"));
+  }
+
+  /** 스페인어·일본어·중국어 목록에는 영어 레이스도 함께, 한국어·영어 목록은 그 언어만. */
+  @Test
+  void publicListAddsEnglishRacesOnlyForSmallerLanguages() {
+    OffsetDateTime now = START.minusDays(1);
+    UUID creator = insertUser();
+    long ko = insertRace(creator, "ko", 10);
+    long en = insertRace(creator, "en", 10);
+    long ja = insertRace(creator, "ja", 10);
+    var page = org.springframework.data.domain.PageRequest.of(0, 20);
+
+    assertEquals(List.of(ja, en).stream().sorted().toList(),
+        ids(challenges.findPublicPage("ja", "active", now, page).getContent()));
+    assertEquals(List.of(ko), ids(challenges.findPublicPage("ko", "active", now, page).getContent()));
+    assertEquals(List.of(en), ids(challenges.findPublicPage("en", "active", now, page).getContent()));
+  }
+
+  private static List<Long> ids(List<Challenge> rows) {
+    return rows.stream().map(Challenge::getId).sorted().toList();
+  }
+
+  private long insertRace(UUID creator, String lang, int maxMembers) {
+    return jdbc.queryForObject("""
+        insert into challenge (creator_user_id, start_at, end_at, title, goal_km, max_members, lang_cd)
+        values (?, ?, ?, '레이스', 10, ?, ?) returning id
+        """, Long.class, creator, START, START.plusDays(7), maxMembers, lang);
   }
 
   private UUID insertUser() {

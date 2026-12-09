@@ -44,7 +44,11 @@ public class Nudge {
   @Column(name = "sent_at", nullable = false)
   private OffsetDateTime sentAt;
 
-  /** 발송 KST 날짜 — (sender, receiver, sent_on) 유니크로 하루 1회를 보장한다. */
+  /**
+   * 보낸 사람 현지 날짜(2026-12-09 이전 행은 KST 날짜) — (sender, receiver, sent_on) 유니크로 하루 1회를 보장한다.
+   * 두 기준이 섞여 배포 직후 하루는 같은 상대에게 막힐 수 있고, 기기 시간대를 바꾸면 한 번 더 보낼 수 있다 —
+   * 둘 다 영향이 작아 받아들였다(고정 시간대로 되돌리면 해외 사용자가 KST 자정에 다시 묶인다).
+   */
   @Column(name = "sent_on", nullable = false)
   private LocalDate sentOn;
 }

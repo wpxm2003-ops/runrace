@@ -20,7 +20,8 @@ export type ApiErrorTexts = {
   /** 인증이 없거나 만료됐다. */
   loginRequired: string;
   /** 모르는 4xx — 원문(JSON 본문) 대신 코드만 괄호로 붙인 일반 문구. */
-  requestFailed: (code: string) => string;
+  /** 모르는 코드·코드 없는 4xx — 서버 코드는 화면에 내지 않는다(오류 보고로만 남는다). */
+  requestFailed: string;
   /** `*_not_found` 코드 공용 문구. */
   notFound: string;
   /** 서버 `error` 코드 → 문구. 화면마다 따로 매핑하지 않은 코드가 여기로 떨어진다. */
@@ -61,6 +62,11 @@ export function apiErrorTextsFor(t: Translations): ApiErrorTexts {
       method_not_allowed: badRequest,
       unsupported_media_type: badRequest,
       upload_too_large: t.upload_too_large,
+      room_full: t.race_err_room_full,
+      already_member: t.race_err_already_member,
+      already_voted: t.api_err_already_voted,
+      max_members_too_small: t.api_err_max_members_too_small,
+      race_not_in_progress: t.api_err_race_not_in_progress,
       kakao_auth_failed: t.kakao_callback_error,
       kakao_token_exchange_failed: t.kakao_callback_error,
       kakao_userinfo_failed: t.kakao_callback_error,

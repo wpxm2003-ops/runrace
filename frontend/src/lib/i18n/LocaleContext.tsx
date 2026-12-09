@@ -24,6 +24,8 @@ type LocaleContextValue = {
   localeSource: LocaleSource;
   t: (typeof translations)["ko"];
   setLocale: (next: Locale) => void;
+  /** 화면 언어가 기본값뿐일 때 로그인 계정의 언어를 쓴다(LanguageSync). 이미 정해진 언어는 바꾸지 않는다. */
+  adoptAccountLocale: (next: Locale) => void;
 };
 
 const LocaleContext = createContext<LocaleContextValue | null>(null);
@@ -108,8 +110,16 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const adoptAccountLocale = useCallback((next: Locale) => {
+    // 다음 방문에도 로그인 전부터 같은 언어가 보이게 저장한다(이후 출처는 "stored").
+    localeStore.set(next);
+    setLocaleState((current) =>
+      current.source === "default" ? { locale: next, source: "account" } : current,
+    );
+  }, []);
+
   return (
-    <LocaleContext.Provider value={{ locale, localeSource, t, setLocale }}>
+    <LocaleContext.Provider value={{ locale, localeSource, t, setLocale, adoptAccountLocale }}>
       <Suspense fallback={null}>
         <LocaleSearchObserver sync={sync} />
       </Suspense>

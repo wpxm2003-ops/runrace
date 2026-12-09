@@ -664,7 +664,10 @@ class FirebaseAuthFilterTest {
     }
   }
 
-  /** 처음 가입할 때 정할 언어 — 화면 언어 헤더 우선, 없으면 Accept-Language 중 첫 지원 언어, 없으면 null(기본 영어). */
+  /**
+   * 처음 가입할 때 정할 언어 — 화면 언어 헤더(지금 앱). 헤더가 없으면 이전 앱이라 Accept-Language의 첫 지원 언어,
+   * 그것도 없으면 이전 앱의 기본 화면 언어(ko).
+   */
   @Nested
   class PreferredLang {
     @Test
@@ -676,23 +679,26 @@ class FirebaseAuthFilterTest {
     }
 
     @Test
-    void unsupportedUiLocaleFallsBackToAcceptLanguage() {
+    void unsupportedUiLocaleFallsBackToDefaultLanguage() {
       MockHttpServletRequest req = request("POST", "/api/auth/login");
       req.addHeader(FirebaseAuthFilter.UI_LOCALE_HEADER, "de");
+      req.addHeader("Accept-Language", "ja;q=0.8");
+      assertEquals(null, FirebaseAuthFilter.preferredLang(req));
+    }
+
+    @Test
+    void legacyAppUsesFirstSupportedAcceptLanguage() {
+      MockHttpServletRequest req = request("POST", "/api/auth/login");
       req.addHeader("Accept-Language", "fr-FR,fr;q=0.9,ja;q=0.8");
       assertEquals("ja", FirebaseAuthFilter.preferredLang(req));
     }
 
     @Test
-    void noSupportedLanguageIsNull() {
+    void legacyAppWithoutSupportedLanguageMatchesItsKoreanScreen() {
       MockHttpServletRequest req = request("POST", "/api/auth/login");
       req.addHeader("Accept-Language", "de-DE,fr;q=0.9");
-      assertEquals(null, FirebaseAuthFilter.preferredLang(req));
-    }
-
-    @Test
-    void missingAcceptLanguageIsNullNotServerDefault() {
-      assertEquals(null, FirebaseAuthFilter.preferredLang(request("POST", "/api/auth/login")));
+      assertEquals("ko", FirebaseAuthFilter.preferredLang(req));
+      assertEquals("ko", FirebaseAuthFilter.preferredLang(request("POST", "/api/auth/login")));
     }
   }
 }

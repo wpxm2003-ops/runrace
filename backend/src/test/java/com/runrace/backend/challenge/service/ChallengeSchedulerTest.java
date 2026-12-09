@@ -32,6 +32,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.scheduling.annotation.Scheduled;
 
 /** 온램프 공개 레이스 회차 계산 — 요일 엇갈리기가 "항상 모집 중인 레이스"를 보장하는지 검증. */
 @ExtendWith(MockitoExtension.class)
@@ -250,11 +251,29 @@ class ChallengeSchedulerTest {
       }
     }
 
-    @Test void 글로벌_제목은_영어_월이름으로_시작일을_적는다() {
-      assertEquals("Weekend Open Race · Dec 12 start!",
+    /** 시작 시각이 시간대마다 달라 시작일 대신 현지 날짜 범위를 적는다(어느 시간대든 그 날짜들 전체가 기간 안). */
+    @Test void 글로벌_제목은_영어_월이름으로_현지_날짜_범위를_적는다() {
+      assertEquals("Weekend Open Race · Dec 12–13",
           ChallengeScheduler.nextOnrampWindow(LocalDate.of(2026, 12, 7), OnrampRegion.GLOBAL).title());
-      assertEquals("Weekday Open Race · Dec 14 start!",
+      assertEquals("Weekday Open Race · Dec 14–18",
           ChallengeScheduler.nextOnrampWindow(LocalDate.of(2026, 12, 12), OnrampRegion.GLOBAL).title());
+      assertEquals("Weekday Open Race · Nov 30–Dec 4",
+          ChallengeScheduler.nextOnrampWindow(LocalDate.of(2026, 11, 28), OnrampRegion.GLOBAL).title());
+    }
+
+    /** 제목 상한(50바이트) 안 — 가장 긴 달 이름·두 달 걸침에서도. */
+    @Test void 글로벌_제목은_길이_상한_안이다() {
+      for (int i = 0; i < 400; i++) {
+        String title = ChallengeScheduler.nextOnrampWindow(
+            LocalDate.of(2026, 1, 1).plusDays(i), OnrampRegion.GLOBAL).title();
+        assertTrue(title.getBytes(StandardCharsets.UTF_8).length <= 50, title);
+      }
+    }
+
+    @Test void 매시_정각에_돈다() throws Exception {
+      Scheduled scheduled = ChallengeScheduler.class.getMethod("ensureOpenPublicRace")
+          .getAnnotation(Scheduled.class);
+      assertEquals("0 0 * * * *", scheduled.cron());
     }
 
     @Test void 생성중_예외나면_에러로그기록하고_전파안함() {

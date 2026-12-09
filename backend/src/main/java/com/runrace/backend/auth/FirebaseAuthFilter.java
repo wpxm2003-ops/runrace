@@ -74,6 +74,8 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
   public static final String CREATE_NEW_ACCOUNT_HEADER = "X-Runrace-New-Account";
   /** 프런트의 지금 화면 언어 — 처음 가입할 때 닉네임·사용자 언어를 이 언어로 정한다. */
   public static final String UI_LOCALE_HEADER = "X-Runrace-Locale";
+  /** 화면 언어 헤더를 보내지 않는 이전 버전 앱의 기본 화면 언어. */
+  private static final String LEGACY_CLIENT_LANG = "ko";
 
   private final FirebaseUserService firebaseUserService;
   private final JwtService jwtService;
@@ -231,19 +233,25 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
   }
 
   /**
-   * 최초 가입 시 닉네임·언어를 정할 언어(기존 사용자에겐 무시됨). 프런트가 보낸 지금 화면 언어를 먼저 쓰고,
-   * 없으면(이전 버전 앱) Accept-Language 목록에서 처음 나오는 지원 언어를 쓴다 — [fr, en]이면 en.
-   * 하나도 없으면 null이라 가입이 기본 언어(영어)로 정한다.
+   * 최초 가입 시 닉네임·언어를 정할 언어(기존 사용자에겐 무시됨). 프런트가 보낸 지금 화면 언어를 쓴다.
+   *
+   * <p>헤더가 없으면 이전 버전 앱(웹 번들)이다. Accept-Language 목록에서 처음 나오는 지원 언어를 쓰고
+   * ([fr, en]이면 en), 하나도 없으면 그 앱이 화면에 쓰는 기본 언어인 한국어로 정한다 — 이전 앱은 지원 언어가
+   * 없는 기기에서 한국어로 보이고 그 값을 서버에 동기화하므로, 영어 닉네임에 한국어 계정이 섞이지 않게.
    */
   static String preferredLang(HttpServletRequest request) {
     String uiLocale = request.getHeader(UI_LOCALE_HEADER);
-    if (SupportedLanguages.isSupported(uiLocale)) return uiLocale;
-    // Accept-Language가 없으면 서블릿이 서버 기본 로케일을 돌려준다 — 그건 사용자 선호가 아니라 보지 않는다.
-    if (request.getHeader(HttpHeaders.ACCEPT_LANGUAGE) == null) return null;
-    for (Locale locale : Collections.list(request.getLocales())) {
-      if (SupportedLanguages.isSupported(locale.getLanguage())) return locale.getLanguage();
+    if (uiLocale != null) {
+      // 지금 앱은 지원 언어만 보낸다. 다른 값이면 가입 기본 언어(영어)로.
+      return SupportedLanguages.isSupported(uiLocale) ? uiLocale : null;
     }
-    return null;
+    // Accept-Language가 없으면 서블릿이 서버 기본 로케일을 돌려준다 — 그건 사용자 선호가 아니라 보지 않는다.
+    if (request.getHeader(HttpHeaders.ACCEPT_LANGUAGE) != null) {
+      for (Locale locale : Collections.list(request.getLocales())) {
+        if (SupportedLanguages.isSupported(locale.getLanguage())) return locale.getLanguage();
+      }
+    }
+    return LEGACY_CLIENT_LANG;
   }
 
   private Optional<String> bearerToken(HttpServletRequest request) {
