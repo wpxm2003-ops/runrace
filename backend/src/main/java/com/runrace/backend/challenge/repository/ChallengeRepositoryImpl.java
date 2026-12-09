@@ -57,11 +57,12 @@ public class ChallengeRepositoryImpl implements ChallengeRepositoryCustom {
   }
 
   @Override
-  public boolean existsOpenPublicRace(OffsetDateTime now) {
+  public boolean existsOpenPublicRace(OffsetDateTime now, String langCd) {
     Integer found = query.selectOne()
         .from(challenge)
         .where(
             challenge.crewId.isNull(), // 공개 레이스만(크루 내부 제외)
+            challenge.langCd.eq(langCd),
             challenge.isEnded.isFalse(),
             challenge.startAt.gt(now)) // 아직 시작 전 = 참가 가능
         .fetchFirst();

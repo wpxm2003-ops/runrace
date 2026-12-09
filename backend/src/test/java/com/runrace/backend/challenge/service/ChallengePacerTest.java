@@ -102,7 +102,7 @@ class ChallengePacerTest {
     when(challengeRepository.save(any(Challenge.class))).thenAnswer(inv -> inv.getArgument(0));
 
     Challenge saved = service.createOfficialRace(
-        operatorId, "주말 아무나 레이스", BigDecimal.TEN, 50, start, end);
+        operatorId, "주말 아무나 레이스", BigDecimal.TEN, 50, start, end, "ko");
 
     assertEquals(Pacer.DEFAULT_PACE_SEC, saved.getPacerPaceSec());
     verify(challengeMemberRepository, times(1)).save(any(ChallengeMember.class));

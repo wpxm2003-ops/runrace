@@ -1,5 +1,6 @@
 package com.runrace.backend.user.repository;
 
+import com.runrace.backend.common.SupportedLanguages;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -17,7 +18,7 @@ public interface AppUserRepositoryCustom {
 
   /** 푸시 수신자 정보. */
   record PushRecipient(boolean pushEnabled, String langCd) {
-    /** 행이 없을 때의 기본값 — 예전 개별 조회의 기본(허용·ko)과 같다. */
-    public static final PushRecipient UNKNOWN = new PushRecipient(true, "ko");
+    /** 행이 없을 때의 기본값 — 푸시 허용, 언어는 기본 언어. */
+    public static final PushRecipient UNKNOWN = new PushRecipient(true, SupportedLanguages.DEFAULT);
   }
 }

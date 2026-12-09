@@ -1,3 +1,6 @@
+import { en } from "@/lib/i18n/locales/en";
+import type { Translations } from "@/lib/i18n/translationTypes";
+
 /**
  * API 계층이 사용자에게 직접 보여주는 문구의 단일 출처.
  *
@@ -16,13 +19,66 @@ export type ApiErrorTexts = {
   networkError: string;
   /** 인증이 없거나 만료됐다. */
   loginRequired: string;
+  /** 모르는 4xx — 원문(JSON 본문) 대신 코드만 괄호로 붙인 일반 문구. */
+  requestFailed: (code: string) => string;
+  /** `*_not_found` 코드 공용 문구. */
+  notFound: string;
+  /** 서버 `error` 코드 → 문구. 화면마다 따로 매핑하지 않은 코드가 여기로 떨어진다. */
+  codes: Readonly<Record<string, string>>;
+  /** 로그인 실패(원인을 특정할 수 없을 때). */
+  signInFailed: string;
+  /** 모르는 Firebase `auth/*` 코드 — 코드만 괄호로 붙인다. */
+  signInFailedCode: (code: string) => string;
+  /** Firebase `auth/*` 코드 → 문구. */
+  authCodes: Readonly<Record<string, string>>;
 };
 
-const DEFAULTS: ApiErrorTexts = {
-  serverError: "Couldn't reach the server. Please try again in a moment.",
-  networkError: "Please check your network connection.",
-  loginRequired: "Please sign in.",
-};
+/** 사전 하나로 API 오류 문구 묶음을 만든다(로케일 프로바이더와 기본값이 같은 규칙을 쓰도록). */
+export function apiErrorTextsFor(t: Translations): ApiErrorTexts {
+  const forbidden = t.api_err_forbidden;
+  const badRequest = t.api_err_bad_request;
+  return {
+    serverError: t.api_err_server,
+    networkError: t.api_err_network,
+    loginRequired: t.api_err_login_required,
+    requestFailed: t.api_err_request_failed,
+    notFound: t.api_err_not_found,
+    codes: {
+      unauthenticated: t.api_err_login_required,
+      not_found: t.api_err_not_found,
+      forbidden,
+      not_leader: forbidden,
+      not_creator: forbidden,
+      not_member: forbidden,
+      not_a_member: forbidden,
+      not_participant: forbidden,
+      not_crew_member: forbidden,
+      conflict: t.api_err_conflict,
+      malformed_request: badRequest,
+      missing_parameter: badRequest,
+      invalid_parameter: badRequest,
+      invalid_date_format: badRequest,
+      method_not_allowed: badRequest,
+      unsupported_media_type: badRequest,
+      upload_too_large: t.upload_too_large,
+      kakao_auth_failed: t.kakao_callback_error,
+      kakao_token_exchange_failed: t.kakao_callback_error,
+      kakao_userinfo_failed: t.kakao_callback_error,
+      kakao_not_configured: t.kakao_callback_error,
+    },
+    signInFailed: t.login_err_failed,
+    signInFailedCode: t.login_err_failed_code,
+    authCodes: {
+      "auth/network-request-failed": t.api_err_network,
+      "auth/too-many-requests": t.login_err_too_many,
+      "auth/user-disabled": t.login_err_user_disabled,
+      "auth/web-storage-unsupported": t.login_err_unsupported_browser,
+      "auth/operation-not-supported-in-this-environment": t.login_err_unsupported_browser,
+    },
+  };
+}
+
+const DEFAULTS: ApiErrorTexts = apiErrorTextsFor(en);
 
 let current: ApiErrorTexts = DEFAULTS;
 

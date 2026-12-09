@@ -21,6 +21,10 @@ public interface AppUserRepository
   @Query("select u from AppUser u where u.withdrawnAt is null order by u.createdAt desc")
   List<AppUser> findRecentActiveUsers(Pageable pageable);
 
+  /** 사용자 IANA 시간대(기기에서 동기화한 값) — 사용자 현지 날짜·주 경계를 정할 때 쓴다. */
+  @Query("select u.timeZone from AppUser u where u.id = :id")
+  Optional<String> findTimeZoneById(@Param("id") UUID id);
+
   /**
    * 사용자 행을 잠그고 조회 — "이 사용자의 X를 세어보고 한도 미만이면 하나 더 만든다" 류의
    * 조회~저장 사이가 벌어지는 처리를 직렬화하는 용도. 같은 사용자의 동시 요청끼리만 대기하므로

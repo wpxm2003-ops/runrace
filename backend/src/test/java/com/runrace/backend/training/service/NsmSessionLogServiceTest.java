@@ -17,11 +17,19 @@ import com.runrace.backend.training.domain.NsmSessionLog;
 import com.runrace.backend.training.dto.NsmSessionLogRequest;
 import com.runrace.backend.training.repository.NsmSessionLogRepository;
 import com.runrace.backend.training.repository.TrainingPlanRepository;
+import com.runrace.backend.user.repository.AppUserRepository;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.temporal.TemporalAdjusters;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -33,6 +41,7 @@ class NsmSessionLogServiceTest {
   @Mock NsmSessionLogRepository logRepository;
   @Mock TrainingPlanRepository trainingPlanRepository;
   @Mock WorkoutSessionRepository workoutSessionRepository;
+  @Mock AppUserRepository appUserRepository;
   @InjectMocks NsmSessionLogService service;
 
   private final UUID userId = UUID.randomUUID();
@@ -148,6 +157,24 @@ class NsmSessionLogServiceTest {
       service.log(userId, new NsmSessionLogRequest(null, 5, "LONG", null, null, null, false));
 
       verify(logRepository).save(any(NsmSessionLog.class));
+    }
+  }
+
+  @Nested class WeeklyProgress {
+    /** 해외 사용자의 주 경계 — KST 월요일 0시가 아니라 사용자 현지 월요일 0시(주간 목표와 같다). */
+    @Test void 이번_주는_사용자_시간대의_월요일_0시부터다() {
+      ZoneId la = ZoneId.of("America/Los_Angeles");
+      when(appUserRepository.findTimeZoneById(userId)).thenReturn(Optional.of(la.getId()));
+      when(trainingPlanRepository.findByUserId(userId)).thenReturn(Optional.empty());
+
+      service.weeklyProgress(userId);
+
+      OffsetDateTime expected = LocalDate.now(la).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+          .atStartOfDay(la).toOffsetDateTime();
+      ArgumentCaptor<OffsetDateTime> weekStart = ArgumentCaptor.forClass(OffsetDateTime.class);
+      verify(logRepository).countByUserIdAndCompletedIsTrueAndCompletedAtGreaterThanEqual(
+          eq(userId), weekStart.capture());
+      assertEquals(expected.toInstant(), weekStart.getValue().toInstant());
     }
   }
 }

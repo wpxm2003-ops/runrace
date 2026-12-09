@@ -1,13 +1,14 @@
 package com.runrace.backend.training.service;
 
+import com.runrace.backend.activity.domain.UserTimeZones;
 import com.runrace.backend.common.ApiException;
-import com.runrace.backend.common.KstTime;
 import com.runrace.backend.goal.domain.WeekWindow;
 import com.runrace.backend.training.domain.NsmSessionLog;
 import com.runrace.backend.training.dto.NsmSessionLogRequest;
 import com.runrace.backend.training.dto.NsmWeeklyProgressResponse;
 import com.runrace.backend.training.repository.NsmSessionLogRepository;
 import com.runrace.backend.training.repository.TrainingPlanRepository;
+import com.runrace.backend.user.repository.AppUserRepository;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -23,7 +24,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class NsmSessionLogService {
 
-  private static final ZoneId KST = KstTime.ZONE;
   private static final Set<String> KINDS = Set.of("SHORT", "MEDIUM", "LONG");
   /** 렙 수 상한 — 플랜이 처방하는 렙은 한 자릿수~십여 회라 넉넉히 잡는다. */
   static final int MAX_REPS = 100;
@@ -33,6 +33,7 @@ public class NsmSessionLogService {
   private final NsmSessionLogRepository logRepository;
   private final TrainingPlanRepository trainingPlanRepository;
   private final WorkoutSessionRepository workoutSessionRepository;
+  private final AppUserRepository appUserRepository;
 
   /**
    * sub-T 세션 수행을 기록한다. 같은 운동 기록으로 재전송되면 멱등하게 무시한다
@@ -72,11 +73,12 @@ public class NsmSessionLogService {
     return value == null || (value >= 0 && value <= max);
   }
 
-  /** 이번 주(월요일 KST 0시 기준) 완주한 sub-T 세션 수 + 플랜상 목표 횟수. */
+  /** 이번 주(사용자 현지 월요일 0시 기준 — 주간 목표와 같은 경계) 완주한 sub-T 세션 수 + 플랜상 목표 횟수. */
   @Transactional(readOnly = true)
   public NsmWeeklyProgressResponse weeklyProgress(UUID userId) {
-    OffsetDateTime weekStart = WeekWindow.containing(LocalDate.now(KST)).from()
-        .atZone(KST)
+    ZoneId zone = UserTimeZones.resolve(appUserRepository.findTimeZoneById(userId).orElse(null));
+    OffsetDateTime weekStart = WeekWindow.containing(LocalDate.now(zone)).from()
+        .atZone(zone)
         .toOffsetDateTime();
     long completed =
         logRepository.countByUserIdAndCompletedIsTrueAndCompletedAtGreaterThanEqual(userId, weekStart);

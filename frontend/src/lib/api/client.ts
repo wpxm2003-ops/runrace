@@ -13,6 +13,7 @@ import {
   isLoggingOut,
 } from "@/lib/accessToken";
 import { compressImageForUpload } from "@/lib/compressImage";
+import { localeEntryConfig, resolveEntryLocale } from "@/lib/i18n/localeEntry";
 import { ApiError, StaleAuthError, parseAccountExists } from "./apiError";
 import { returnPathForCurrentPage, showAccountConflict } from "@/lib/accountConflict";
 import { apiErrorTexts } from "./errorTexts";
@@ -161,6 +162,21 @@ async function authHeaders(user: User, forceRefresh = false, signal?: AbortSigna
 export const CREATE_NEW_ACCOUNT_HEADER = "X-Runrace-New-Account";
 
 /**
+ * 지금 화면 언어(백엔드 FirebaseAuthFilter와 같은 이름). 처음 가입할 때 서버가 이 언어로 닉네임과
+ * 사용자 언어를 정한다 — 기기 언어 1순위(Accept-Language)와 화면 언어가 다를 수 있어서다. 기존 사용자에겐 무시된다.
+ */
+export const UI_LOCALE_HEADER = "X-Runrace-Locale";
+
+function currentUiLocale(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return resolveEntryLocale(window.location.pathname, localeEntryConfig, window).locale;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Firebase 토큰을 백엔드(/api/auth/login)에 보내 자체 JWT를 발급받아 저장한다.
  * 토큰 교환의 단일 출처(로그인 동기화·만료 재발급 공용). 에러는 호출부가 처리한다(여기선 삼키지 않음).
  *
@@ -186,6 +202,8 @@ export async function exchangeFirebaseTokenForJwt(
     Authorization: `Bearer ${firebaseToken}`,
   };
   if (opts.createNewAccount) headers[CREATE_NEW_ACCOUNT_HEADER] = "true";
+  const uiLocale = currentUiLocale();
+  if (uiLocale) headers[UI_LOCALE_HEADER] = uiLocale;
   const res = await fetch(apiUrl("/api/auth/login"), {
     method: "POST",
     headers,

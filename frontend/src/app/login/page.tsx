@@ -24,6 +24,7 @@ import {
   openInExternalBrowser,
   prepareOAuthRedirect,
 } from "@/lib/authLogin";
+import { toAuthDisplayError } from "@/lib/authErrors";
 import { nativeNavigate } from "@/lib/nativeNav";
 import { Card } from "@/app/_components/ui/Card";
 import { signInWithGoogleApp } from "@/lib/nativeGoogleSignIn";
@@ -42,7 +43,7 @@ import { useAuthUser } from "@/lib/useAuthUser";
 function toSignInErrorMessage(e: unknown, popupBlockedMsg: string): string | null {
   if (isPopupBlockedError(e)) return popupBlockedMsg;
   if (isPopupClosedByUser(e)) return null;
-  return String(e);
+  return toAuthDisplayError(e);
 }
 
 function LoginContent() {
@@ -98,7 +99,7 @@ function LoginContent() {
   async function handleOpenExternalBrowser() {
     setError(null);
     setInAppHint(null);
-    const method = await openInExternalBrowser(buildLoginPageUrl(returnTo, locale));
+    const method = await openInExternalBrowser(buildLoginPageUrl(returnTo, locale), t.login_inapp_copy_prompt);
     if (method === "copy") setInAppHint(t.login_inapp_url_copied);
   }
 

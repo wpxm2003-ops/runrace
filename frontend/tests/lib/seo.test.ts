@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { pageMetadata, seoHref, type SeoPage } from "@/lib/seo";
+import {
+  DEFAULT_SHARE_DESCRIPTION,
+  defaultShareMetadata,
+  pageCopy,
+  pageMetadata,
+  seoHref,
+  type SeoPage,
+} from "@/lib/seo";
 import { LOCALES } from "@/lib/i18n/translations";
 import {
   breadcrumbJsonLd,
@@ -18,12 +25,40 @@ describe("SEO metadata", () => {
     });
   });
 
-  it("points x-default at the Korean version", () => {
+  it("points x-default at the English version", () => {
     expect(pageMetadata("guides", "en").alternates?.languages).toMatchObject({
       ko: "/guides",
       en: "/en/guides",
-      "x-default": "/guides",
+      "x-default": "/en/guides",
     });
+    expect(pageMetadata("home", "ko").alternates?.languages).toMatchObject({ "x-default": "/en" });
+  });
+
+  it("keeps Korean public metadata in Korean", () => {
+    const ko = pageMetadata("home", "ko");
+    expect(ko.description).toMatch(/[가-힣]/);
+    expect(ko.description).toContain("크루");
+    expect(ko.description).not.toMatch(/Run, race/);
+    expect(pageCopy("home", "ko").title).toMatch(/[가-힣]/);
+  });
+
+  it("does not promise crews outside Korean (crews are Korean-only)", () => {
+    const crewWords = /crew|equipo|クルー|跑团/i;
+    const pages: SeoPage[] = [
+      "home", "guides", "privacy", "paceCalculator", "tools", "treadmillPace", "training", "guideApp", "guideIos",
+    ];
+    for (const code of ["en", "es", "ja", "zh"] as const) {
+      for (const page of pages) {
+        const { title, description } = pageCopy(page, code);
+        expect(`${title} ${description}`, `${code}/${page}`).not.toMatch(crewWords);
+      }
+    }
+  });
+
+  it("writes the dynamic share description in Korean and English", () => {
+    expect(DEFAULT_SHARE_DESCRIPTION).toMatch(/[가-힣]/);
+    expect(DEFAULT_SHARE_DESCRIPTION).toMatch(/Run, race/);
+    expect(defaultShareMetadata().openGraph).toMatchObject({ description: DEFAULT_SHARE_DESCRIPTION });
   });
 
   it("localizes Twitter tags per page and language", () => {

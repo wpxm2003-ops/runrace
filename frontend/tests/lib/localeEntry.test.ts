@@ -19,8 +19,10 @@ describe("RunRace entry language", () => {
     expect(resolve("/", ["de-DE", tag, "en-US"])).toEqual({ locale, source: "browser" });
   });
 
-  it("falls back to Korean for unsupported languages and malformed preferences", () => {
-    expect(resolve("/login?lang=fr", ["fr-CA", "eng"], "fr", "xyz")).toEqual({ locale: "ko", source: "default" });
+  it("falls back to English for unsupported languages and malformed preferences", () => {
+    expect(resolve("/login?lang=fr", ["fr-CA", "eng"], "fr", "xyz")).toEqual({ locale: "en", source: "default" });
+    // 한국어는 기기 언어가 ko일 때 그대로 고른다(한국 사용자는 바뀌지 않는다).
+    expect(resolve("/login", ["ko-KR", "en-US"])).toEqual({ locale: "ko", source: "browser" });
     expect(resolveEntryLocale("/", localeEntryConfig)).toEqual({ locale: "ko", source: "initial" });
   });
 

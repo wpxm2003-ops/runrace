@@ -18,11 +18,14 @@ import com.runrace.backend.crew.domain.Crew;
 import com.runrace.backend.crew.domain.CrewMember;
 import com.runrace.backend.crew.repository.CrewMemberRepository;
 import com.runrace.backend.event.NudgeEvents;
+import com.runrace.backend.nudge.domain.Nudge;
 import com.runrace.backend.nudge.repository.NudgeRepository;
 import com.runrace.backend.user.domain.AppUser;
 import com.runrace.backend.user.repository.AppUserRepository;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Nested;
@@ -166,6 +169,7 @@ class NudgeServiceTest {
       when(challengeRepository.getRequired(challengeId)).thenReturn(c);
       when(challengeMemberRepository.findByChallengeIdAndUserId(eq(challengeId), any()))
           .thenReturn(Optional.of(mock(ChallengeMember.class)));
+      when(appUserRepository.getRequired(senderId)).thenReturn(user(senderId, "sender"));
       when(nudgeRepository.existsBySenderIdAndReceiverIdAndSentAtGreaterThanEqual(eq(senderId), eq(targetId), any()))
           .thenReturn(true);
       ApiException ex = assertThrows(ApiException.class,
@@ -185,6 +189,31 @@ class NudgeServiceTest {
       ApiException ex = assertThrows(ApiException.class,
           () -> service.nudge(principal, challengeId, targetId, 0));
       assertEquals("nudge_daily_limit", ex.code());
+    }
+
+    /** 하루 한 번은 보내는 사람 현지 날짜 기준 — 해외 사용자가 KST 자정에 풀리지 않게. */
+    @Test void 일일한도_날짜는_보낸사람_시간대_기준() {
+      OffsetDateTime now = OffsetDateTime.now();
+      Challenge c = challenge(now.minusDays(1), now.plusDays(1), false, null);
+      when(challengeRepository.getRequired(challengeId)).thenReturn(c);
+      when(challengeMemberRepository.findByChallengeIdAndUserId(eq(challengeId), any()))
+          .thenReturn(Optional.of(mock(ChallengeMember.class)));
+      AppUser sender = user(senderId, "sender");
+      sender.changeTimeZone("America/Los_Angeles");
+      when(appUserRepository.getRequired(senderId)).thenReturn(sender);
+      when(appUserRepository.getRequired(targetId)).thenReturn(user(targetId, "target"));
+
+      service.nudge(principal, challengeId, targetId, 0);
+
+      ZoneId la = ZoneId.of("America/Los_Angeles");
+      ArgumentCaptor<OffsetDateTime> since = ArgumentCaptor.forClass(OffsetDateTime.class);
+      verify(nudgeRepository).existsBySenderIdAndReceiverIdAndSentAtGreaterThanEqual(
+          eq(senderId), eq(targetId), since.capture());
+      ArgumentCaptor<Nudge> saved = ArgumentCaptor.forClass(Nudge.class);
+      verify(nudgeRepository).saveAndFlush(saved.capture());
+      LocalDate laToday = saved.getValue().getSentAt().atZoneSameInstant(la).toLocalDate();
+      assertEquals(laToday, saved.getValue().getSentOn());
+      assertEquals(laToday.atStartOfDay(la).toInstant(), since.getValue().toInstant());
     }
 
     @Test void 정상발송_크루레이스면_titleKey_crew_race() {
@@ -247,7 +276,7 @@ class NudgeServiceTest {
       assertEquals("nudge.preset.2", captor.getValue().bodyKey());
     }
 
-    @Test void 보낸사람_닉네임없으면_친구로대체() {
+    @Test void 보낸사람_닉네임없으면_언어중립_이름으로대체() {
       OffsetDateTime now = OffsetDateTime.now();
       Challenge c = challenge(now.minusDays(1), now.plusDays(1), false, null);
       when(challengeRepository.getRequired(challengeId)).thenReturn(c);
@@ -260,7 +289,7 @@ class NudgeServiceTest {
 
       ArgumentCaptor<NudgeEvents.NudgeSent> captor = ArgumentCaptor.forClass(NudgeEvents.NudgeSent.class);
       verify(eventPublisher).publishEvent(captor.capture());
-      assertEquals("친구", captor.getValue().senderNickname());
+      assertEquals("RunRace", captor.getValue().senderNickname());
     }
   }
 
@@ -305,6 +334,7 @@ class NudgeServiceTest {
       Crew myCrew = crew(1, senderId);
       when(crewMemberRepository.findByUserId(senderId)).thenReturn(Optional.of(member(myCrew, senderId)));
       when(crewMemberRepository.findByUserId(targetId)).thenReturn(Optional.of(member(myCrew, targetId)));
+      when(appUserRepository.getRequired(senderId)).thenReturn(user(senderId, "sender"));
       when(nudgeRepository.existsBySenderIdAndReceiverIdAndSentAtGreaterThanEqual(eq(senderId), eq(targetId), any()))
           .thenReturn(true);
       ApiException ex = assertThrows(ApiException.class,

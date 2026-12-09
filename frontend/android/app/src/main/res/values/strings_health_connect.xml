@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Health Connect 권한 근거 화면(HealthPermissionsRationaleActivity) 문구. -->
+<!-- Health Connect 권한 근거 화면(HealthPermissionsRationaleActivity) 문구 — 기본(미지원 언어 포함)은 영어. 한국어는 values-ko. -->
 <resources>
-    <string name="hc_rationale_title">Health Connect 데이터 이용 안내</string>
-    <string name="hc_rationale_heading">RunRace는 Health Connect 데이터를 러닝 기록 가져오기에만 써요</string>
-    <string name="hc_rationale_body">• 읽는 데이터: 운동 세션, 거리, 총 소모 칼로리\n• 쓰는 곳: 워치나 헬스 앱으로 뛴 러닝을 내 RunRace 기록으로 가져오고, 참가 중인 레이스에 반영(레이스 구성원 승인 후)하며, 가입한 크루가 있으면 같은 크루원이 보는 크루 집계(월간 거리·운동 횟수 등)에 합산\n• 레이스 구성원에게 보이는 것: 승인 대기 카드에는 닉네임·거리·운동 시간·기록한 앱, 반려 카드에는 닉네임·거리·기록한 앱·반려한 구성원 닉네임이 보여요. 승인 투표자에게는 내 닉네임이 담긴 알림이 가요\n• 읽는 때: 연결 후 RunRace 운동 탭을 열거나 설정에서 가져올 운동을 확인할 때, 최근 최대 30일의 운동 세션을 조회하고 기기에서 러닝·러닝머신만 골라요. 백그라운드에서 몰래 읽지 않아요\n• 서버 확인: 가져올 수 있는 러닝 후보만 RunRace 서버로 보내(시작·종료 시각, 현지 시작 시각, 운동 시간, 거리, 칼로리, 기록한 앱, 기록 ID) 이미 가져온 기록인지, 기존 기록과 겹치는지 확인해요. 이 확인 단계에서는 서버에 저장하지 않아요\n• 저장: 내가 목록에서 골라 “가져오기”를 누른 러닝만 내 기록으로 저장돼요\n• 읽지 않는 것: 심박, 수면, 체중, 위치 경로 등 다른 건강 데이터\n• Health Connect에 쓰거나 지우지 않아요\n• 광고·판매·제3자 제공에 쓰지 않아요\n• 해제: RunRace 설정 또는 Health Connect 앱에서 언제든 권한을 끌 수 있어요. 가져온 기록은 기록 상세에서 하나씩 지우거나 회원 탈퇴로 지울 수 있어요</string>
-    <string name="hc_rationale_privacy">개인정보처리방침 보기</string>
-    <string name="hc_rationale_close">닫기</string>
-    <string name="hc_privacy_url">https://runrace.co.kr/privacy</string>
+    <string name="hc_rationale_title">How RunRace uses Health Connect</string>
+    <string name="hc_rationale_heading">RunRace uses Health Connect data only to import your runs</string>
+    <string name="hc_rationale_body">• Data read: exercise sessions, distance, total calories burned\n• Purpose: import runs recorded by your watch or health app into your RunRace history, count them in races you joined (after race members approve), and, if you belong to a crew, add them to crew stats seen by members of the same crew (monthly distance, number of runs, etc.)\n• Seen by race members: pending approval cards show your nickname, distance, duration and recording app; rejected cards show your nickname, distance, recording app and the nicknames of members who rejected it. Approvers get a notification with your nickname\n• When read: after you connect, when you open the Run tab or check for runs to import in Settings, RunRace looks up exercise sessions from the last 30 days at most and keeps only running and treadmill sessions on your device. Nothing is read in the background\n• Server check: only importable run candidates (start/end time, local start time, duration, distance, calories, recording app and record ID) are sent to the RunRace server to check whether they were already imported or overlap with your existing runs. Nothing is stored during this check\n• Saved: only the runs you pick from the list and import are saved to your history\n• Not read: heart rate, sleep, weight, GPS routes, or any other health data\n• RunRace never writes to or deletes from Health Connect\n• Never used for ads, sold, or shared with third parties\n• Disconnect anytime in RunRace settings or the Health Connect app. Imported runs can be deleted one by one or by deleting your account</string>
+    <string name="hc_rationale_privacy">View privacy policy</string>
+    <string name="hc_rationale_close">Close</string>
+    <string name="hc_privacy_url">https://runrace.co.kr/en/privacy</string>
 </resources>

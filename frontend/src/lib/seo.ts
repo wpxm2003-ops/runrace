@@ -93,7 +93,7 @@ const COPY: Record<Locale, Record<SeoPage, Copy>> = {
     home: {
       title: "RunRace — Track your runs and race your friends",
       description:
-        "Track runs with GPS, analyse your pace, and race friends and crews on distance. RunRace is a free running app that turns training into a game.",
+        "Track runs with GPS, analyse your pace, and race your friends on distance. RunRace is a free running app that turns training into a game.",
     },
     guides: {
       title: "User guide",
@@ -138,7 +138,7 @@ const COPY: Record<Locale, Record<SeoPage, Copy>> = {
     home: {
       title: "RunRace — Registra tus carreras y compite con amigos",
       description:
-        "Registra carreras con GPS, analiza tu ritmo y compite en distancia con amigos y equipos. RunRace es una app de running gratuita que convierte el entrenamiento en un juego.",
+        "Registra carreras con GPS, analiza tu ritmo y compite en distancia con tus amigos. RunRace es una app de running gratuita que convierte el entrenamiento en un juego.",
     },
     guides: {
       title: "Guía de uso",
@@ -183,7 +183,7 @@ const COPY: Record<Locale, Record<SeoPage, Copy>> = {
     home: {
       title: "RunRace — ランを記録して友達と競うアプリ",
       description:
-        "GPSでランを記録し、ペースを分析し、友達やクルーと距離で競争。トレーニングがゲームになる無料ランニングアプリ、RunRace。",
+        "GPSでランを記録し、ペースを分析し、友達と距離で競争。トレーニングがゲームになる無料ランニングアプリ、RunRace。",
     },
     guides: {
       title: "利用ガイド",
@@ -228,7 +228,7 @@ const COPY: Record<Locale, Record<SeoPage, Copy>> = {
     home: {
       title: "RunRace — 记录跑步，与好友比拼",
       description:
-        "用 GPS 记录跑步、分析配速，还能和好友与跑团比拼距离。RunRace 是一款让训练变成游戏的免费跑步应用。",
+        "用 GPS 记录跑步、分析配速，还能和好友比拼距离。RunRace 是一款让训练变成游戏的免费跑步应用。",
     },
     guides: {
       title: "使用指南",
@@ -283,12 +283,13 @@ export function localizedPath(page: SeoPage, locale: Locale): string {
 
 /**
  * hreflang 맵 — 같은 페이지의 모든 언어 버전을 서로 묶어 준다.
- * `x-default`는 언어가 맞지 않는 방문자에게 보여 줄 기본 버전 — 대표 언어인 한국어 경로를 가리킨다.
+ * `x-default`는 언어가 맞지 않는 방문자에게 보여 줄 기본 버전 — 지원하지 않는 언어의 사용자도 읽을 수 있게
+ * 영어 경로를 가리킨다(앱의 미지원 언어 기본값도 영어다).
  */
 function languageAlternates(page: SeoPage): Record<string, string> {
   return {
     ...Object.fromEntries(LOCALES.map(({ code }) => [code, localizedPath(page, code)])),
-    "x-default": localizedPath(page, "ko"),
+    "x-default": localizedPath(page, "en"),
   };
 }
 
@@ -350,8 +351,11 @@ export const PREFIXED_LOCALES: Locale[] = LOCALES.map((l) => l.code).filter(
   (code) => code !== "ko",
 );
 
-/** 공유 링크 미리보기 기본 문구 — 동적 라우트 공유 페이지 공용. */
-export const DEFAULT_SHARE_DESCRIPTION = "🏃 RunRace — 기록과 경쟁, 친구와 함께";
+/**
+ * 공유 링크 미리보기 기본 문구 — 동적 라우트 공유 페이지 공용.
+ * 정적 내보내기라 받는 사람의 언어를 알 수 없어 한국어와 영어를 함께 적는다(크루는 한국어 전용이라 넣지 않는다).
+ */
+export const DEFAULT_SHARE_DESCRIPTION = "🏃 RunRace — 기록과 경쟁, 친구와 함께 · Run, race & share with friends";
 
 /**
  * 동적 라우트(레이스·크루·운동 상세 등)를 단일 정적 템플릿으로 내보내 per-id OG를 굽지 못하는

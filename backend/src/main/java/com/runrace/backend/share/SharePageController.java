@@ -100,7 +100,8 @@ public class SharePageController {
       Long id, ChallengeQueryService.ChallengeDetailView detail, MultiValueMap<String, String> params) {
     Challenge challenge = detail.challenge();
     String requestedLang = params.getFirst("lang");
-    String lang = SupportedLanguages.normalizeOrDefault(requestedLang);
+    // lang 없는 예전 링크는 한국어 레거시 문구라 문서 언어도 ko로 둔다(기본 언어가 영어로 바뀌어도).
+    String lang = SupportedLanguages.isSupported(requestedLang) ? requestedLang : "ko";
     PreviewCopy localized = SupportedLanguages.isSupported(requestedLang) ? PREVIEW_COPY.get(lang) : null;
     PreviewCopy copy = localized == null ? LEGACY_COPY : localized;
     String title = escape(challenge.getTitle()) + " | " + escape(copy.title())

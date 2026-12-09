@@ -149,16 +149,17 @@ public class ChallengeService {
       BigDecimal goalKm,
       int maxMembers,
       OffsetDateTime startAt,
-      OffsetDateTime endAt) {
+      OffsetDateTime endAt,
+      String langCd) {
     // 입력 검증
     validateRoomInput(title, goalKm, maxMembers, startAt, endAt);
 
-    // 방 저장 — 스케줄러가 만드는 공개 레이스라 언어는 ko 고정, 내기·크루 귀속 없음.
+    // 방 저장 — 스케줄러가 만드는 공개 레이스라 언어는 권역 언어(ko/en), 내기·크루 귀속 없음.
     // (방장 활성 방 한도는 적용하지 않는다 — 사용자가 만든 방이 아니다.)
     // 실사용자가 없어도 들어온 사람이 혼자 남지 않도록 페이서 봇을 기본으로 1명 붙인다.
     AppUser creator = appUserRepository.getRequired(creatorId);
     Challenge saved = saveRoom(
-        creator, title, goalKm, maxMembers, startAt, endAt, "ko", null, null,
+        creator, title, goalKm, maxMembers, startAt, endAt, langCd, null, null,
         Pacer.DEFAULT_PACE_SEC);
 
     // 방장을 첫 참가자로 등록

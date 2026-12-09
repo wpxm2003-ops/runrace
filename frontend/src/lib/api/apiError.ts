@@ -29,10 +29,12 @@ export class ApiError extends Error {
 /**
  * 표시용 에러 메시지 병합. 인자 순서대로 첫 번째 존재하는 에러를 문자열로 반환한다.
  * (액션 에러를 페치 에러보다 앞에 두면 우선 표시된다.) 모두 없으면 null.
+ * 이미 만든 문구(문자열)는 그대로, 에러 객체는 {@link toDisplayError}로 바꾼다 — 원문을 내보이지 않게.
  */
 export function firstErrorMessage(...errors: unknown[]): string | null {
   for (const e of errors) {
-    if (e != null) return String(e);
+    if (e == null) continue;
+    return typeof e === "string" ? e : toDisplayError(e);
   }
   return null;
 }
@@ -46,18 +48,50 @@ export function isNotFoundError(err: unknown): boolean {
   return false;
 }
 
+/** 화면에 괄호로 붙여도 되는 코드 모양(영문·숫자·`_`·`-`·`.`·`/`, 64자 이하). */
+const DISPLAYABLE_CODE = /^[A-Za-z0-9_./-]{1,64}$/;
+
+/**
+ * 오류 메시지(`API 409: {"error":"crew_full","requestId":"…"}` 등)에서 서버 `error` 코드를 꺼낸다.
+ * JSON 본문이 아니면 본문 전체가 코드 모양일 때만(`API 409: account_exists_other_provider`) 코드로 본다.
+ */
+export function apiErrorCode(err: unknown): string | null {
+  const message = err instanceof Error ? err.message : typeof err === "string" ? err : null;
+  if (!message) return null;
+  const body = (/^API \d{3}:\s*([\s\S]*)$/.exec(message)?.[1] ?? message).trim();
+  if (body.startsWith("{")) {
+    try {
+      const data = JSON.parse(body) as { error?: unknown };
+      if (typeof data?.error === "string" && DISPLAYABLE_CODE.test(data.error)) return data.error;
+    } catch {
+      // 401 문구처럼 JSON 뒤에 덧붙인 글이 있으면 파싱이 실패한다 — 아래에서 키만 찾는다.
+    }
+    const found = /"error"\s*:\s*"([^"]+)"/.exec(body)?.[1];
+    return found && DISPLAYABLE_CODE.test(found) ? found : null;
+  }
+  return /^[a-z][a-z0-9_]*$/.test(body) && body.length <= 64 ? body : null;
+}
+
 /**
  * 에러를 사용자에게 보여줄 문자열로 변환. 없으면 null.
- * 5xx → 서버 오류 문구, 그 밖의 실패 → 네트워크 문구. 문구는 로케일별로 등록된다
- * ({@link apiErrorTexts}).
+ * 5xx → 서버 오류 문구, 401 → 로그인 필요 문구, 그 밖의 4xx → 아는 `error` 코드면 번역 문구,
+ * 모르면 "요청을 처리하지 못했어요 (코드)" — 응답 원문(JSON)은 내보이지 않는다. 그 밖의 실패 → 네트워크 문구.
+ * 문구는 로케일별로 등록된다({@link apiErrorTexts}).
  */
 export function toDisplayError(err: unknown): string | null {
   if (err == null) return null;
+  const texts = apiErrorTexts();
   if (err instanceof ApiError) {
-    if (err.status >= 500) return apiErrorTexts().serverError;
-    return String(err);
+    if (err.status >= 500) return texts.serverError;
+    if (err.status === 401) return texts.loginRequired;
+    const code = apiErrorCode(err);
+    if (!code) return texts.requestFailed(String(err.status));
+    return (
+      texts.codes[code] ??
+      (code.endsWith("_not_found") ? texts.notFound : texts.requestFailed(code))
+    );
   }
-  return apiErrorTexts().networkError;
+  return texts.networkError;
 }
 
 /** fetch 에러를 표시 문자열로 변환. 404면 친절 메시지로 교체. */
