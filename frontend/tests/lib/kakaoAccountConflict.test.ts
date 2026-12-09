@@ -16,7 +16,12 @@ vi.mock("@/lib/nativeNav", () => ({ nativeNavigate: mocks.navigate }));
 vi.mock("@/lib/AuthProvider", () => ({ markLoggedIn: vi.fn() }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn(), setAnalyticsUser: vi.fn() }));
 
-import { completeKakaoNewAccount, processKakaoOAuthReturn } from "@/lib/kakaoAuth";
+import {
+  cancelKakaoPendingSignup,
+  completeKakaoNewAccount,
+  PENDING_CANCEL_WAIT_MS,
+  processKakaoOAuthReturn,
+} from "@/lib/kakaoAuth";
 import { clearAccountConflict, getAccountConflict } from "@/lib/accountConflict";
 
 class MemoryStorage {
@@ -89,5 +94,32 @@ describe("카카오 로그인 — 같은 이메일 안내", () => {
     expect(String(fetchMock.mock.calls[0][0])).toContain("/api/auth/kakao/new-account");
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ pendingSignupToken: "pending-token" });
     expect(mocks.signInWithCustomToken).toHaveBeenCalledWith(expect.anything(), "custom");
+  });
+});
+
+describe("보류 가입 버리기", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("서버가 응답하지 않아도 정해진 시간 뒤에는 넘어간다(안내 창에 갇히지 않게)", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    let done = false;
+    const pending = cancelKakaoPendingSignup("pending-token").then(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(PENDING_CANCEL_WAIT_MS - 1);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await pending;
+    expect(done).toBe(true);
+  });
+
+  it("버리기가 실패해도 던지지 않는다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new TypeError("network down");
+    }));
+    await expect(cancelKakaoPendingSignup("pending-token")).resolves.toBeUndefined();
   });
 });

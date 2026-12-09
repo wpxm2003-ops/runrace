@@ -194,6 +194,9 @@ export async function exchangeFirebaseTokenForJwt(
   });
   if (res.status === 409 || (!res.ok && opts.createNewAccount)) {
     const text = await res.text().catch(() => "");
+    // 응답을 기다리는 사이 로그아웃·계정 전환이 있었으면 이전 계정의 안내 창(같은 이메일)을 지금 화면에
+    // 띄우지 않는다 — 그 창의 "원래 방법으로 로그인"은 현재 계정을 로그아웃시킨다.
+    assertAuthCurrent(generation, user);
     const conflict = parseAccountExists(res.status, text);
     if (conflict) throw conflict;
     if (opts.createNewAccount) {

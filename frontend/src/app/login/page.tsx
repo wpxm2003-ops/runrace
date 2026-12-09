@@ -5,7 +5,7 @@ import { GoogleAuthProvider, signInWithRedirect } from "firebase/auth";
 import { useSearchParams } from "next/navigation";
 import { auth } from "@/lib/firebase";
 import { syncBackendLogin } from "@/lib/api";
-import { isAccountExistsError } from "@/lib/api/apiError";
+import { isAccountExistsError, StaleAuthError } from "@/lib/api/apiError";
 import {
   getAccountConflict,
   showAccountConflict,
@@ -124,6 +124,11 @@ function LoginContent() {
         redirecting = true;
         prepareOAuthRedirect(returnTo);
         await signInWithRedirect(auth, new GoogleAuthProvider());
+        return;
+      }
+      if (e instanceof StaleAuthError) {
+        // 기다리는 사이 다른 탭에서 로그아웃·계정 전환이 있었다 — 이 로그인 결과는 버린다(오류도 띄우지 않는다).
+        sessionStorage.removeItem(LOGIN_PENDING_KEY);
         return;
       }
       if (isAccountExistsError(e)) {

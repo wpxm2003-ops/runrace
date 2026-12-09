@@ -183,11 +183,14 @@ public class WorkoutImportService {
         continue;
       }
 
-      WorkoutSession saved = saveImported(user, item, now, sideEffects);
+      WorkoutSession saved = saveImported(user, item, now);
       known.add(saved);
       // 사용자가 "가져온 기록으로 바꾸기"를 고른 경우 — 기존 기록을 일반 삭제와 똑같이 지운다(레이스 반영
       // 거리 차감 포함). 같은 트랜잭션이라 같은 운동이 두 번 남지 않는다. 그 기록이 세운 개인 기록은
       // 지우지 않고 방금 저장한 기록으로 옮긴다 — 가져온 기록은 경로가 없어 PB를 다시 세울 수 없다.
+      // 지우기 전에 진행 중 레이스를 먼저 풀어 그 행들을 id 순으로 잠가 둔다 — 삭제의 거리 차감은
+      // 지운 기록이 반영된 레이스만 잠가, 먼저 돌면 잠금 순서 계약(교착 방지)을 벗어난다.
+      if (!overlaps.isEmpty()) sideEffects.activeRaces();
       for (Overlap overlap : overlaps) {
         workoutMutationService.replaceWith(principal, overlap.recordId(), saved.getId());
         known.remove(overlap.recordId());
@@ -199,6 +202,9 @@ public class WorkoutImportService {
       // 풀린 레이스에도 대체 기록이 들어가게(지우기 전에 만들면 그 레이스는 완주라 건너뛴다).
       indoorApprovalService.createPendingImportApprovals(
           userId, saved, item.distanceM(), sideEffects.activeRaces(), sideEffects.approvalRequests());
+      // 신발은 등록 이후에 뛴 운동만 귀속한다. 바꾸기로 기존 기록을 지운 뒤에 귀속한다 — 지우기 전에 하면
+      // 지울 기록이 아직 신발 누적 거리에 들어 있어, 실제로는 못 미친 교체 목표 알림이 나갈 수 있다.
+      sideEffects.shoe().attribute(saved);
       addedDistanceM += saved.getDistanceM();
       addedRuns++;
       imported.add(new Imported(item.externalApp(), item.externalId(), saved.getId()));
@@ -214,7 +220,7 @@ public class WorkoutImportService {
   }
 
   private WorkoutSession saveImported(
-      AppUser user, ParsedItem item, OffsetDateTime now, SaveSideEffects sideEffects) {
+      AppUser user, ParsedItem item, OffsetDateTime now) {
     UUID userId = user.getId();
     WorkoutSession saved = workoutSessionRepository.save(WorkoutSession.builder()
         .user(user)
@@ -244,9 +250,6 @@ public class WorkoutImportService {
             "distanceM", item.distanceM(),
             "durationSec", item.durationSec(),
             "externalApp", item.externalApp()));
-
-    // 신발은 등록 이후에 뛴 운동만 귀속한다.
-    sideEffects.shoe().attribute(saved);
     return saved;
   }
 

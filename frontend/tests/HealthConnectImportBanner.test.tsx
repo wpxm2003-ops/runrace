@@ -96,6 +96,14 @@ describe("Health Connect 배너 목록 캐시(메모리 전용)", () => {
     ["숨기기", () => addDismissed("u1", ["com.app\na"])],
     ["연결 켜기", () => setHealthConnectLinked("u1", true)],
     ["로그아웃", () => logout()],
+    [
+      "앱이 백그라운드로 감(워치·건강 앱 동기화로 새 운동이 들어올 수 있다)",
+      () => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+        document.dispatchEvent(new Event("visibilitychange"));
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+      },
+    ],
   ])("%s 뒤에는 다시 읽는다", async (_name, invalidate) => {
     (await mount(u1)).unmount();
     await act(async () => {

@@ -206,12 +206,22 @@ export async function completeKakaoNewAccount(pendingSignupToken: string): Promi
   await finishKakaoSignIn(firebaseCustomToken);
 }
 
+/** 보류 가입 버리기를 기다리는 최대 시간 — 넘으면 요청은 두고 로그인 화면으로 간다. */
+export const PENDING_CANCEL_WAIT_MS = 5_000;
+
 /** 같은 이메일 안내에서 "원래 방법으로 로그인" — 서버의 보류 가입을 버린다(실패해도 10분 뒤 만료). */
 export async function cancelKakaoPendingSignup(pendingSignupToken: string): Promise<void> {
+  // 버리기 실패·지연은 흐름을 막지 않는다 — 토큰은 짧게 만료되고 쓰지 않으면 계정도 생기지 않는다.
+  // 응답 없이 멈춘 요청을 끝까지 기다리면 안내 창(백버튼 포함)에서 빠져나갈 수 없어 시간을 둔다.
+  const request = publicPost<void>("/api/auth/kakao/pending-cancel", { pendingSignupToken }).catch(() => {});
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waitLimit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, PENDING_CANCEL_WAIT_MS);
+  });
   try {
-    await publicPost<void>("/api/auth/kakao/pending-cancel", { pendingSignupToken });
-  } catch {
-    // 버리기 실패는 흐름을 막지 않는다 — 토큰은 짧게 만료되고 쓰지 않으면 계정도 생기지 않는다.
+    await Promise.race([request, waitLimit]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
