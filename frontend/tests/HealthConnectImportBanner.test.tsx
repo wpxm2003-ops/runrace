@@ -26,7 +26,6 @@ vi.mock("@/lib/nativeNav", () => ({ nativeNavigate: vi.fn(), pushBackInterceptor
 vi.mock("@/lib/AuthProvider", () => ({ AUTH_HINT_KEY: "runrace_auth_hint" }));
 
 import { HealthConnectImportBanner } from "@/app/_components/healthConnect/HealthConnectImportBanner";
-import { invalidateWorkoutLists } from "@/lib/api/workoutHooks";
 import { logout } from "@/lib/auth";
 import { BANNER_ROWS_TTL_MS, clearBannerRowsCache } from "@/lib/healthConnectBannerCache";
 import { addDismissed, setHealthConnectLinked, setLastSyncedAt } from "@/lib/healthConnectImport";
@@ -96,7 +95,6 @@ describe("Health Connect 배너 목록 캐시(메모리 전용)", () => {
     ["마지막 확인 시각 저장", () => setLastSyncedAt("u1", new Date())],
     ["숨기기", () => addDismissed("u1", ["com.app\na"])],
     ["연결 켜기", () => setHealthConnectLinked("u1", true)],
-    ["운동 목록 무효화(삭제 등)", () => invalidateWorkoutLists("u1", 2026)],
     ["로그아웃", () => logout()],
   ])("%s 뒤에는 다시 읽는다", async (_name, invalidate) => {
     (await mount(u1)).unmount();

@@ -1,6 +1,5 @@
 import type { User } from "firebase/auth";
 import useSWR from "swr";
-import { clearBannerRowsCache } from "@/lib/healthConnectBannerCache";
 import { appMutate } from "@/lib/swrMutate";
 import { BASE_CONFIG, COLD_CONFIG, PRIVATE_RESPONSE_CONFIG } from "./hookConfig";
 import type { WorkoutDetail } from "./types";
@@ -41,8 +40,6 @@ export function useWorkoutListByYear(user: User | null, year: number) {
 }
 
 export function invalidateWorkoutLists(userId: string, year?: number) {
-  // 운동이 지워지면 Health Connect 배너의 "이미 있음" 행이 다시 새 기록이 될 수 있다.
-  clearBannerRowsCache();
   void appMutate(["workouts", "summary", userId]);
   if (year != null) void appMutate(["workouts", userId, year]);
 }

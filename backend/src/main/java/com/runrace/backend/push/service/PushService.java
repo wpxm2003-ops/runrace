@@ -17,6 +17,8 @@ import com.runrace.backend.user.repository.AppUserRepositoryCustom.PushRecipient
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -104,14 +106,24 @@ public class PushService {
         : titleKey;
   }
 
-  /** {i} 자리표시자를 args[i](non-null)로 치환. MessageFormat 미사용(애포스트로피 이스케이프 불필요). */
+  /**
+   * {i} 자리표시자를 args[i](non-null)로 치환. MessageFormat 미사용(애포스트로피 이스케이프 불필요).
+   * 문구에서 한 번에 치환한다 — 앞 인자(닉네임 등 사용자 입력)에 든 "{1}"이 뒤 인자로 바뀌지 않게.
+   */
   private String render(String key, Locale locale, String... args) {
     String msg = messageSource.getMessage(key, null, locale);
-    for (int i = 0; i < args.length; i++) {
-      if (args[i] != null) msg = msg.replace("{" + i + "}", args[i]);
+    Matcher m = PLACEHOLDER.matcher(msg);
+    StringBuilder out = new StringBuilder();
+    while (m.find()) {
+      int i = Integer.parseInt(m.group(1));
+      String value = i < args.length && args[i] != null ? args[i] : m.group();
+      m.appendReplacement(out, Matcher.quoteReplacement(value));
     }
-    return msg;
+    m.appendTail(out);
+    return out.toString();
   }
+
+  private static final Pattern PLACEHOLDER = Pattern.compile("\\{(\\d{1,2})\\}");
 
   /**
    * 이 사용자의 모든 기기 토큰으로 보낸다. 수신 선호 게이트는 호출 측({@link #send})이 이미 통과시켰다.

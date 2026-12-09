@@ -6,7 +6,8 @@ import type { ImportRow } from "@/lib/healthConnectImport";
  *
  * 메모리에만 둔다 — SWR 캐시는 키를 localStorage에 남기므로 쓰지 않는다(가져온 건강 데이터는
  * 기기 저장소에 남기지 않는다, 8ad95a7). 실패·빈 결과가 아닌 성공한 목록만 담고, 사용자(uid)가 다르면 쓰지 않는다.
- * 목록이 달라질 수 있는 일(가져오기·숨기기·연결 해제·운동 삭제·로그아웃)에선 clearBannerRowsCache로 비운다.
+ * 목록이 달라질 수 있는 일(운동 저장·가져오기·삭제 요청이 끝날 때, 숨기기·연결 해제·로그아웃)에선
+ * clearBannerRowsCache로 비운다.
  */
 
 export const BANNER_ROWS_TTL_MS = 60_000;

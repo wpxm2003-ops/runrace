@@ -195,6 +195,10 @@ public class WorkoutImportService {
         addedRuns--;
       }
       if (!overlaps.isEmpty()) sideEffects.afterDelete();
+      // 레이스 반영(승인 대기)은 바꾸기로 기존 기록을 지운 뒤에 만든다 — 지운 기록으로 끝났던 완주가
+      // 풀린 레이스에도 대체 기록이 들어가게(지우기 전에 만들면 그 레이스는 완주라 건너뛴다).
+      indoorApprovalService.createPendingImportApprovals(
+          userId, saved, item.distanceM(), sideEffects.activeRaces(), sideEffects.approvalRequests());
       addedDistanceM += saved.getDistanceM();
       addedRuns++;
       imported.add(new Imported(item.externalApp(), item.externalId(), saved.getId()));
@@ -241,10 +245,6 @@ public class WorkoutImportService {
             "durationSec", item.durationSec(),
             "externalApp", item.externalApp()));
 
-    // 레이스 반영은 실내런과 같은 구성원 승인 절차(그 레이스 기간·참가 이후 운동만).
-    indoorApprovalService.createPendingImportApprovals(
-        userId, saved, item.distanceM(), sideEffects.activeRaces(), sideEffects.approvalRequests());
-
     // 신발은 등록 이후에 뛴 운동만 귀속한다.
     sideEffects.shoe().attribute(saved);
     return saved;
@@ -256,8 +256,8 @@ public class WorkoutImportService {
    * 레이스 승인 요청도 여기 모았다가 저장이 끝나면 레이스당 한 번 보낸다.
    *
    * <p>기존 기록을 지우면(바꾸기) 그 기록의 레이스 거리 차감으로 끝났던 완주가 풀리거나 신발 누적
-   * 거리가 줄 수 있어 다음 저장 때 다시 푼다. 그 밖에 요청 도중 바뀔 수 있는 완주·종료는
-   * {@link IndoorApprovalService#createPendingImportApprovals}가 항목마다 거른다.
+   * 거리가 줄 수 있어 다음에 필요할 때(그 항목의 승인 대기부터) 다시 푼다. 그 밖에 요청 도중 바뀔
+   * 수 있는 완주·종료는 {@link IndoorApprovalService#createPendingImportApprovals}가 항목마다 거른다.
    */
   private final class SaveSideEffects {
     private final UUID userId;

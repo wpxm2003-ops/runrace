@@ -126,28 +126,16 @@ export function assertAuthCurrent(generation: number, user?: User): void {
   if (user && isAuthUserObserved() && auth.currentUser?.uid !== user.uid) throw new StaleAuthError();
 }
 
-/** authGuard가 돌려주는 함수 — 감싼 Promise가 이행되면 인증을 다시 확인하고 값을 넘긴다. */
-export interface AuthGuard {
-  <T>(p: Promise<T>): Promise<T>;
-  /** 기다림 없이 지금 확인한다(앞선 await 뒤에 바로 값을 쓰지 않는 분기용). */
-  check(): void;
-}
-
 /**
- * 지금 인증 세대를 잡고 바로 확인한 뒤, await마다 다시 확인하는 함수를 돌려준다.
- * `await guard(p)`는 `await p` 직후 assertAuthCurrent와 같다. 거부(네트워크 오류 등)는 확인 없이
- * 그대로 통과시킨다 — 원래 오류가 StaleAuthError로 바뀌지 않게.
+ * 지금 인증 세대를 잡고 바로 확인한 뒤, 같은 세대인지 다시 확인하는 함수를 돌려준다.
+ * 호출부는 `await` 바로 다음 줄(같은 실행 구간)에서 부른다 — 확인과 그 값을 쓰는 동작(전송·로그인
+ * 유도·반환) 사이에 다른 작업이 끼어들지 않게. 거부(네트워크 오류 등)는 await가 먼저 던지므로
+ * 원래 오류가 StaleAuthError로 바뀌지 않는다.
  */
-export function authGuard(user: User): AuthGuard {
+export function authGuard(user: User): () => void {
   const generation = currentAuthGeneration();
   assertAuthCurrent(generation, user);
-  const check = () => assertAuthCurrent(generation, user);
-  const guard = <T>(p: Promise<T>): Promise<T> =>
-    p.then((v) => {
-      check();
-      return v;
-    });
-  return Object.assign(guard, { check });
+  return () => assertAuthCurrent(generation, user);
 }
 
 async function authHeaders(user: User, forceRefresh = false, signal?: AbortSignal) {
@@ -259,29 +247,35 @@ export async function uploadMultipart(
   opts?: { precompressed?: boolean },
 ): Promise<string> {
   // 토큰을 받기 전·후와 전송 직전에 인증 세대를 확인한다 — 로그아웃이 시작되면 이전 계정 토큰으로 보내지 않는다.
-  const guard = authGuard(user);
-  const token = await guard(user.getIdToken());
+  const checkAuth = authGuard(user);
+  const token = await user.getIdToken();
+  checkAuth();
   // 압축을 기다리는 사이(= 전송 직전)에도 확인한다. 미리 압축했으면 토큰 확인 뒤 기다림이 없다.
-  const uploadFile = opts?.precompressed ? file : await guard(compressImageForUpload(file));
+  let uploadFile = file;
+  if (!opts?.precompressed) {
+    uploadFile = await compressImageForUpload(file);
+    checkAuth();
+  }
   const formData = new FormData();
   formData.append("file", uploadFile);
   // 업로드 중 로그아웃·계정 전환이 있었으면 결과(URL·키)를 돌려주지 않는다 — 호출부가 이어서
   // 이전 계정의 기록 생성·사진 변경을 하지 않게.
-  const res = await guard(
-    fetch(apiUrl(path), {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData,
-    }),
-  );
+  const res = await fetch(apiUrl(path), {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: formData,
+  });
+  checkAuth();
   if (!res.ok) {
     if (res.status === 413) throw new Error("upload_too_large");
     // 본문을 읽는 사이 로그아웃·계정 전환이 있었으면 401 본문이 로그인 유도로 이어지지 않게.
-    const text = await guard(res.text().catch(() => String(res.status)));
+    const text = await res.text().catch(() => String(res.status));
+    checkAuth();
     throw new Error(text);
   }
   // 헤더 뒤 본문이 늦게 오는 사이 계정이 바뀌었으면 이전 계정이 올린 URL·키를 돌려주지 않는다.
-  const data = await guard(res.json());
+  const data = await res.json();
+  checkAuth();
   const value = data?.[responseField];
   if (typeof value !== "string" || !value) throw new Error("upload_invalid_response");
   return value;
@@ -386,21 +380,24 @@ export async function apiFetch<T>(
   const body = opts.body ? JSON.stringify(opts.body) : undefined;
 
   // 요청을 시작한 인증 세대. 토큰 준비·전송·재시도 사이에 로그아웃이 시작되면 멈춘다.
-  const guard = authGuard(opts.user);
-  let headers = await guard(authHeaders(opts.user, false, opts.signal));
+  const checkAuth = authGuard(opts.user);
+  let headers = await authHeaders(opts.user, false, opts.signal);
+  checkAuth();
   let res = await fetch(url, { method, headers, body, cache: "no-store", signal: opts.signal });
 
   if (res.status === 401) {
     // JWT 만료 → Firebase로 새 JWT 발급 후 재시도
-    guard.check();
-    headers = await guard(refreshAccessToken(opts.user, opts.signal));
+    checkAuth();
+    headers = await refreshAccessToken(opts.user, opts.signal);
+    checkAuth();
     res = await fetch(url, { method, headers, body, cache: "no-store", signal: opts.signal });
   }
 
   if (!res.ok) {
     // 재시도 응답을 기다리는 사이 로그아웃·계정 전환이 있었으면 로그인으로 보내지 않는다.
     // 오류 본문을 읽는 사이 로그아웃·계정 전환이 있었으면 이전 계정의 오류를 현재 화면에 넘기지 않는다.
-    const text = await guard(res.text().catch(() => ""));
+    const text = await res.text().catch(() => "");
+    checkAuth();
     if (res.status === 401) {
       if (redirectOn401) {
         redirectToLogin(opts.returnTo);
@@ -423,5 +420,7 @@ export async function apiFetch<T>(
 
   // 응답 본문을 받는 사이 계정이 바뀌었으면 이전 계정 데이터(프로필·경품 결과 등)를 돌려주지 않는다 —
   // 호출부가 그 값을 새 계정의 캐시·화면에 쓰지 않게.
-  return await guard(parseResponse<T>(res));
+  const data = await parseResponse<T>(res);
+  checkAuth();
+  return data;
 }
