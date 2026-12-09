@@ -1,11 +1,9 @@
 package com.runrace.backend.notification;
 
-import com.runrace.backend.config.PushAsyncConfig;
 import com.runrace.backend.event.CrewEvents;
 import com.runrace.backend.push.service.PushService;
 import com.runrace.backend.upload.ImageUploadService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -17,8 +15,7 @@ public class CrewNotifications {
   private final PushService pushService;
   private final ImageUploadService imageUploadService;
 
-  @Async(PushAsyncConfig.PUSH_EXECUTOR)
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  @AsyncPushListener
   public void onApplyReceived(CrewEvents.CrewApplyReceived event) {
     pushService.sendLocalized(
         event.leaderId(),
@@ -28,8 +25,7 @@ public class CrewNotifications {
         "/crew/settings");
   }
 
-  @Async(PushAsyncConfig.PUSH_EXECUTOR)
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  @AsyncPushListener
   public void onApplyApproved(CrewEvents.CrewApplyApproved event) {
     pushService.sendLocalized(
         event.applicantId(),
@@ -39,8 +35,7 @@ public class CrewNotifications {
         "/crew");
   }
 
-  @Async(PushAsyncConfig.PUSH_EXECUTOR)
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  @AsyncPushListener
   public void onApplyRejected(CrewEvents.CrewApplyRejected event) {
     boolean hasReason = event.reason() != null && !event.reason().isBlank();
     if (hasReason) {

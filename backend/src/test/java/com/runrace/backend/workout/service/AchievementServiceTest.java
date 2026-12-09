@@ -200,7 +200,8 @@ class AchievementServiceTest {
       stubSummary(10, 50_000);
       when(weeklyGoalRepo.findLatestStreak(userId)).thenReturn(streak(7));
 
-      var result = codes(service.evaluate(userId, runAtLocal(5_000, local), now));
+      WorkoutSession run = runAtLocal(5_000, local);
+      var result = codes(service.evaluate(userId, run, AchievementService.Added.of(run), now));
 
       assertTrue(result.contains("STREAK"));
       // "오늘 첫 운동" 판정도 사용자의 오늘 0시(기기 벽시계)부터 센다.
@@ -218,7 +219,8 @@ class AchievementServiceTest {
           eq(userId), any(), anyInt(), eq(java.time.LocalDateTime.of(2026, 12, 7, 0, 0))))
           .thenReturn(0L);
 
-      var result = codes(service.evaluate(userId, runAtLocal(5_000, local), now));
+      WorkoutSession run = runAtLocal(5_000, local);
+      var result = codes(service.evaluate(userId, run, AchievementService.Added.of(run), now));
 
       assertTrue(result.contains("WEEK_DISTANCE"));
     }
@@ -234,7 +236,8 @@ class AchievementServiceTest {
       when(member.getCrew()).thenReturn(crew);
       when(crewRepo.findByUserId(userId)).thenReturn(Optional.of(member));
 
-      service.evaluate(userId, runAtLocal(5_000, local), now);
+      WorkoutSession run = runAtLocal(5_000, local);
+      service.evaluate(userId, run, AchievementService.Added.of(run), now);
 
       OffsetDateTime kstDecember = java.time.LocalDate.of(2026, 12, 1)
           .atStartOfDay(KstTime.ZONE).toOffsetDateTime();

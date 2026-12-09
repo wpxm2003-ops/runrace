@@ -47,21 +47,19 @@ public class SignupSourceService {
     OffsetDateTime at = now.atOffset(ZoneOffset.UTC);
     List<GroupRow> groups = repository.countByGroup(at.minus(FIRST_WORKOUT_WINDOW), excludedNames);
 
-    Map<Key, long[]> merged = new LinkedHashMap<>();
+    Map<Key, Counts> merged = new LinkedHashMap<>();
     for (GroupRow g : groups) {
-      long[] sums = merged.computeIfAbsent(keyOf(g), k -> new long[4]);
-      sums[0] += g.signups();
-      sums[1] += g.firstWorkout();
-      sums[2] += g.eligible();
-      sums[3] += g.firstWorkoutEligible();
+      merged.merge(keyOf(g), Counts.of(g), Counts::plus);
     }
 
     List<Row> rows = new ArrayList<>();
     long total = 0;
     for (var e : merged.entrySet()) {
-      long[] s = e.getValue();
-      rows.add(new Row(e.getKey().kind(), e.getKey().source(), e.getKey().medium(), s[0], s[1], s[2], s[3]));
-      total += s[0];
+      Key k = e.getKey();
+      Counts c = e.getValue();
+      rows.add(new Row(k.kind(), k.source(), k.medium(),
+          c.signups(), c.firstWorkout(), c.eligible(), c.firstWorkoutEligible()));
+      total += c.signups();
     }
     rows.sort(Comparator.comparingLong(Row::signups).reversed()
         .thenComparing(Row::kind)
@@ -81,6 +79,21 @@ public class SignupSourceService {
   record Key(String kind, String source, String medium) {
     Key {
       Objects.requireNonNull(kind);
+    }
+  }
+
+  /**
+   * 한 경로로 합친 집계 — {@link #keyOf}가 여러 그룹 행을 같은 경로로 묶을 수 있어 더한다.
+   * GroupRow와 Row는 필드 순서가 달라(eligible·firstWorkout) 위치가 아니라 이름으로만 옮긴다.
+   */
+  record Counts(long signups, long firstWorkout, long eligible, long firstWorkoutEligible) {
+    static Counts of(GroupRow g) {
+      return new Counts(g.signups(), g.firstWorkout(), g.eligible(), g.firstWorkoutEligible());
+    }
+
+    Counts plus(Counts o) {
+      return new Counts(signups + o.signups, firstWorkout + o.firstWorkout,
+          eligible + o.eligible, firstWorkoutEligible + o.firstWorkoutEligible);
     }
   }
 }

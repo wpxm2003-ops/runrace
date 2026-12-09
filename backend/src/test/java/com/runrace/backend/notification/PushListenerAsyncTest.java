@@ -38,11 +38,13 @@ import org.slf4j.MDC;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
@@ -145,6 +147,22 @@ class PushListenerAsyncTest {
     release.countDown();
   }
 
+  /** 다른 클래스의 리스너도 같은 합성 애너테이션(@AsyncPushListener)으로 커밋 뒤 push- 스레드에서 돈다. */
+  @Test
+  void importApprovalPushAlsoRunsOnThePushExecutor() {
+    AtomicReference<String> thread = new AtomicReference<>();
+    doAnswer(inv -> {
+      thread.set(Thread.currentThread().getName());
+      return null;
+    }).when(pushService).sendLocalized(any(), any(), any(), any(), any());
+
+    tx.executeWithoutResult(s -> context.publishEvent(new WorkoutEvents.ImportApprovalsRequestedEvent(
+        42L, UUID.randomUUID(), List.of(UUID.randomUUID()), "러너", 1)));
+
+    await().atMost(Duration.ofSeconds(5)).until(() -> thread.get() != null);
+    assertTrue(thread.get().startsWith("push-"), thread.get());
+  }
+
   /** 롤백된 트랜잭션의 이벤트는 실행기에 넘어가지도 않는다(AFTER_COMMIT 유지). */
   @Test
   void rolledBackEventIsNeverSubmitted() {
@@ -205,6 +223,8 @@ class PushListenerAsyncTest {
   /**
    * 커밋 후 리스너 목록의 기준 — 푸시는 전용 실행기(@Async), S3 정리는 동기. 새 리스너가 생기면
    * 어느 쪽인지 정해서 여기에 반영하라는 뜻으로 둔다(무심코 동기 푸시가 다시 생기지 않게).
+   * 푸시 리스너는 {@link AsyncPushListener} 합성 애너테이션으로 붙이므로 스프링과 같은 방식(병합
+   * 애너테이션 조회)으로 찾는다 — 메서드에 직접 붙은 것만 보면 합성 애너테이션을 놓친다.
    */
   @Test
   void everyAfterCommitPushListenerIsAsyncOnThePushExecutor() {
@@ -215,18 +235,21 @@ class PushListenerAsyncTest {
     int checked = 0;
     for (Class<?> type : listeners) {
       for (Method method : type.getDeclaredMethods()) {
-        if (!method.isAnnotationPresent(TransactionalEventListener.class)) continue;
-        Async async = method.getAnnotation(Async.class);
+        if (!AnnotatedElementUtils.hasAnnotation(method, TransactionalEventListener.class)) continue;
+        TransactionalEventListener listener =
+            AnnotatedElementUtils.findMergedAnnotation(method, TransactionalEventListener.class);
+        Async async = AnnotatedElementUtils.findMergedAnnotation(method, Async.class);
         String name = type.getSimpleName() + "." + method.getName();
+        assertEquals(TransactionPhase.AFTER_COMMIT, listener.phase(), name);
         if (syncCleanup.contains(method.getName())) {
           assertNull(async, name + " 는 동기 정리 리스너다");
         } else {
-          assertNotNull(async, name + " 는 푸시 리스너라 @Async(PUSH_EXECUTOR)여야 한다");
+          assertNotNull(async, name + " 는 푸시 리스너라 @AsyncPushListener여야 한다");
           assertEquals(PushAsyncConfig.PUSH_EXECUTOR, async.value(), name);
         }
         checked++;
       }
     }
-    assertEquals(20, checked, "리스너 수가 바뀌었다 — 동기/비동기 기준을 확인하고 갱신할 것");
+    assertEquals(21, checked, "리스너 수가 바뀌었다 — 동기/비동기 기준을 확인하고 갱신할 것");
   }
 }

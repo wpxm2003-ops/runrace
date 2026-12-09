@@ -1,14 +1,10 @@
 package com.runrace.backend.notification;
 
-import com.runrace.backend.config.PushAsyncConfig;
 import com.runrace.backend.event.CrewMatchEvents;
 import com.runrace.backend.push.service.PushService;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * 크루 대항전 푸시 — 도전장 도착(상대 리더) + 대결 성사(양측 로스터) + 진행 중 추월(추월당한 로스터)
@@ -19,8 +15,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class CrewMatchNotifications {
   private final PushService pushService;
 
-  @Async(PushAsyncConfig.PUSH_EXECUTOR)
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  @AsyncPushListener
   public void onChallengeReceived(CrewMatchEvents.ChallengeReceived event) {
     pushService.sendLocalized(
         event.opponentLeaderId(),
@@ -30,8 +25,7 @@ public class CrewMatchNotifications {
         NotificationLinks.matchLink(event.matchId()));
   }
 
-  @Async(PushAsyncConfig.PUSH_EXECUTOR)
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  @AsyncPushListener
   public void onMatchConfirmed(CrewMatchEvents.MatchConfirmed event) {
     for (var receiver : event.receivers()) {
       pushService.sendLocalized(
@@ -43,8 +37,7 @@ public class CrewMatchNotifications {
     }
   }
 
-  @Async(PushAsyncConfig.PUSH_EXECUTOR)
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  @AsyncPushListener
   public void onMatchEnded(CrewMatchEvents.MatchEnded event) {
     for (var receiver : event.receivers()) {
       String bodyKey = switch (receiver.result()) {
@@ -61,8 +54,7 @@ public class CrewMatchNotifications {
     }
   }
 
-  @Async(PushAsyncConfig.PUSH_EXECUTOR)
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  @AsyncPushListener
   public void onMatchOvertake(CrewMatchEvents.MatchOvertake event) {
     for (UUID userId : event.overtakenUserIds()) {
       pushService.sendLocalized(
@@ -74,8 +66,7 @@ public class CrewMatchNotifications {
     }
   }
 
-  @Async(PushAsyncConfig.PUSH_EXECUTOR)
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  @AsyncPushListener
   public void onChallengeDeclined(CrewMatchEvents.ChallengeDeclined event) {
     pushService.sendLocalized(
         event.challengerLeaderId(),

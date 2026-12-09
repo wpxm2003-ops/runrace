@@ -40,8 +40,10 @@ class ChallengeQueryServiceWorkoutListTest {
   void setUp() {
     when(challengeRepository.findByIdWithDetails(CHALLENGE_ID))
         .thenReturn(Optional.of(Challenge.builder().build()));
-    when(challengeWorkoutRepository.findApprovedWorkoutListItems(CHALLENGE_ID)).thenReturn(List.of(
-        row("GPS", 5_000), row("IMPORTED", 10_000), row("INDOOR", 3_000), row("IMPORTED", 4_000)));
+    // 쿼리가 IMPORTED를 빼도 서비스가 한 번 더 거르는지 보려고 일부러 섞어 돌려준다.
+    when(challengeWorkoutRepository.findApprovedNonImportedWorkoutListItems(CHALLENGE_ID))
+        .thenReturn(List.of(
+            row("GPS", 5_000), row("IMPORTED", 10_000), row("INDOOR", 3_000), row("IMPORTED", 4_000)));
   }
 
   private static ChallengeWorkoutListItem row(String type, int distanceM) {

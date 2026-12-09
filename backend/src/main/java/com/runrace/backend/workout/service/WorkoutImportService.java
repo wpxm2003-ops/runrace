@@ -202,6 +202,8 @@ public class WorkoutImportService {
         latest = saved;
       }
     }
+    // 레이스 승인 요청 푸시는 저장을 다 마친 뒤 레이스당 한 번 — 같은 트랜잭션이라 커밋 뒤에만 간다.
+    if (sideEffects != null) sideEffects.publishApprovalRequests();
     return new ImportOutcome(
         new ImportWorkoutsResponse(imported, skipped, conflicts, List.of()), latest,
         new AchievementService.Added(addedDistanceM, addedRuns));
@@ -241,7 +243,7 @@ public class WorkoutImportService {
 
     // 레이스 반영은 실내런과 같은 구성원 승인 절차(그 레이스 기간·참가 이후 운동만).
     indoorApprovalService.createPendingImportApprovals(
-        userId, saved, item.distanceM(), sideEffects.activeRaces());
+        userId, saved, item.distanceM(), sideEffects.activeRaces(), sideEffects.approvalRequests());
 
     // 신발은 등록 이후에 뛴 운동만 귀속한다.
     sideEffects.shoe().attribute(saved);
@@ -251,6 +253,7 @@ public class WorkoutImportService {
   /**
    * 저장 모드에서 요청 한 번 동안 재사용하는 부수효과 대상 — 진행 중 레이스(잠금·멤버 로드·1인 레이스
    * 정리)와 활성 신발. 항목마다 풀지 않고 첫 저장 때 한 번 푼다(아무것도 저장하지 않으면 풀지 않는다).
+   * 레이스 승인 요청도 여기 모았다가 저장이 끝나면 레이스당 한 번 보낸다.
    *
    * <p>기존 기록을 지우면(바꾸기) 그 기록의 레이스 거리 차감으로 끝났던 완주가 풀리거나 신발 누적
    * 거리가 줄 수 있어 다음 저장 때 다시 푼다. 그 밖에 요청 도중 바뀔 수 있는 완주·종료는
@@ -260,6 +263,10 @@ public class WorkoutImportService {
     private final UUID userId;
     private List<ActiveMembership> activeRaces;
     private ShoeService.ImportShoeAttribution shoe;
+    /** 바꾸기({@link #afterDelete})로 진행 중 레이스를 다시 풀어도 비우지 않는다 — 이미 만든 승인 대기의 몫이다. */
+    private final IndoorApprovalService.ImportApprovalRequests approvalRequests =
+        new IndoorApprovalService.ImportApprovalRequests();
+    private boolean approvalRequestsUsed;
 
     SaveSideEffects(UUID userId) {
       this.userId = userId;
@@ -275,6 +282,18 @@ public class WorkoutImportService {
     ShoeService.ImportShoeAttribution shoe() {
       if (shoe == null) shoe = shoeService.startImportAttribution(userId);
       return shoe;
+    }
+
+    IndoorApprovalService.ImportApprovalRequests approvalRequests() {
+      approvalRequestsUsed = true;
+      return approvalRequests;
+    }
+
+    /** 아무것도 저장하지 않았으면 승인 서비스를 부르지 않는다(레이스를 풀지 않는 것과 같다). */
+    void publishApprovalRequests() {
+      if (approvalRequestsUsed) {
+        indoorApprovalService.publishImportApprovalRequests(userId, approvalRequests);
+      }
     }
 
     void afterDelete() {

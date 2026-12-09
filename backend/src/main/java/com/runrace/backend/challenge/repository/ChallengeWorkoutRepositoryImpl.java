@@ -47,7 +47,7 @@ public class ChallengeWorkoutRepositoryImpl implements ChallengeWorkoutRepositor
   }
 
   @Override
-  public List<ChallengeWorkoutListItem> findApprovedWorkoutListItems(Long challengeId) {
+  public List<ChallengeWorkoutListItem> findApprovedNonImportedWorkoutListItems(Long challengeId) {
     // 엔티티 fetch join은 대용량 path_json(GPS 트랙)까지 로딩해 힙을 폭증시킨다.
     // 목록에 필요한 스칼라 컬럼만 projection해 path_json을 읽지 않는다.
     List<Tuple> rows = query
@@ -56,7 +56,8 @@ public class ChallengeWorkoutRepositoryImpl implements ChallengeWorkoutRepositor
         .from(cw)
         .join(cw.workoutSession, ws)
         .join(cw.user, user)
-        .where(cw.challenge.id.eq(challengeId), cw.approvalStatus.eq(ApprovalStatus.APPROVED))
+        .where(cw.challenge.id.eq(challengeId), cw.approvalStatus.eq(ApprovalStatus.APPROVED),
+            ws.workoutType.ne(WorkoutType.IMPORTED))
         .orderBy(ws.startedAt.desc())
         .fetch();
 

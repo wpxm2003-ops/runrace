@@ -1,10 +1,10 @@
 package com.runrace.backend.workout.service;
 
 import com.runrace.backend.activity.domain.UserTimeZones;
-import com.runrace.backend.common.KstTime;
 import com.runrace.backend.crew.domain.Crew;
 import com.runrace.backend.crew.domain.CrewMember;
 import com.runrace.backend.crew.repository.CrewMemberRepository;
+import com.runrace.backend.crew.service.CrewRules;
 import com.runrace.backend.goal.domain.WeekWindow;
 import com.runrace.backend.goal.repository.WeeklyGoalRepository;
 import com.runrace.backend.goal.service.WeeklyGoalService;
@@ -44,7 +44,6 @@ public class AchievementService {
   /** 거리 기록(역대/올해/…) 성과의 최소 거리 — 초단거리가 "최장"으로 뜨는 것 방지. */
   private static final int MIN_RECORD_DISTANCE_M = 1_000;
 
-  private static final ZoneId KST = KstTime.ZONE;
   /** "역대" 판정용 하한 — started_at_local(기기 벽시계)과 비교하므로 로컬 타입. */
   private static final LocalDateTime EPOCH_LOCAL = LocalDateTime.of(1970, 1, 1, 0, 0);
 
@@ -97,10 +96,6 @@ public class AchievementService {
     return evaluate(userId, saved, added, Instant.now());
   }
 
-  List<Achievement> evaluate(UUID userId, WorkoutSession saved, Instant now) {
-    return evaluate(userId, saved, Added.of(saved), now);
-  }
-
   List<Achievement> evaluate(UUID userId, WorkoutSession saved, Added added, Instant now) {
     int distanceM = saved.getDistanceM();
     // 묶음이면 기준 운동이 짧아도 묶음 전체가 의미 있으면 판정한다(단건은 둘이 같다).
@@ -120,9 +115,8 @@ public class AchievementService {
     LocalDate today = now.atZone(zone).toLocalDate();
     LocalDate refDate = saved.getStartedAtLocal().toLocalDate();
     LocalDateTime todayStart = today.atStartOfDay();
-    // 크루 성과는 공동 마감이라 KST 유지 — 크루 월간 보드와 같은 경계를 써야 순위가 맞는다.
-    OffsetDateTime monthStart = now.atZone(KST).toLocalDate()
-        .withDayOfMonth(1).atStartOfDay(KST).toOffsetDateTime();
+    // 크루 성과는 공동 마감이라 KST 유지 — 크루 월간 보드와 같은 경계(CrewRules)를 쓴다.
+    OffsetDateTime monthStart = CrewRules.monthStartKst(now);
 
     WorkoutSessionRepository.WorkoutSummaryAggregate agg =
         workoutRepository.aggregateForUser(userId);
