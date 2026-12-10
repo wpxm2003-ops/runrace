@@ -10,9 +10,12 @@ import {
 import { LOCALES } from "@/lib/i18n/translations";
 import {
   breadcrumbJsonLd,
+  guideArticleJsonLd,
+  nsmCoachJsonLd,
   paceCalculatorJsonLd,
   softwareApplicationJsonLd,
 } from "@/lib/structuredData";
+import { nsmFaq } from "@/lib/nsmGuides/faq";
 import { PLAY_STORE_URL } from "@/lib/appLinks";
 import { translations, type Locale } from "@/lib/i18n/translations";
 import { crumbs, type CrumbPage } from "@/lib/seoPages";
@@ -46,6 +49,7 @@ describe("SEO metadata", () => {
     const crewWords = /crew|equipo|クルー|跑团/i;
     const pages: SeoPage[] = [
       "home", "guides", "privacy", "paceCalculator", "tools", "treadmillPace", "training", "guideApp", "guideIos",
+      "guideNsm", "guideThreshold",
     ];
     for (const code of ["en", "es", "ja", "zh"] as const) {
       for (const page of pages) {
@@ -81,6 +85,7 @@ describe("SEO metadata", () => {
   it("has unique titles across pages in each language", () => {
     const pages: SeoPage[] = [
       "home", "guides", "privacy", "paceCalculator", "tools", "treadmillPace", "training", "guideApp", "guideIos",
+      "guideNsm", "guideThreshold",
     ];
     for (const { code } of LOCALES) {
       const titles = pages.map((p) => String(pageMetadata(p, code).title));
@@ -112,6 +117,22 @@ describe("structured data", () => {
     expect(faq.mainEntity.map((q) => q.name)).toEqual(
       translations.ja.pace_faq.map((f) => f.q),
     );
+  });
+
+  it("mirrors the visible NSM Coach FAQ in its FAQPage", () => {
+    const graph = nsmCoachJsonLd("es")["@graph"];
+    const faq = graph.find((n) => n["@type"] === "FAQPage") as {
+      mainEntity: { name: string; acceptedAnswer: { text: string } }[];
+    };
+    const visible = nsmFaq("es").items;
+    expect(faq.mainEntity.map((q) => q.name)).toEqual(visible.map((f) => f.q));
+    expect(faq.mainEntity.map((q) => q.acceptedAnswer.text)).toEqual(visible.map((f) => f.a));
+  });
+
+  it("describes NSM guides as articles with the page metadata", () => {
+    const article = guideArticleJsonLd("guideThreshold", "ja");
+    expect(article).toMatchObject({ "@type": "Article", inLanguage: "ja", headline: pageMetadata("guideThreshold", "ja").title });
+    expect(article.url.endsWith("/ja/guides/threshold-pace")).toBe(true);
   });
 
   it("starts breadcrumbs at the localized home", () => {
@@ -191,6 +212,20 @@ describe("breadcrumb crumbs", () => {
       es: [{ name: "Guía de uso", path: "/es/guides" }, { name: "Guía para iPhone", path: "/es/guides/ios" }],
       ja: [{ name: "利用ガイド", path: "/ja/guides" }, { name: "iPhone 利用ガイド", path: "/ja/guides/ios" }],
       zh: [{ name: "使用指南", path: "/zh/guides" }, { name: "iPhone 使用指南", path: "/zh/guides/ios" }],
+    },
+    guideNsm: {
+      ko: [{ name: "이용 가이드", path: "/guides" }, { name: "노르웨이 싱글 메소드(NSM)란?", path: "/guides/norwegian-method" }],
+      en: [{ name: "User guide", path: "/en/guides" }, { name: "What is the Norwegian Singles Method?", path: "/en/guides/norwegian-method" }],
+      es: [{ name: "Guía de uso", path: "/es/guides" }, { name: "¿Qué es el método noruego de sesiones simples?", path: "/es/guides/norwegian-method" }],
+      ja: [{ name: "利用ガイド", path: "/ja/guides" }, { name: "ノルウェー式シングル法（NSM）とは？", path: "/ja/guides/norwegian-method" }],
+      zh: [{ name: "使用指南", path: "/zh/guides" }, { name: "什么是挪威单次训练法（NSM）？", path: "/zh/guides/norwegian-method" }],
+    },
+    guideThreshold: {
+      ko: [{ name: "이용 가이드", path: "/guides" }, { name: "역치 페이스 계산법", path: "/guides/threshold-pace" }],
+      en: [{ name: "User guide", path: "/en/guides" }, { name: "How to calculate threshold pace", path: "/en/guides/threshold-pace" }],
+      es: [{ name: "Guía de uso", path: "/es/guides" }, { name: "Cómo calcular tu ritmo umbral", path: "/es/guides/threshold-pace" }],
+      ja: [{ name: "利用ガイド", path: "/ja/guides" }, { name: "閾値ペースの計算方法", path: "/ja/guides/threshold-pace" }],
+      zh: [{ name: "使用指南", path: "/zh/guides" }, { name: "阈值配速怎么算", path: "/zh/guides/threshold-pace" }],
     },
   };
 

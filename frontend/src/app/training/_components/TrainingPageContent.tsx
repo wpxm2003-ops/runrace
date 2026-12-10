@@ -19,6 +19,7 @@ import {
 import { weekdayLabels } from "@/lib/format";
 import { pbFinishSec } from "@/lib/paceMath";
 import { NsmIntroCard } from "@/app/training/_components/NsmIntroCard";
+import { NsmFaqSection } from "@/app/training/_components/NsmFaqSection";
 import { useTrainingPlanBuilder } from "@/app/training/_hooks/useTrainingPlanBuilder";
 import {
   DISTANCES,
@@ -303,6 +304,8 @@ function TrainingContent({ user }: { user: User | null }) {
           {t.nsm_cancel_btn}
         </button>
       ) : null}
+
+      <NsmFaqSection />
     </PageLayout>
   );
 }
@@ -319,6 +322,7 @@ export default function TrainingPageContent() {
         <div className="mt-4">
           <LoadingCard />
         </div>
+        <NsmFaqSection />
       </PageLayout>
     );
   }

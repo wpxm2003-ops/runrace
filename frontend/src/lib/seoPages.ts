@@ -18,6 +18,8 @@ const CRUMB_PAGES: Record<CrumbPage, { title: (t: Translations) => string; paren
   training: { title: (t) => t.nsm_title },
   guideApp: { title: (t) => t.guide_app_title, parent: "guides" },
   guideIos: { title: (t) => t.guide_ios_title, parent: "guides" },
+  guideNsm: { title: (t) => t.guide_nsm_title, parent: "guides" },
+  guideThreshold: { title: (t) => t.guide_threshold_title, parent: "guides" },
 };
 
 /** 상위 페이지부터 이 페이지까지의 빵부스러기. */

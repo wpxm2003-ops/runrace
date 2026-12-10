@@ -2,6 +2,8 @@ import { getAppUrl } from "@/lib/appUrl";
 import { PLAY_STORE_URL } from "@/lib/appLinks";
 import { translations, type Locale } from "@/lib/i18n/translations";
 import { LOCALES } from "@/lib/i18n/localeEntry";
+import { nsmFaq, type FaqItem } from "@/lib/nsmGuides/faq";
+import { NSM_GUIDES_UPDATED_AT } from "@/lib/nsmGuides/types";
 import { localizedPath, pageCopy } from "@/lib/seo";
 
 /**
@@ -117,16 +119,65 @@ export function paceCalculatorJsonLd(locale: Locale) {
         offers: FREE_OFFER,
         publisher: { "@id": ORGANIZATION_ID },
       },
-      {
-        "@type": "FAQPage",
-        inLanguage: locale,
-        mainEntity: t.pace_faq.map(({ q, a }) => ({
-          "@type": "Question",
-          name: q,
-          acceptedAnswer: { "@type": "Answer", text: a },
-        })),
-      },
+      faqPage(locale, t.pace_faq),
     ],
+  };
+}
+
+/** 화면 하단 FAQ와 같은 문답(FAQPage 노드). */
+function faqPage(locale: Locale, items: readonly FaqItem[]) {
+  return {
+    "@type": "FAQPage",
+    inLanguage: locale,
+    mainEntity: items.map(({ q, a }) => ({
+      "@type": "Question",
+      name: q,
+      acceptedAnswer: { "@type": "Answer", text: a },
+    })),
+  };
+}
+
+/** NSM 코치: 브라우저에서 쓰는 무료 훈련 도구 + 화면 하단 FAQ와 같은 문답. */
+export function nsmCoachJsonLd(locale: Locale) {
+  const { title, description } = pageCopy("training", locale);
+  return {
+    "@context": SCHEMA,
+    "@graph": [
+      {
+        "@type": "WebApplication",
+        name: title,
+        url: absoluteUrl(localizedPath("training", locale)),
+        description,
+        inLanguage: locale,
+        applicationCategory: "SportsApplication",
+        operatingSystem: "Any",
+        browserRequirements: "Requires JavaScript",
+        offers: FREE_OFFER,
+        publisher: { "@id": ORGANIZATION_ID },
+      },
+      faqPage(locale, nsmFaq(locale).items),
+    ],
+  };
+}
+
+/** NSM 가이드 글: 제목·설명은 그 페이지의 메타데이터와 같다. */
+export function guideArticleJsonLd(page: "guideNsm" | "guideThreshold", locale: Locale) {
+  const { title, description } = pageCopy(page, locale);
+  const url = absoluteUrl(localizedPath(page, locale));
+  const organization = { "@type": "Organization", "@id": ORGANIZATION_ID, name: "RunRace", url: `${APP_URL}/` };
+  return {
+    "@context": SCHEMA,
+    "@type": "Article",
+    headline: title,
+    description,
+    inLanguage: locale,
+    url,
+    mainEntityOfPage: url,
+    image: `${APP_URL}/og-image.png`,
+    datePublished: NSM_GUIDES_UPDATED_AT,
+    dateModified: NSM_GUIDES_UPDATED_AT,
+    author: organization,
+    publisher: organization,
   };
 }
 
