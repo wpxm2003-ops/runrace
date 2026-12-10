@@ -25,4 +25,18 @@ export const GUIDES: GuideEntry[] = [
     desc: (t) => t.guide_ios_card_desc,
     summary: (t) => t.guide_ios_list_desc,
   },
+  {
+    slug: "norwegian-method",
+    href: "/guides/norwegian-method",
+    title: (t) => t.guide_nsm_title,
+    desc: (t) => t.guide_nsm_card_desc,
+    summary: (t) => t.guide_nsm_list_desc,
+  },
+  {
+    slug: "threshold-pace",
+    href: "/guides/threshold-pace",
+    title: (t) => t.guide_threshold_title,
+    desc: (t) => t.guide_threshold_card_desc,
+    summary: (t) => t.guide_threshold_list_desc,
+  },
 ];

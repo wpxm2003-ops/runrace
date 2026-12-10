@@ -1,0 +1,18 @@
+import type { Metadata } from "next";
+import { JsonLd } from "@/app/_components/JsonLd";
+import ThresholdPaceArticle from "@/app/guides/_components/ThresholdPaceArticle";
+import { pageMetadata } from "@/lib/seo";
+import { crumbs } from "@/lib/seoPages";
+import { breadcrumbJsonLd, guideArticleJsonLd } from "@/lib/structuredData";
+
+export const metadata: Metadata = pageMetadata("guideThreshold", "ja");
+
+export default function Page() {
+  return (
+    <>
+      <JsonLd data={breadcrumbJsonLd("ja", crumbs("guideThreshold", "ja"))} />
+      <JsonLd data={guideArticleJsonLd("guideThreshold", "ja")} />
+      <ThresholdPaceArticle />
+    </>
+  );
+}

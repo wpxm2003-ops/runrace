@@ -26,7 +26,9 @@ export type SeoPage =
   | "treadmillPace"
   | "training"
   | "guideApp"
-  | "guideIos";
+  | "guideIos"
+  | "guideNsm"
+  | "guideThreshold";
 
 /** 접두사 없는 정식 경로. 한국어는 이 경로, 나머지는 `/{locale}` + 이 경로. */
 const PATHS: Record<SeoPage, string> = {
@@ -39,6 +41,8 @@ const PATHS: Record<SeoPage, string> = {
   training: "/training",
   guideApp: "/guides/app",
   guideIos: "/guides/ios",
+  guideNsm: "/guides/norwegian-method",
+  guideThreshold: "/guides/threshold-pace",
 };
 
 type Copy = { title: string; description: string };
@@ -88,6 +92,16 @@ const COPY: Record<Locale, Record<SeoPage, Copy>> = {
       description:
         "App Store 앱 없이 iPhone Safari에서 RunRace를 홈 화면에 추가해 전체화면으로 쓰는 방법과 달릴 때 주의할 점을 안내해요.",
     },
+    guideNsm: {
+      title: "노르웨이 싱글 메소드(NSM)란? — Sub-T 인터벌 원리와 주간 예시",
+      description:
+        "노르웨이식 싱글 훈련(NSM)의 원리, 역치보다 살짝 느린 Sub-T 인터벌을 주 2~3회 하는 이유, 일주일 스케줄 예시와 흔한 실수를 정리했어요.",
+    },
+    guideThreshold: {
+      title: "역치 페이스 계산법 — 5K·10K·하프 기록별 Sub-T 페이스 표",
+      description:
+        "레이스 기록으로 역치 페이스를 구하는 방법과 5K·10K·하프 기록별 역치·Sub-T 인터벌(3분·6분·10분 렙) 페이스 표. NSM 코치와 같은 잭 다니엘스 VDOT 공식으로 계산했어요.",
+    },
   },
   en: {
     home: {
@@ -132,6 +146,16 @@ const COPY: Record<Locale, Record<SeoPage, Copy>> = {
       title: "Using RunRace on iPhone — add it to your home screen",
       description:
         "How to add RunRace to your iPhone home screen from Safari and use it full screen without an App Store app, plus what to know before you run.",
+    },
+    guideNsm: {
+      title: "What is the Norwegian Singles Method (NSM)? Sub-threshold training explained",
+      description:
+        "How Norwegian singles training works, why you run sub-threshold intervals 2–3 times a week, a sample weekly schedule, and the most common mistakes.",
+    },
+    guideThreshold: {
+      title: "How to calculate threshold pace — sub-threshold pace chart by 5K, 10K and half time",
+      description:
+        "Work out your threshold pace from a race result, with a chart of threshold and sub-threshold interval paces (3, 6 and 10-minute reps) for 5K, 10K and half-marathon times. Calculated with Jack Daniels' VDOT formula, the same as NSM Coach.",
     },
   },
   es: {
@@ -178,6 +202,16 @@ const COPY: Record<Locale, Record<SeoPage, Copy>> = {
       description:
         "Cómo añadir RunRace a la pantalla de inicio del iPhone desde Safari y usarlo a pantalla completa sin una app de la App Store, y qué tener en cuenta al correr.",
     },
+    guideNsm: {
+      title: "¿Qué es el método noruego de sesiones simples (NSM)? Entrenamiento subumbral",
+      description:
+        "Cómo funciona el método noruego de sesiones simples, por qué se hacen series subumbral 2–3 veces por semana, un ejemplo de semana y los errores más comunes.",
+    },
+    guideThreshold: {
+      title: "Cómo calcular tu ritmo umbral — tabla de ritmos subumbral por marca de 5K, 10K y media",
+      description:
+        "Calcula tu ritmo umbral a partir de una marca de carrera, con una tabla de ritmos umbral y subumbral (series de 3, 6 y 10 minutos) para 5K, 10K y media maratón. Calculado con la fórmula VDOT de Jack Daniels, igual que el Coach NSM.",
+    },
   },
   ja: {
     home: {
@@ -223,6 +257,16 @@ const COPY: Record<Locale, Record<SeoPage, Copy>> = {
       description:
         "App StoreのアプリなしでiPhoneのSafariからRunRaceをホーム画面に追加し、全画面で使う方法と、走るときの注意点をご案内します。",
     },
+    guideNsm: {
+      title: "ノルウェー式シングル法（NSM）とは？ サブ閾値インターバルの仕組みと週間例",
+      description:
+        "ノルウェー式シングル法（NSM）の仕組み、閾値より少し遅いサブ閾値（Sub-T）インターバルを週2〜3回行う理由、1週間のスケジュール例とよくある失敗をまとめました。",
+    },
+    guideThreshold: {
+      title: "閾値ペースの計算方法 — 5K・10K・ハーフ記録別サブ閾値ペース表",
+      description:
+        "レース記録から閾値ペースを求める方法と、5K・10K・ハーフの記録別に閾値とサブ閾値インターバル（3分・6分・10分レップ）のペースをまとめた表。NSMコーチと同じジャック・ダニエルズのVDOT式で計算しています。",
+    },
   },
   zh: {
     home: {
@@ -265,6 +309,16 @@ const COPY: Record<Locale, Record<SeoPage, Copy>> = {
       title: "在 iPhone 上使用 RunRace — 添加到主屏幕",
       description:
         "无需 App Store 应用，通过 iPhone 的 Safari 把 RunRace 添加到主屏幕并全屏使用的方法，以及跑步时的注意事项。",
+    },
+    guideNsm: {
+      title: "什么是挪威单次训练法（NSM）？亚阈值间歇原理与一周示例",
+      description:
+        "挪威单次训练法（NSM）的原理、为什么每周做 2–3 次略低于阈值的亚阈值（Sub-T）间歇、一周训练示例以及常见错误。",
+    },
+    guideThreshold: {
+      title: "阈值配速怎么算 — 按 5K、10K、半马成绩的亚阈值配速表",
+      description:
+        "用比赛成绩推算阈值配速的方法，以及按 5K、10K、半马成绩列出的阈值与亚阈值间歇（3、6、10 分钟组）配速表。与 NSM 教练相同，采用杰克·丹尼尔斯 VDOT 公式计算。",
     },
   },
 };
