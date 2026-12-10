@@ -5,7 +5,8 @@ import type { User } from "firebase/auth";
 import { createWorkout } from "@/lib/api/workouts";
 import { logNsmSession } from "@/lib/api/training";
 import type { Achievement, PersonalBest } from "@/lib/api/types";
-import { ApiError, isRetryableApiError, StaleAuthError } from "@/lib/api/apiError";
+import { ApiError, apiErrorCode, isRetryableApiError, StaleAuthError } from "@/lib/api/apiError";
+import { reportClientError } from "@/lib/api/errors";
 import { computeBestSegments } from "@/lib/workoutTrack";
 import { withRetry } from "@/lib/retry";
 import { track, distanceBucket } from "@/lib/analytics";
@@ -38,12 +39,14 @@ type Props = {
   setCelebration: Dispatch<SetStateAction<CelebrationState | null>>;
 };
 
-/**
- * NSM 기록 요청 자체가 거부됐는지(그 사이 운동을 지워 404 등) — 다시 보내도 같은 결과라
- * 저장 대기열을 비우고 넘어간다. 운동은 이미 저장됐다. 401·5xx·네트워크 오류는 재시도 대상으로 남긴다.
- */
-function isRejectedNsmLog(err: unknown): boolean {
-  return err instanceof ApiError && [400, 404, 409, 422].includes(err.status);
+/** 운동 저장 요청을 서버가 거부한 응답 — 같은 기록을 다시 보내도 결과가 같다(검증 실패·요청 ID 재사용·너무 큰 경로). */
+const REJECTED_WORKOUT_STATUSES = [400, 409, 413, 422];
+/** NSM 기록 요청을 서버가 거부한 응답 — 그 사이 운동을 지웠으면 404. */
+const REJECTED_NSM_STATUSES = [400, 404, 409, 422];
+
+/** 요청 자체가 거부됐는지. 401·5xx·네트워크 오류는 다시 시도하면 될 수 있어 여기에 넣지 않는다. */
+function isRejected(err: unknown, statuses: readonly number[]): boolean {
+  return err instanceof ApiError && statuses.includes(err.status);
 }
 
 async function withSaveTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -113,7 +116,8 @@ export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError,
           try {
             await withSaveTimeout((signal) => logNsmSession({ ...nsmLog, workoutId: id }, user, signal));
           } catch (e) {
-            if (!isRejectedNsmLog(e)) throw e;
+            // 운동은 이미 저장됐다 — 거부된 NSM 기록 때문에 대기열을 영구히 붙잡지 않는다.
+            if (!isRejected(e, REJECTED_NSM_STATUSES)) throw e;
           }
         }
         clearPendingWorkoutSave(ownerUid, snapshot.clientWorkoutId);
@@ -140,13 +144,22 @@ export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError,
             nativeNavigate(`/workouts/${id}`);
           }
         }
-      } catch {
+      } catch (e) {
+        // 서버가 받지 않는 기록 — 재시도해도 같으니 원인을 오류 로그에 남기고, 사용자는 목록에서 지울 수 있다.
+        const rejected = !savedWorkout && isRejected(e, REJECTED_WORKOUT_STATUSES);
+        if (rejected) {
+          void reportClientError({
+            kind: "workout_save_rejected",
+            message: apiErrorCode(e) ?? (e instanceof Error ? e.message : String(e)),
+          });
+        }
         if (mountedRef.current && currentUserUidRef.current === ownerUid) {
           setSaveError(
             savedWorkout && nsmLog ? t.workout_nsm_save_failed
-              // 기기에도 사본이 없으면 앱을 닫는 순간 사라진다 — 닫기 전에 재시도하도록 알린다.
-              : isPendingWorkoutSaveMemoryOnly(ownerUid, snapshot.clientWorkoutId) ? t.workout_local_save_failed
-                : t.workout_save_failed,
+              : rejected ? t.workout_save_rejected
+                // 기기에도 사본이 없으면 앱을 닫는 순간 사라진다 — 닫기 전에 재시도하도록 알린다.
+                : isPendingWorkoutSaveMemoryOnly(ownerUid, snapshot.clientWorkoutId) ? t.workout_local_save_failed
+                  : t.workout_save_failed,
           );
         }
       } finally {

@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { WorkoutCelebration } from "@/app/workout/_components/WorkoutCelebration";
 import { WorkoutStatsGrid } from "@/app/workout/_components/WorkoutStatsGrid";
 import { Alert } from "@/app/_components/ui/Alert";
+import { useConfirm } from "@/app/_components/ConfirmProvider";
 import { recordWorkoutStart } from "@/lib/api";
 import { NsmSessionGuide } from "@/app/workout/_components/NsmSessionGuide";
 import { clearNsmProgress } from "@/lib/nsmSessionProgress";
@@ -23,6 +24,7 @@ import { isIosWeb } from "@/lib/nativeNav";
 import { formatMonthDayTime } from "@/lib/format";
 import { formatDistance } from "@/lib/units";
 import {
+  clearPendingWorkoutSave,
   isPendingWorkoutStorageKey,
   loadPendingWorkoutSaves,
   type PendingWorkoutSave,
@@ -125,6 +127,22 @@ export default function WorkoutPageContent() {
     window.addEventListener("storage", refreshFromOtherTab);
     return () => window.removeEventListener("storage", refreshFromOtherTab);
   }, [ownerUid, refreshPendingSaves]);
+
+  // 서버가 끝내 받지 않는 기록(검증 실패 등)이 목록에 영구히 남지 않게, 확인을 거쳐 지울 수 있게 한다.
+  const confirmDiscard = useConfirm();
+  const discardPendingSave = useCallback(async (pending: PendingWorkoutSave) => {
+    const confirmed = await confirmDiscard({
+      title: t.workout_pending_discard_title,
+      message: pending.savedWorkout ? t.workout_pending_discard_nsm_message : t.workout_pending_discard_message,
+      confirmLabel: t.delete,
+      cancelLabel: t.cancel,
+      destructive: true,
+    });
+    if (!confirmed || currentUserUidRef.current !== pending.ownerUid) return;
+    clearPendingWorkoutSave(pending.ownerUid, pending.snapshot.clientWorkoutId);
+    setSaveError(null);
+    refreshPendingSaves(pending.ownerUid);
+  }, [confirmDiscard, refreshPendingSaves, t]);
 
   const saveSnapshot = useWorkoutSave({
     user, t, unit, currentUserUidRef, setSaveError, setSaving,
@@ -331,18 +349,31 @@ export default function WorkoutPageContent() {
           {saveError ? <Alert className="mb-3">{saveError}</Alert> : null}
           {!active ? (
             <div className="max-h-32 space-y-2 overflow-y-auto">
-              {pendingSaves.filter((pending) => pending.ownerUid === user.uid).map((pending) => (
-                <button
-                  key={pending.snapshot.clientWorkoutId}
-                  type="button"
-                  onClick={() => void saveSnapshot(pending)}
-                  disabled={saving || counting}
-                  className="mb-2 flex min-h-11 w-full items-center justify-between gap-2 rounded-xl bg-zinc-900 px-4 py-2 text-left text-sm font-medium text-white disabled:opacity-50"
-                >
-                  <span>{formatMonthDayTime(pending.snapshot.endedAt, locale)} · {formatDistance(pending.snapshot.distanceM, unit)}</span>
-                  <span>{saving ? t.saving : t.retry}</span>
-                </button>
-              ))}
+              {pendingSaves.filter((pending) => pending.ownerUid === user.uid).map((pending) => {
+                const label = `${formatMonthDayTime(pending.snapshot.endedAt, locale)} · ${formatDistance(pending.snapshot.distanceM, unit)}`;
+                return (
+                  <div key={pending.snapshot.clientWorkoutId} className="mb-2 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void saveSnapshot(pending)}
+                      disabled={saving || counting}
+                      className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 rounded-xl bg-zinc-900 px-4 py-2 text-left text-sm font-medium text-white disabled:opacity-50"
+                    >
+                      <span className="truncate">{label}</span>
+                      <span className="shrink-0">{saving ? t.saving : t.retry}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void discardPendingSave(pending)}
+                      disabled={saving || counting}
+                      aria-label={`${label} ${t.delete}`}
+                      className="min-h-11 shrink-0 rounded-xl border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-600 hover:bg-zinc-50 disabled:opacity-50"
+                    >
+                      {t.delete}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           ) : null}
           <WorkoutStatsGrid
