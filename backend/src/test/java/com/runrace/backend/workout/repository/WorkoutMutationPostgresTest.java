@@ -1,6 +1,7 @@
 package com.runrace.backend.workout.repository;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
 import com.runrace.backend.auth.AuthPrincipal;
@@ -8,6 +9,7 @@ import com.runrace.backend.challenge.service.ChallengeProgressService;
 import com.runrace.backend.history.service.ActivityHistoryService;
 import com.runrace.backend.support.PostgresJpaTestContext;
 import com.runrace.backend.upload.ImageUploadService;
+import com.runrace.backend.user.repository.AppUserRepository;
 import com.runrace.backend.workout.service.WorkoutMutationService;
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -40,7 +42,8 @@ class WorkoutMutationPostgresTest {
         db.bean(PersonalBestRepository.class),
         mock(ChallengeProgressService.class),
         mock(ApplicationEventPublisher.class),
-        mock(ActivityHistoryService.class));
+        mock(ActivityHistoryService.class),
+        db.bean(AppUserRepository.class));
   }
 
   @BeforeEach
@@ -80,6 +83,20 @@ class WorkoutMutationPostgresTest {
 
     assertEquals(0, count("select count(*) from workout_session where id = ?", workout));
     assertEquals(0, count("select count(*) from personal_best where user_id = ?", user));
+  }
+
+  @Test
+  void memoMutationKeepsTheSameAccountLockAsImportAndWithdrawalUntilCommit() {
+    UUID user = insertUser();
+    long workout = insertWorkout(user, "GPS", null, null);
+
+    db.inTxVoid(s -> {
+      service.updateMemo(new AuthPrincipal(user, "uid"), workout, "memo");
+      assertTrue(db.isRowLockedElsewhere("users", user));
+    });
+
+    assertEquals("memo", jdbc.queryForObject(
+        "select memo from workout_session where id = ?", String.class, workout));
   }
 
   private UUID insertUser() {

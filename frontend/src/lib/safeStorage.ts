@@ -4,7 +4,7 @@
  */
 export type JsonStore<T> = {
   get(): T | null;
-  set(value: T): void;
+  set(value: T): boolean;
   remove(): void;
 };
 
@@ -32,11 +32,12 @@ function safeJsonStore<T>(pick: () => Storage, key: string): JsonStore<T> {
     },
     set(value) {
       const s = storage();
-      if (!s) return;
+      if (!s) return false;
       try {
         s.setItem(key, JSON.stringify(value));
+        return true;
       } catch {
-        /* 용량 초과·차단 환경 무시 */
+        return false;
       }
     },
     remove() {

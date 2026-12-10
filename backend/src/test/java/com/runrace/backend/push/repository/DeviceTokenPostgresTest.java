@@ -75,6 +75,33 @@ class DeviceTokenPostgresTest {
         "select fcm_token from device_token where user_id = ?", String.class, user));
   }
 
+  @Test
+  void recreatingTheLastTokenPreservesExplicitOptOut() {
+    UUID user = insertUser();
+    service.upsert(user, "android", "fcm-a");
+    db.inTxVoid(status -> db.bean(AppUserRepository.class)
+        .getRequiredActiveForUpdate(user).changePushEnabled(false));
+    service.unregister(user, "fcm-a");
+
+    service.upsert(user, "android", "fcm-a");
+
+    assertEquals(Boolean.FALSE, jdbc.queryForObject(
+        "select push_enabled from users where id = ?", Boolean.class, user));
+    assertEquals(1, count("select count(*) from device_token where user_id = ?", user));
+  }
+
+  @Test
+  void explicitOptOutBeforeRegisteringAnyTokenSurvivesFirstRegistration() {
+    UUID user = insertUser();
+    db.inTxVoid(status -> db.bean(AppUserRepository.class)
+        .getRequiredActiveForUpdate(user).changePushEnabled(false));
+
+    service.upsert(user, "android", "fcm-a");
+
+    assertEquals(Boolean.FALSE, jdbc.queryForObject(
+        "select push_enabled from users where id = ?", Boolean.class, user));
+  }
+
   /** 로그아웃 해제 — 내 행만 지우고, 없는 토큰이어도 성공(멱등). */
   @Test
   void unregisterDeletesOnlyMyRowAndIsIdempotent() {

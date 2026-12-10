@@ -37,6 +37,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -80,7 +81,7 @@ class WorkoutImportServiceTest {
     userId = UUID.randomUUID();
     principal = new AuthPrincipal(userId, "uid");
     user = AppUser.builder().id(userId).nickname("러너").build();
-    when(userRepository.getRequiredForUpdate(userId)).thenReturn(user);
+    when(userRepository.getRequiredActiveForUpdate(userId)).thenReturn(user);
     when(shoeService.startImportAttribution(userId)).thenReturn(shoeAttribution);
     when(workoutRepository.findOverlapCandidates(eq(userId), any(), any(), any()))
         .thenReturn(List.of());
@@ -158,7 +159,19 @@ class WorkoutImportServiceTest {
     verify(shoeAttribution).attribute(s);
     verify(activityHistoryService).recordSelf(
         eq(userId), eq(ActivityAction.WORKOUT_IMPORTED), eq(ActivityTargetType.WORKOUT),
-        eq(100L), any());
+        eq(100L), eq(Map.of("distanceM", 10_000, "durationSec", 3000)));
+  }
+
+  @Test
+  void 탈퇴한_계정은_가져오기를_저장하지_못한다() {
+    when(userRepository.getRequiredActiveForUpdate(userId))
+        .thenThrow(ApiException.notFound("user_not_found"));
+
+    ApiException error = assertThrows(ApiException.class, () -> service.importWorkouts(
+        principal, req(item(SHEALTH, "hc-1", hoursAgo(2), 50, 10_000))));
+
+    assertEquals("user_not_found", error.code());
+    verifyNoInteractions(workoutRepository, activityHistoryService, indoorApprovalService, shoeService);
   }
 
   /**

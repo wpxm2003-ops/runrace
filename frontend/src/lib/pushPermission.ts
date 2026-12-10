@@ -76,7 +76,7 @@ export function permissionResultLabel(state: NotificationPermissionState): "gran
 // 토큰 취득·서버 등록·tokenReceived 리스너는 FcmBootstrap 한곳이 맡는다(기존 경로).
 // 권한을 막 허용한 화면은 이 연결로 FcmBootstrap에 동기화를 요청하고, 등록이 끝나면 알림을 받는다.
 
-type TokenSyncHandler = () => Promise<boolean>;
+type TokenSyncHandler = (enableNotifications: boolean) => Promise<boolean>;
 
 let tokenSyncHandler: TokenSyncHandler | null = null;
 const tokenRegisteredListeners = new Set<() => void>();
@@ -93,11 +93,11 @@ export function setPushTokenSyncHandler(handler: TokenSyncHandler): () => void {
  * 토큰을 지금 등록하도록 요청한다. 등록(또는 이미 등록됨)이면 true,
  * 로그아웃 상태·권한 없음·FCM 실패면 false.
  */
-export async function requestPushTokenSync(): Promise<boolean> {
+export async function requestPushTokenSync({ enableNotifications = false } = {}): Promise<boolean> {
   const handler = tokenSyncHandler;
   if (!handler) return false;
   try {
-    return await handler();
+    return await handler(enableNotifications);
   } catch {
     return false;
   }

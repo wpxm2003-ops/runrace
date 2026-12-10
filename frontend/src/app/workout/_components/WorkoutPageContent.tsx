@@ -20,8 +20,11 @@ import { GhostGapBanner } from "@/app/workout/_components/GhostGapBanner";
 import { RivalGapBanner } from "@/app/workout/_components/RivalGapBanner";
 import { useWakeLock } from "@/lib/useWakeLock";
 import { isIosWeb } from "@/lib/nativeNav";
+import { formatMonthDayTime } from "@/lib/format";
+import { formatDistance } from "@/lib/units";
 import {
-  loadPendingWorkoutSave,
+  isPendingWorkoutStorageKey,
+  loadPendingWorkoutSaves,
   type PendingWorkoutSave,
 } from "@/lib/workoutPendingSave";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -44,20 +47,19 @@ const WorkoutMap = dynamic(() => import("@/app/workout/_components/WorkoutMap"),
 
 export default function WorkoutPageContent() {
   const { user, loading } = useRequireAuth("/workout");
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const { unit } = useUnit();
   const session = useWorkoutSessionContext();
   const [celebration, setCelebration] = useState<CelebrationState | null>(null);
   const [counting, setCounting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  // 저장 실패 시 스냅샷을 보관해 "다시 시도"로 재저장한다 — localStorage 사본(workoutPendingSave)과
-  // 이중화되고, 마운트 시 소유자(uid) 확인을 거쳐 복원된다.
-  const [pendingSave, setPendingSave] = useState<PendingWorkoutSave | null>(null);
+  const [pendingSaves, setPendingSaves] = useState<PendingWorkoutSave[]>([]);
   const [locked, setLocked] = useState(false);
   const [showIosNotice, setShowIosNotice] = useState(false);
   const currentUserUidRef = useRef(user?.uid ?? null);
   currentUserUidRef.current = user?.uid ?? null;
+  const ownerUid = user?.uid;
 
   const active = session.status !== "idle";
 
@@ -109,20 +111,24 @@ export default function WorkoutPageContent() {
     setShowIosNotice(false);
   }, []);
 
-  // 마운트 시 복원 — POST 도중 앱이 죽거나 탭을 옮겨도 종료된 런이 유실되지 않게 한다.
-  // uid로 소유자를 확인해, 같은 기기에서 계정을 전환했을 때 다른 사용자의 실패한 런이
-  // 새 로그인 계정으로 잘못 복원·저장되지 않게 막는다.
+  const refreshPendingSaves = useCallback((uid: string) => {
+    if (currentUserUidRef.current === uid) setPendingSaves(loadPendingWorkoutSaves(uid));
+  }, []);
+
   useEffect(() => {
-    if (!user) {
-      setPendingSave(null);
-      return;
+    setSaveError(null);
+    setPendingSaves(ownerUid ? loadPendingWorkoutSaves(ownerUid) : []);
+    if (!ownerUid) return;
+    function refreshFromOtherTab(event: StorageEvent) {
+      if (ownerUid && isPendingWorkoutStorageKey(event.key, ownerUid)) refreshPendingSaves(ownerUid);
     }
-    setPendingSave(loadPendingWorkoutSave(user.uid));
-  }, [user]);
+    window.addEventListener("storage", refreshFromOtherTab);
+    return () => window.removeEventListener("storage", refreshFromOtherTab);
+  }, [ownerUid, refreshPendingSaves]);
 
   const saveSnapshot = useWorkoutSave({
     user, t, unit, currentUserUidRef, setSaveError, setSaving,
-    setPendingSave, setCelebration,
+    onPendingChange: refreshPendingSaves, setCelebration,
   });
   const handleStop = useWorkoutStop({
     user: user ?? null,
@@ -322,38 +328,36 @@ export default function WorkoutPageContent() {
               </button>
             )
           ) : null}
-          {/* 저장 실패 안내·재시도는 새 런이 진행 중이 아닐 때만 — 러닝 중 재시도를 누르면
-              saving이 현재 런의 종료 버튼을 잠그고, 성공 축하 모달이 런 위로 덮인다. */}
-          {!active && saveError ? <Alert className="mb-3">{saveError}</Alert> : null}
-          {!active && pendingSave ? (
-            <button
-              type="button"
-              onClick={() =>
-                saveSnapshot(
-                  pendingSave.ownerUid,
-                  pendingSave.snapshot,
-                  pendingSave.ghostWorkoutId,
-                  pendingSave.ghostResult,
-                  pendingSave.ghostLabel,
-                  pendingSave.showNsmCta,
-                  pendingSave.nsmLog,
-                )
-              }
-              disabled={saving}
-              className="mb-3 h-11 w-full rounded-xl bg-zinc-900 px-4 text-sm font-medium text-white disabled:opacity-50"
-            >
-              {saving ? t.saving : t.retry}
-            </button>
+          {saveError ? <Alert className="mb-3">{saveError}</Alert> : null}
+          {!active ? (
+            <div className="max-h-32 space-y-2 overflow-y-auto">
+              {pendingSaves.filter((pending) => pending.ownerUid === user.uid).map((pending) => (
+                <button
+                  key={pending.snapshot.clientWorkoutId}
+                  type="button"
+                  onClick={() => void saveSnapshot(pending)}
+                  disabled={saving || counting}
+                  className="mb-2 flex min-h-11 w-full items-center justify-between gap-2 rounded-xl bg-zinc-900 px-4 py-2 text-left text-sm font-medium text-white disabled:opacity-50"
+                >
+                  <span>{formatMonthDayTime(pending.snapshot.endedAt, locale)} · {formatDistance(pending.snapshot.distanceM, unit)}</span>
+                  <span>{saving ? t.saving : t.retry}</span>
+                </button>
+              ))}
+            </div>
           ) : null}
           <WorkoutStatsGrid
             status={session.status}
             elapsedLabel={session.elapsedLabel}
             distanceM={session.distanceM}
             paceLabel={session.paceLabel}
-            onStart={() => setCounting(true)}
+            onStart={() => {
+              setSaveError(null);
+              setCounting(true);
+            }}
             onPause={() => session.pause(user.uid)}
             onResume={() => session.resume(user.uid)}
             onStop={handleStop}
+            startDisabled={saving || counting}
             stopDisabled={saving}
           />
         </div>

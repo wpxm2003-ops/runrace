@@ -5,6 +5,7 @@ import com.runrace.backend.history.domain.ActivityAction;
 import com.runrace.backend.history.domain.ActivityTargetType;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -38,7 +39,18 @@ public interface UserActivityHistoryRepository
    * {@code (actor_user_id, occurred_at desc)} 인덱스가 그대로 받쳐준다.
    */
   boolean existsByActorUserIdAndActionTypeAndOccurredAtAfter(
-      java.util.UUID actorUserId, ActivityAction actionType, OffsetDateTime after);
+      UUID actorUserId, ActivityAction actionType, OffsetDateTime after);
+
+  /** 탈퇴 시 기존 Health Connect 이력에 남은 원본 앱 패키지명을 지운다. */
+  @Modifying
+  @Query(value = """
+      update user_activity_history
+      set metadata = metadata - 'externalApp'
+      where actor_user_id = :userId
+        and action_type = 'WORKOUT_IMPORTED'
+        and jsonb_exists(metadata, 'externalApp')
+      """, nativeQuery = true)
+  void scrubWorkoutImportApp(@Param("userId") UUID userId);
 
   /**
    * 보존 기간이 지난 이력을 배치 단위로 지운다. 한 문장으로 전부 지우면 첫 실행에서

@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -21,8 +22,14 @@ class CrewMatchScoringService {
 
   Map<UUID, Long> memberDistances(
       CrewMatch match, List<CrewMatchRoster> rosters, OffsetDateTime now) {
+    if (match.isEnded() && rosters.stream().allMatch(roster -> roster.getFinalDistanceM() != null)) {
+      return rosters.stream().collect(Collectors.toMap(
+          roster -> roster.getUser().getId(), CrewMatchRoster::getFinalDistanceM));
+    }
+    // 이전 버전에서 종료된 매치는 개인별 스냅샷이 없으므로 기존 방식으로 표시한다.
     Map<UUID, Long> byUser = new HashMap<>();
-    if (match.getStartAt() == null || rosters.isEmpty() || now.isBefore(match.getStartAt())) {
+    if (match.getStartAt() == null || match.getEndAt() == null
+        || rosters.isEmpty() || now.isBefore(match.getStartAt())) {
       return byUser;
     }
     OffsetDateTime to = now.isBefore(match.getEndAt()) ? now : match.getEndAt();

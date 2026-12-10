@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -14,6 +15,7 @@ import com.runrace.backend.common.ApiException;
 import com.runrace.backend.event.WorkoutEvents;
 import com.runrace.backend.history.service.ActivityHistoryService;
 import com.runrace.backend.upload.ImageUploadService;
+import com.runrace.backend.user.repository.AppUserRepository;
 import com.runrace.backend.workout.domain.WorkoutSession;
 import com.runrace.backend.workout.domain.WorkoutType;
 import com.runrace.backend.workout.repository.PersonalBestRepository;
@@ -37,6 +39,7 @@ class WorkoutMutationServiceTest {
   @Mock ChallengeProgressService challengeProgressService;
   @Mock ApplicationEventPublisher eventPublisher;
   @Mock ActivityHistoryService activityHistoryService;
+  @Mock AppUserRepository appUserRepository;
   @InjectMocks WorkoutMutationService service;
 
   private final AuthPrincipal principal = new AuthPrincipal(UUID.randomUUID(), "uid");
@@ -70,7 +73,22 @@ class WorkoutMutationServiceTest {
     service.updateImage(principal, 7L, null);
 
     assertNull(session.getImageUrl());
+    var order = inOrder(appUserRepository, workoutRepository);
+    order.verify(appUserRepository).getRequiredActiveForUpdate(principal.userId());
+    order.verify(workoutRepository).getRequiredForUser(7L, principal.userId());
     verify(workoutRepository).save(session);
     verify(eventPublisher).publishEvent(new WorkoutEvents.WorkoutImageDeletedEvent(STORED));
+  }
+
+  @Test
+  void 메모는_사용자를_잠근_뒤_운동을_읽는다() {
+    WorkoutSession session = imported(null);
+
+    service.updateMemo(principal, 7L, "  기록  ");
+
+    var order = inOrder(appUserRepository, workoutRepository);
+    order.verify(appUserRepository).getRequiredActiveForUpdate(principal.userId());
+    order.verify(workoutRepository).getRequiredForUser(7L, principal.userId());
+    assertEquals("기록", session.getMemo());
   }
 }

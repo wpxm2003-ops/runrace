@@ -6,6 +6,7 @@ export async function withRetry<T>(
   fn: () => Promise<T>,
   attempts = 3,
   delayMs = 3000,
+  shouldRetry: (error: unknown) => boolean = () => true,
 ): Promise<T> {
   let lastError: unknown;
   for (let i = 0; i < attempts; i++) {
@@ -13,6 +14,7 @@ export async function withRetry<T>(
       return await fn();
     } catch (e) {
       lastError = e;
+      if (!shouldRetry(e)) throw e;
       if (i < attempts - 1) {
         await new Promise((resolve) => setTimeout(resolve, delayMs));
       }

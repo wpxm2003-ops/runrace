@@ -17,17 +17,18 @@ vi.mock("@/lib/UnitContext", () => ({ useUnit: () => ({ unit: "km" }) }));
 vi.mock("@/lib/api", () => ({ importWorkouts: mocks.importWorkouts }));
 vi.mock("@/lib/api/workoutHooks", () => ({ invalidateWorkoutLists: vi.fn() }));
 vi.mock("@/app/_components/healthConnect/loadImportRows", () => ({ loadImportRows: vi.fn() }));
-vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn() }) }));
+const toastMock = vi.hoisted(() => ({ error: vi.fn() }));
+vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: toastMock.error }) }));
 
 import { HealthConnectImportSheet } from "@/app/_components/healthConnect/HealthConnectImportSheet";
-import type { ImportRow } from "@/lib/healthConnectImport";
+import { getDismissed, getLastSyncedAt, importKey, type ImportRow } from "@/lib/healthConnectImport";
 import { handleNativeBack, nativeNavigate, pushBackInterceptor, registerPush } from "@/lib/nativeNav";
 
 const user = { uid: "u1" } as User;
 
 function row(id: string): ImportRow {
   return {
-    key: `com.app:${id}`,
+    key: importKey("com.app", id),
     status: "new",
     session: {
       id,
@@ -118,6 +119,79 @@ describe("백 인터셉터", () => {
 });
 
 describe("Health Connect 가져오기 시트 — 가져오는 중 뒤로가기", () => {
+  it("저장 직전 생긴 충돌을 남겨 두고 사용자가 처리할 때만 동기화 기준을 옮긴다", async () => {
+    const onClose = vi.fn();
+    const onRowsChanged = vi.fn();
+    const a = row("a");
+    mocks.importWorkouts
+      .mockResolvedValueOnce({
+        imported: [{ externalApp: "com.app", externalId: "b", recordId: 2 }],
+        skipped: [],
+        conflicts: [{
+          externalApp: "com.app",
+          externalId: "a",
+          reason: "TIME_OVERLAP",
+          conflictWith: [{
+            recordId: 1,
+            workoutType: "GPS",
+            startedAt: a.item.startedAt,
+            endedAt: a.item.endedAt,
+            distanceM: 5000,
+          }],
+        }],
+        achievements: [],
+      })
+      .mockResolvedValueOnce({
+        imported: [{ externalApp: "com.app", externalId: "a", recordId: 3 }],
+        skipped: [],
+        conflicts: [],
+        achievements: [],
+      });
+
+    render(
+      <HealthConnectImportSheet
+        user={user}
+        start={new Date()}
+        initialRows={[a, row("b")]}
+        onClose={onClose}
+        onRowsChanged={onRowsChanged}
+      />,
+    );
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: ko.hc_import_btn(2) })); });
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(getLastSyncedAt(user.uid)).toBeNull();
+    expect(onRowsChanged).toHaveBeenCalledWith([expect.objectContaining({ key: a.key, status: "conflict" })]);
+    fireEvent.click(screen.getByRole("radio", { name: ko.hc_conflict_replace }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: ko.hc_import_btn(1) })); });
+
+    expect(mocks.importWorkouts).toHaveBeenLastCalledWith([{ ...a.item, replaceWorkoutIds: [1] }], user);
+    expect(getLastSyncedAt(user.uid)).not.toBeNull();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("서버가 값이 잘못됐다고 거부한 기록은 다시 묻지 않고, 오류 없이 시트를 닫는다", async () => {
+    const onClose = vi.fn();
+    const bad = row("bad");
+    mocks.importWorkouts.mockResolvedValueOnce({
+      imported: [{ externalApp: "com.app", externalId: "ok", recordId: 4 }],
+      skipped: [{ externalApp: "com.app", externalId: "bad", reason: "INVALID_PACE" }],
+      conflicts: [],
+      achievements: [],
+    });
+
+    render(
+      <HealthConnectImportSheet user={user} start={new Date()} initialRows={[row("ok"), bad]} onClose={onClose} />,
+    );
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: ko.hc_import_btn(2) })); });
+
+    expect(getDismissed(user.uid).has(bad.key)).toBe(true);
+    expect(getLastSyncedAt(user.uid)).not.toBeNull();
+    expect(toastMock.error).toHaveBeenCalledWith(ko.hc_import_rejected(1));
+    expect(screen.queryByText(ko.hc_import_failed)).toBeNull();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("가져오는 동안엔 백을 몇 번 눌러도 시트가 닫히거나 화면이 떠나지 않는다", async () => {
     const pending = deferred<WorkoutImportResponse>();
     mocks.importWorkouts.mockReturnValue(pending.promise);

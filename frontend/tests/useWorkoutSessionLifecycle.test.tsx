@@ -7,6 +7,7 @@ import type { PersistedWorkout } from "@/lib/workoutPersistence";
 import type { LatLng, WorkoutStartFix } from "@/lib/workoutTrack";
 import { creditedPathDistanceMeters } from "@/lib/workoutTrack";
 import { useWorkoutSession } from "@/lib/useWorkoutSession";
+import { loadPendingWorkoutSaves, savePendingWorkoutSave } from "@/lib/workoutPendingSave";
 
 /*
  * 세션 수명주기 특성 테스트 — 저장(주기·숨김), 새로고침 복원, 계정 전환 보관, 종료 스냅샷,
@@ -344,6 +345,31 @@ describe("workout session lifecycle", () => {
     expect(result.current.path).toEqual([]);
     expect(mocks.pauseLiveProgress).toHaveBeenCalledWith(runner, expect.any(Number));
     expect(result.current.stop(runner.uid)).toBeNull();
+  });
+
+  it("keeps the active session until the finish snapshot can be queued", async () => {
+    const { result } = renderSession();
+    await act(async () => { result.current.start(runner.uid); });
+    emit(north(5));
+    const active = stored();
+    let finished: ReturnType<typeof result.current.stop> = null;
+    act(() => { finished = result.current.stop(runner.uid, () => false); });
+    expect(finished).toBeNull();
+    expect(result.current.status).toBe("running");
+    expect(stored()).toEqual(active);
+
+    act(() => {
+      finished = result.current.stop(runner.uid, (snapshot) => {
+        expect(stored()).toEqual(active);
+        return savePendingWorkoutSave({
+          ownerUid: runner.uid, snapshot, ghostWorkoutId: null, ghostResult: null,
+          ghostLabel: null, showNsmCta: false, nsmLog: null,
+        });
+      });
+    });
+    expect(result.current.status).toBe("idle");
+    expect(stored()).toBeNull();
+    expect(loadPendingWorkoutSaves(runner.uid)).toMatchObject([{ snapshot: finished }]);
   });
 
   it("reports the live distance of the current run in live pings", async () => {

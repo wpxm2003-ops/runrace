@@ -38,4 +38,11 @@ public class CrewMatchRoster {
   @ManyToOne(fetch = FetchType.LAZY, optional = false)
   @JoinColumn(name = "user_id", nullable = false)
   private AppUser user;
+
+  @Column(name = "final_distance_m")
+  private Long finalDistanceM;
+
+  public void finalizeDistance(long distanceM) {
+    this.finalDistanceM = distanceM;
+  }
 }

@@ -59,6 +59,11 @@ export function recordGhostLossStreak(ghostWorkoutId: number, lost: boolean): nu
   return next;
 }
 
+/** 저장 가능 여부를 확인하기 전에는 연패 장부를 수정하지 않는다. */
+export function previewGhostLossStreak(ghostWorkoutId: number, lost: boolean): number {
+  return lost ? (streakStore.get()?.[String(ghostWorkoutId)] ?? 0) + 1 : 0;
+}
+
 /** 호출부용 — 마지막 노출 시각을 스토리지에서 읽어 게이트를 평가한다. */
 export function shouldShowNsmCta(opts: {
   hasPlan: boolean;

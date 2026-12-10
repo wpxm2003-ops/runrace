@@ -44,6 +44,10 @@ public class ActivityHistoryService {
     record(userId, userId, action, targetType, targetId, metadata);
   }
 
+  public void scrubWorkoutImportApp(UUID userId) {
+    repository.scrubWorkoutImportApp(userId);
+  }
+
   /**
    * 최근 {@code window} 안에 같은 행위를 남긴 적이 없을 때만 기록한다.
    *

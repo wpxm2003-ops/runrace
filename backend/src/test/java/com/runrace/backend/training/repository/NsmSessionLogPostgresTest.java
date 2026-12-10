@@ -89,6 +89,20 @@ class NsmSessionLogPostgresTest {
     assertEquals(0, ((Number) row.get("session_day")).intValue());
   }
 
+  @Test
+  void delayedWorkoutLogUsesTheWorkoutEndTime() {
+    UUID user = insertUser();
+    long workout = insertWorkout(user);
+
+    log(user, new NsmSessionLogRequest(workout, 0, "SHORT", 270, 6, 6, true));
+
+    assertTrue(jdbc.queryForObject("""
+        select logs.completed_at = workout.ended_at
+        from nsm_session_log logs join workout_session workout on logs.workout_id = workout.id
+        where workout.id = ?
+        """, Boolean.class, workout));
+  }
+
   /** 운동 없이 남기는 기록(workout_id null)은 부분 유니크 인덱스 밖이라 여러 행이 허용된다. */
   @Test
   void logsWithoutWorkoutAreNotDeduplicated() {

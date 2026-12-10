@@ -12,6 +12,7 @@ import com.runrace.backend.history.domain.ActivityAction;
 import com.runrace.backend.history.domain.ActivityTargetType;
 import com.runrace.backend.upload.ImageUploadService;
 import com.runrace.backend.user.domain.AppUser;
+import com.runrace.backend.user.repository.AppUserRepository;
 import com.runrace.backend.workout.domain.PersonalBest;
 import com.runrace.backend.workout.domain.WorkoutSession;
 import com.runrace.backend.workout.repository.PersonalBestRepository;
@@ -36,6 +37,7 @@ class WorkoutServiceDeleteTest {
   @Mock PersonalBestRepository personalBestRepository;
   @Mock ApplicationEventPublisher eventPublisher;
   @Mock ActivityHistoryService activityHistoryService;
+  @Mock AppUserRepository appUserRepository;
   @Mock AppUser user;
 
   private WorkoutMutationService service;
@@ -50,7 +52,8 @@ class WorkoutServiceDeleteTest {
         personalBestRepository,
         challengeProgressService,
         eventPublisher,
-        activityHistoryService);
+        activityHistoryService,
+        appUserRepository);
     userId = UUID.randomUUID();
     principal = new AuthPrincipal(userId, "uid");
   }
@@ -68,7 +71,9 @@ class WorkoutServiceDeleteTest {
 
     service.deleteForUser(principal, 42L);
 
-    InOrder order = inOrder(personalBestRepository, workoutRepository);
+    InOrder order = inOrder(appUserRepository, personalBestRepository, workoutRepository);
+    order.verify(appUserRepository).getRequiredActiveForUpdate(userId);
+    order.verify(workoutRepository).getRequiredForUser(42L, userId);
     order.verify(personalBestRepository).deleteAll(List.of(pb));
     order.verify(workoutRepository).delete(session);
     verify(activityHistoryService).recordSelf(

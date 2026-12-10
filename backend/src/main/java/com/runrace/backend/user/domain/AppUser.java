@@ -72,6 +72,9 @@ public class AppUser {
   @Column(name = "push_enabled", nullable = false)
   private boolean pushEnabled = false;
 
+  @Column(name = "push_preference_initialized", nullable = false)
+  private boolean pushPreferenceInitialized;
+
   /**
    * 공개(비크루) 레이스에서 본인의 실시간(잠정) 진행률을 보여줄지. 기본 true.
    *
@@ -130,6 +133,7 @@ public class AppUser {
   /** 푸시 알림 수신 선호 변경(내정보 토글). */
   public void changePushEnabled(boolean pushEnabled) {
     this.pushEnabled = pushEnabled;
+    this.pushPreferenceInitialized = true;
   }
 
   /** 공개 레이스 실시간 진행률 노출 동의 변경(내정보 토글). */

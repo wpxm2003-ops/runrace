@@ -1,6 +1,6 @@
 import { Capacitor } from "@capacitor/core";
 import type { User } from "firebase/auth";
-import { registerDeviceToken } from "./api/push";
+import { registerDeviceToken, setNotificationSetting } from "./api/push";
 import {
   canRegisterPushToken,
   checkNotificationPermission,
@@ -29,6 +29,7 @@ export async function requestPushNotifications(
     const { token } = await FirebaseMessaging.getToken();
     if (!token) return "denied";
     await registerDeviceToken(user, token, Capacitor.getPlatform());
+    if (state === "granted") await setNotificationSetting(user, true);
     return state === "granted" ? "granted" : "unknown";
   } catch {
     return "denied";

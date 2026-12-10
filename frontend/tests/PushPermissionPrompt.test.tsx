@@ -150,6 +150,7 @@ describe("PushPermissionPrompt", () => {
       trigger: "race_joined",
     });
     expect(sync).toHaveBeenCalledTimes(1);
+    expect(sync).toHaveBeenCalledWith(true);
     expect(loadPushPromptRecord()?.answered).toBe(true);
     release();
   });

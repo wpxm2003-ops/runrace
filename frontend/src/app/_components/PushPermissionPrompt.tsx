@@ -89,7 +89,7 @@ export function PushPermissionPrompt() {
         source: "prompt",
         trigger,
       });
-      if (state === "granted") void requestPushTokenSync();
+      if (state === "granted") void requestPushTokenSync({ enableNotifications: true });
     } catch (e) {
       // 플러그인 오류로 팝업을 못 띄웠다 — 사용자가 답한 게 아니므로 유예만 걸고 다음 기회에 다시 묻는다.
       snoozePushPrompt(Date.now());

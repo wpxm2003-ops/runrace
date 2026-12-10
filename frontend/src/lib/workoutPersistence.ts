@@ -1,6 +1,7 @@
 import type { IdleAnchor, LatLng } from "./workoutTrack";
 import { localJson, sessionJson } from "./safeStorage";
 import { getStoredAuthUid } from "./accessToken";
+import { hasPendingWorkoutSave } from "./workoutPendingSave";
 
 export type PersistedWorkout = {
   /** 운동 시작 시점의 Firebase UID. 다른 계정으로는 복원·저장할 수 없다. */
@@ -125,7 +126,13 @@ export function purgeExpiredWorkout(): void {
  */
 export function loadWorkoutForOwner(ownerUid: string): PersistedWorkout | null {
   const data = loadWorkout();
-  return data?.ownerUid === ownerUid ? data : null;
+  if (data?.ownerUid !== ownerUid) return null;
+  // 종료 대기열 쓰기 직후 앱이 닫혀 진행 중 스냅샷이 남아도 같은 운동을 재개하지 않는다.
+  if (data.clientWorkoutId && hasPendingWorkoutSave(ownerUid, data.clientWorkoutId)) {
+    clearWorkout(data.runStartedAt);
+    return null;
+  }
+  return data;
 }
 
 /**

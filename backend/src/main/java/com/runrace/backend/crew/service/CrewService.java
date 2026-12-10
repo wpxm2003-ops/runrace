@@ -69,7 +69,7 @@ public class CrewService {
   public void create(UUID meId, String rawName, String rawRegion) {
     String name = validateName(rawName);
     String region = validateRegion(rawRegion);
-    AppUser me = appUserRepository.getRequiredForUpdate(meId);
+    AppUser me = appUserRepository.getRequiredActiveForUpdate(meId);
     if (crewMemberRepository.existsByUserId(meId)) {
       throw ApiException.conflict("already_in_crew");
     }
@@ -95,7 +95,7 @@ public class CrewService {
   @Transactional
   public void join(UUID meId, String rawCode) {
     Long crewId = findByCode(rawCode).getId();
-    AppUser me = appUserRepository.getRequiredForUpdate(meId);
+    AppUser me = appUserRepository.getRequiredActiveForUpdate(meId);
     Crew crew = lockCrew(crewId);
     if (crewMemberRepository.existsByUserId(meId)) {
       throw ApiException.conflict("already_in_crew");
