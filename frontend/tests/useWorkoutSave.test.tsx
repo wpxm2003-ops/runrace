@@ -16,11 +16,13 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   log: vi.fn(),
   navigate: vi.fn(),
+  report: vi.fn(),
 }));
 vi.mock("@/lib/api/workouts", () => ({ createWorkout: mocks.create }));
 vi.mock("@/lib/api/training", () => ({ logNsmSession: mocks.log }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn(), distanceBucket: vi.fn() }));
 vi.mock("@/lib/nativeNav", () => ({ nativeNavigate: mocks.navigate }));
+vi.mock("@/lib/api/errors", () => ({ reportClientError: mocks.report }));
 
 const user = { uid: "runner" } as User;
 const pending: PendingWorkoutSave = {
@@ -116,7 +118,7 @@ it("NSM 기록이 거부되면(그 사이 운동 삭제 등) 대기열을 비우
 it("서버 저장도 실패했는데 기기에도 사본이 없으면 앱을 닫기 전에 재시도하라고 알린다", async () => {
   const setSaveError = vi.fn();
   const noNsm = { ...pending, nsmLog: null };
-  mocks.create.mockRejectedValue(new ApiError(400, "API 400: invalid"));
+  mocks.create.mockRejectedValue(new ApiError(401, "API 401: expired"));
   const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
   savePendingWorkoutSave(noNsm);
   blocked.mockRestore();
@@ -125,6 +127,23 @@ it("서버 저장도 실패했는데 기기에도 사본이 없으면 앱을 닫
   await act(() => hook.result.current(noNsm));
 
   expect(setSaveError).toHaveBeenLastCalledWith(ko.workout_local_save_failed);
+  expect(loadPendingWorkoutSaves(user.uid)).toEqual([noNsm]);
+  clearPendingWorkoutSave(user.uid, noNsm.snapshot.clientWorkoutId);
+});
+
+it("서버가 기록 자체를 거부하면 재시도 대신 지우라고 안내하고, 원인을 오류 로그로 남긴다", async () => {
+  const setSaveError = vi.fn();
+  const noNsm = { ...pending, nsmLog: null };
+  mocks.create.mockRejectedValue(new ApiError(400, 'API 400: {"error":"path_too_sparse"}'));
+  savePendingWorkoutSave(noNsm);
+
+  const hook = renderHook(() => useWorkoutSave(saveProps(setSaveError)));
+  await act(() => hook.result.current(noNsm));
+
+  expect(mocks.create).toHaveBeenCalledOnce();
+  expect(setSaveError).toHaveBeenLastCalledWith(ko.workout_save_rejected);
+  expect(mocks.report).toHaveBeenCalledWith({ kind: "workout_save_rejected", message: "path_too_sparse" });
+  // 지우는 건 사용자가 고른다 — 거부됐다고 몰래 버리지 않는다.
   expect(loadPendingWorkoutSaves(user.uid)).toEqual([noNsm]);
   clearPendingWorkoutSave(user.uid, noNsm.snapshot.clientWorkoutId);
 });
