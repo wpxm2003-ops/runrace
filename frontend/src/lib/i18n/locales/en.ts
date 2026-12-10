@@ -802,6 +802,7 @@ export const en: Translations = {
     push_prompt_accept: "Turn on notifications",
     push_prompt_later: "Not now",
     push_settings_denied_desc: "Notifications are off. You can turn them on in your phone settings.",
+    push_settings_unknown_desc: "Not getting notifications? Turn on RunRace notifications in your phone settings.",
     push_settings_open_btn: "Turn on in phone settings",
     push_settings_steps: "Go to Settings > Apps > RunRace > Notifications and allow notifications.",
     push_app_only_message: "Push notifications are available in the RunRace Android app.",

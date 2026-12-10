@@ -6,8 +6,11 @@ import { Capacitor } from "@capacitor/core";
  * - prompt: OS가 아직 물어볼 수 있음(처음이거나, 한 번 거부해 rationale 상태)
  * - denied: OS가 더 이상 묻지 않음 — 휴대폰 설정에서만 켤 수 있음
  * - unsupported: 네이티브 앱이 아님(웹·PWA)
+ * - unknown: 네이티브 앱이지만 OS 권한을 읽을 수 없음. Android 1.0.9~1.0.12 릴리스 빌드는 R8이
+ *   Capacitor 권한 코드를 지워서 확인이 빈 값으로 풀리고, 요청은 OS 팝업 없이 영원히 멈춘다.
+ *   이때는 요청하지 않고 토큰만 등록하며, 켜는 건 휴대폰 설정으로 안내한다.
  */
-export type NotificationPermissionState = "granted" | "prompt" | "denied" | "unsupported";
+export type NotificationPermissionState = "granted" | "prompt" | "denied" | "unsupported" | "unknown";
 
 /**
  * FirebaseMessaging의 receive 값을 화면용 상태로 줄인다.
@@ -16,7 +19,7 @@ export type NotificationPermissionState = "granted" | "prompt" | "denied" | "uns
  */
 export function normalizeNotificationPermission(
   receive: string | null | undefined,
-): Exclude<NotificationPermissionState, "unsupported"> {
+): Exclude<NotificationPermissionState, "unsupported" | "unknown"> {
   if (receive === "granted") return "granted";
   if (receive === "denied") return "denied";
   return "prompt";
@@ -32,23 +35,36 @@ function messagingModule() {
   return import("@capacitor-firebase/messaging");
 }
 
+/** 권한을 읽지 못하는 빌드는 결과 없이(undefined) 풀린다 — 그때는 unknown. */
+function permissionFromResult(
+  result: { receive?: string | null } | null | undefined,
+): Exclude<NotificationPermissionState, "unsupported"> {
+  if (!result?.receive) return "unknown";
+  return normalizeNotificationPermission(result.receive);
+}
+
 /** 현재 알림 권한 상태를 조회한다. OS 팝업을 띄우지 않는다. */
 export async function checkNotificationPermission(): Promise<NotificationPermissionState> {
   if (!Capacitor.isNativePlatform()) return "unsupported";
   const { FirebaseMessaging } = await messagingModule();
-  const { receive } = await FirebaseMessaging.checkPermissions();
-  return normalizeNotificationPermission(receive);
+  return permissionFromResult(await FirebaseMessaging.checkPermissions());
 }
 
 /**
  * OS 알림 권한 팝업을 띄운다. 사용자가 "알림 받기"·토글을 누른 직후에만 호출한다.
  * 거부하면 OS가 다시 물을 수 있는지에 따라 prompt 또는 denied를 돌려준다.
+ * 권한을 읽지 못하는 빌드(unknown)에서는 요청이 영원히 멈추므로 요청하지 않고 unknown을 돌려준다.
  */
 export async function requestNotificationPermission(): Promise<NotificationPermissionState> {
   if (!Capacitor.isNativePlatform()) return "unsupported";
   const { FirebaseMessaging } = await messagingModule();
-  const { receive } = await FirebaseMessaging.requestPermissions();
-  return normalizeNotificationPermission(receive);
+  if (permissionFromResult(await FirebaseMessaging.checkPermissions()) === "unknown") return "unknown";
+  return permissionFromResult(await FirebaseMessaging.requestPermissions());
+}
+
+/** 토큰을 등록해도 되는 상태 — FCM 토큰은 알림 권한 없이도 받을 수 있다. */
+export function canRegisterPushToken(state: NotificationPermissionState): boolean {
+  return state === "granted" || state === "unknown";
 }
 
 /** push_permission_result 이벤트 값 — OS 팝업 결과를 허용/거부 둘로 나눈다. */

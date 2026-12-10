@@ -25,7 +25,8 @@ const store = localJson<PushPromptRecord>(STORAGE_KEY);
 /**
  * 시트를 띄울지 판정한다(순수 함수).
  * OS가 물어볼 수 있는 상태(prompt)일 때만 띄운다 — 이미 허용(granted)했거나 OS가 더 이상
- * 묻지 않는(denied) 상태, 웹(unsupported)에서는 띄우지 않는다.
+ * 묻지 않는(denied) 상태, 웹(unsupported)에서는 띄우지 않는다. 권한을 읽지 못하는 앱 빌드(unknown)도
+ * 띄우지 않는다 — 그 빌드에서는 권한 요청이 OS 팝업 없이 멈춘다. 앱을 업데이트하면 그때 묻는다.
  */
 export function canShowPushPrompt(
   permission: NotificationPermissionState,

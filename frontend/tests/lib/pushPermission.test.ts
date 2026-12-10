@@ -26,6 +26,7 @@ vi.mock("@capacitor-firebase/messaging", () => ({
 }));
 
 import {
+  canRegisterPushToken,
   checkNotificationPermission,
   normalizeNotificationPermission,
   notifyPushTokenRegistered,
@@ -69,10 +70,35 @@ describe("check / request", () => {
   });
 
   it("requests and normalizes the answer", async () => {
+    mocks.checkPermissions.mockResolvedValue({ receive: "prompt" });
     mocks.requestPermissions.mockResolvedValue({ receive: "prompt-with-rationale" });
     await expect(requestNotificationPermission()).resolves.toBe("prompt");
     mocks.requestPermissions.mockResolvedValue({ receive: "granted" });
     await expect(requestNotificationPermission()).resolves.toBe("granted");
+  });
+
+  // Android 1.0.9~1.0.12 릴리스 빌드: R8이 Capacitor 권한 코드를 지워 확인이 빈 값으로 풀리고,
+  // 요청은 OS 팝업 없이 영원히 멈춘다.
+  it("reports unknown when the app cannot read the permission", async () => {
+    mocks.checkPermissions.mockResolvedValue(undefined);
+    await expect(checkNotificationPermission()).resolves.toBe("unknown");
+    mocks.checkPermissions.mockResolvedValue({});
+    await expect(checkNotificationPermission()).resolves.toBe("unknown");
+  });
+
+  it("never requests on a build that cannot read the permission (the request would hang)", async () => {
+    mocks.checkPermissions.mockResolvedValue(undefined);
+    mocks.requestPermissions.mockReturnValue(new Promise(() => {}));
+    await expect(requestNotificationPermission()).resolves.toBe("unknown");
+    expect(mocks.requestPermissions).not.toHaveBeenCalled();
+  });
+
+  it("registers the token when granted or unknown, not when the OS can still ask or refused", () => {
+    expect(canRegisterPushToken("granted")).toBe(true);
+    expect(canRegisterPushToken("unknown")).toBe(true);
+    expect(canRegisterPushToken("prompt")).toBe(false);
+    expect(canRegisterPushToken("denied")).toBe(false);
+    expect(canRegisterPushToken("unsupported")).toBe(false);
   });
 
   it("is unsupported on the web and never touches the plugin", async () => {

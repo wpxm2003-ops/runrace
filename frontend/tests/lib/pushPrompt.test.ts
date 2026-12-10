@@ -24,6 +24,8 @@ describe("canShowPushPrompt", () => {
     expect(canShowPushPrompt("granted", null, NOW)).toBe(false);
     expect(canShowPushPrompt("denied", null, NOW)).toBe(false);
     expect(canShowPushPrompt("unsupported", null, NOW)).toBe(false);
+    // 권한을 읽지 못하는 앱 빌드 — 요청이 멈추므로 시트를 띄우지 않는다.
+    expect(canShowPushPrompt("unknown", null, NOW)).toBe(false);
   });
 
   it("stays quiet for 7 days after 'later', then asks again", () => {
