@@ -92,6 +92,7 @@ class AccountWithdrawalTx {
     crewService.cancelPendingApplicationsForWithdrawal(userId);
     // 피드백 본문은 남기되 작성자 표시 이름(개인정보)은 지운다.
     feedbackRepository.clearDisplayNameByUser(userId);
+    activityHistoryService.scrubWorkoutImportApp(userId);
     activityHistoryService.recordSelf(
         userId, ActivityAction.ACCOUNT_WITHDRAWN, ActivityTargetType.USER, userId);
 

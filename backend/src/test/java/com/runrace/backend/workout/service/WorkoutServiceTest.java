@@ -114,7 +114,7 @@ class WorkoutServiceTest {
 
   @Nested class UpdateMemoValidation {
     private final WorkoutMutationService service =
-        new WorkoutMutationService(null, null, null, null, null, null);
+        new WorkoutMutationService(null, null, null, null, null, null, null);
 
     private final AuthPrincipal p = new AuthPrincipal(UUID.randomUUID(), "uid");
 

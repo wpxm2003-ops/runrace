@@ -79,6 +79,7 @@ export function HealthConnectImportBanner({ user }: { user: User }) {
           initialRows={rows}
           onClose={() => setOpen(false)}
           onDone={() => setRows([])}
+          onRowsChanged={setRows}
         />
       ) : null}
     </>

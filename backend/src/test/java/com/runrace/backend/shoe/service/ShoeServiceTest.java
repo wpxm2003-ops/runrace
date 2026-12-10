@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -248,7 +249,9 @@ class ShoeServiceTest {
 
       service.deleteShoe(userId, 1L);
 
-      verify(shoeRepository).delete(shoe);
+      var order = inOrder(appUserRepository, shoeRepository);
+      order.verify(appUserRepository).getRequiredActiveForUpdate(userId);
+      order.verify(shoeRepository).delete(shoe);
     }
   }
 
@@ -477,7 +480,10 @@ class ShoeServiceTest {
       service.reassignWorkoutShoe(userId, 1L, 5L);
 
       assertEquals(shoe, session.getShoe());
-      verify(workoutSessionRepository).save(session);
+      var order = inOrder(appUserRepository, workoutSessionRepository);
+      order.verify(appUserRepository).getRequiredActiveForUpdate(userId);
+      order.verify(workoutSessionRepository).getRequiredForUser(1L, userId);
+      order.verify(workoutSessionRepository).save(session);
     }
   }
 }

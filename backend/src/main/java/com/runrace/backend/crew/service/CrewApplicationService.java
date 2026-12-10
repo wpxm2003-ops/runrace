@@ -46,7 +46,7 @@ public class CrewApplicationService {
   public void apply(UUID meId, long crewId, String rawMessage) {
     Crew crew = crewRepository.getRequired(crewId);
     String message = CrewRules.validateBoundedText(rawMessage, APPLY_MESSAGE_MAX, "invalid_apply_message");
-    AppUser applicant = appUserRepository.getRequiredForUpdate(meId);
+    AppUser applicant = appUserRepository.getRequiredActiveForUpdate(meId);
     if (crewMemberRepository.existsByUserId(meId)) {
       throw ApiException.conflict("already_in_crew");
     }

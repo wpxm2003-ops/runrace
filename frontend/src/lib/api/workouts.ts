@@ -43,8 +43,8 @@ function changingWorkouts<T>(request: Promise<T>): Promise<T> {
   return request.finally(clearBannerRowsCache);
 }
 
-export function createWorkout(body: WorkoutCreateBody, user: User) {
-  return changingWorkouts(apiFetch<CreateWorkoutResponse>("/api/workouts", { method: "POST", user, body }));
+export function createWorkout(body: WorkoutCreateBody, user: User, signal?: AbortSignal) {
+  return changingWorkouts(apiFetch<CreateWorkoutResponse>("/api/workouts", { method: "POST", user, body, signal }));
 }
 
 /** GPS 운동 시작 버튼을 누른 시점을 활동 이력에 기록한다. */

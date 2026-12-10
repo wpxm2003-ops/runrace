@@ -1,14 +1,17 @@
 package com.runrace.backend.auth.service;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 
 import com.runrace.backend.activity.repository.UserDailyActiveRepository;
 import com.runrace.backend.auth.repository.WithdrawnAuthUidRepository;
 import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
 import com.runrace.backend.challenge.repository.IndoorRunApprovalRepository;
+import com.runrace.backend.common.ApiException;
 import com.runrace.backend.crew.repository.CrewJoinRequestRepository;
 import com.runrace.backend.crew.repository.CrewMemberRepository;
 import com.runrace.backend.crew.repository.CrewRepository;
@@ -24,17 +27,25 @@ import com.runrace.backend.rival.repository.RivalRepository;
 import com.runrace.backend.support.PostgresJpaTestContext;
 import com.runrace.backend.user.repository.AppUserRepository;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 /**
  * 탈퇴 익명화 트랜잭션({@link AccountWithdrawalTx#anonymize})을 실제 PostgreSQL에서 통째로 실행한다 —
@@ -151,6 +162,68 @@ class AccountWithdrawalPostgresTest {
     assertEquals("uid-" + me, jdbc.queryForObject("select firebase_uid from users where id = ?", String.class, me));
   }
 
+  @Test
+  void activeUserWriteWaitingForWithdrawalIsRejectedAfterCommit() throws Exception {
+    UUID me = insertUser("me@x.com");
+    AppUserRepository users = db.bean(AppUserRepository.class);
+    CompletableFuture<Integer> waitingPid = new CompletableFuture<>();
+
+    try (var executor = Executors.newSingleThreadExecutor()) {
+      Future<ApiException> waiting = db.inTx(status -> {
+        withdrawal.anonymize(me);
+        Future<ApiException> request = executor.submit(() -> assertThrows(ApiException.class,
+            () -> db.inTx(s -> {
+              waitingPid.complete(jdbc.queryForObject("select pg_backend_pid()", Integer.class));
+              return users.getRequiredActiveForUpdate(me);
+            })));
+        int pid = waitingPid.orTimeout(5, TimeUnit.SECONDS).join();
+        await().atMost(Duration.ofSeconds(5)).until(() -> Boolean.TRUE.equals(jdbc.queryForObject(
+            "select cardinality(pg_blocking_pids(?)) > 0", Boolean.class, pid)));
+        return request;
+      });
+
+      assertEquals("user_not_found", waiting.get(5, TimeUnit.SECONDS).code());
+    }
+  }
+
+  @Test
+  void anonymizeRemovesOnlyMyLegacyImportAppMetadata() {
+    UUID me = insertUser("me@x.com");
+    UUID other = insertUser("other@x.com");
+    insertLegacyImportHistory(me);
+    insertLegacyImportHistory(other);
+
+    db.inTx(s -> withdrawal.anonymize(me));
+
+    assertEquals(0, count("""
+        select count(*) from user_activity_history
+        where actor_user_id = ? and jsonb_exists(metadata, 'externalApp')
+        """, me));
+    assertEquals(1, count("""
+        select count(*) from user_activity_history
+        where actor_user_id = ? and metadata->>'distanceM' = '2000'
+        """, me));
+    assertEquals(1, count("""
+        select count(*) from user_activity_history
+        where actor_user_id = ? and metadata->>'externalApp' = 'com.example.fitness'
+        """, other));
+  }
+
+  @Test
+  void migrationScrubsImportAppFromActiveAndPreviouslyWithdrawnAccounts() {
+    UUID active = insertUser("active@x.com");
+    UUID withdrawn = insertUser(null);
+    jdbc.update("update users set withdrawn_at = ? where id = ?", T0, withdrawn);
+    insertLegacyImportHistory(active);
+    insertLegacyImportHistory(withdrawn);
+
+    new ResourceDatabasePopulator(new ClassPathResource(
+        "db/migration/V85__scrub_workout_import_activity_app.sql")).execute(db.bean(DataSource.class));
+
+    assertEquals(0, count("select count(*) from user_activity_history where jsonb_exists(metadata, 'externalApp')"));
+    assertEquals(2, count("select count(*) from user_activity_history where metadata->>'distanceM' = '2000'"));
+  }
+
   /** 크루 리더가 탈퇴하면 가장 먼저 들어온 멤버가 리더가 되고 내 멤버십만 지워진다. */
   @Test
   void leaderWithdrawalHandsTheCrewToTheEarliestMember() {
@@ -200,6 +273,15 @@ class AccountWithdrawalPostgresTest {
         insert into feedback (user_id, user_display_name, type, title, content)
         values (?, ?, 'IDEA', '제목', '본문') returning id
         """, Long.class, user, displayName);
+  }
+
+  private void insertLegacyImportHistory(UUID owner) {
+    jdbc.update("""
+        insert into user_activity_history
+          (actor_user_id, subject_user_id, action_type, target_type, target_id, metadata, occurred_at)
+        values (?, ?, 'WORKOUT_IMPORTED', 'WORKOUT', '1',
+          '{"externalApp":"com.example.fitness","distanceM":2000}'::jsonb, ?)
+        """, owner, owner, T0);
   }
 
   private String status(long requestId) {

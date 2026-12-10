@@ -30,8 +30,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 크루 대항전(C1) — 도전장 발송/수락/거절, 로스터 지명(양측 동수), 총거리전 채점.
- * 점수는 로스터 멤버들의 [startAt, endAt) GPS 러닝 합산으로 파생하고(집계 테이블 0,
- * 실내런은 소급 입력 조작 방지를 위해 제외), 종료 확정은 조회 시점 lazy(myMatches/detail) +
+ * 점수는 로스터 멤버들의 [startAt, endAt) GPS 러닝 합산으로 파생하고(실내런은 소급 입력 조작 방지를
+ * 위해 제외), 종료 시 팀·개인 점수를 함께 확정한다. 종료 확정은 조회 시점 lazy(myMatches/detail) +
  * {@link CrewMatchScheduler} 주기 배치 양쪽에서 수행해, 아무도 앱을 안 열어도 결과 푸시가 나가게 한다.
  */
 @Service
@@ -315,13 +315,16 @@ public class CrewMatchService {
   /** 기간 종료된 ACCEPTED 매치의 승자를 확정하고, 로스터 전원에게 결과 푸시를 발행한다. */
   private void finalizeEnded(CrewMatch match) {
     List<CrewMatchRoster> rosters = crewMatchRosterRepository.findAllByMatchId(match.getId());
+    Map<UUID, Long> distances = scoringService.memberDistances(match, rosters, match.getEndAt());
     CrewMatchScoringService.CrewSums sums =
-        scoringService.crewSums(match, rosters, match.getEndAt());
+        scoringService.sumByCrew(match, rosters, distances);
     long challengerSum = sums.challenger();
     long opponentSum = sums.opponent();
     Long winner = challengerSum > opponentSum
         ? match.getChallengerCrew().getId()
         : (opponentSum > challengerSum ? match.getOpponentCrew().getId() : null);
+    rosters.forEach(roster ->
+        roster.finalizeDistance(distances.getOrDefault(roster.getUser().getId(), 0L)));
     match.finish(winner, challengerSum, opponentSum);
     crewMatchRepository.save(match);
     publishMatchEnded(match, rosters, winner);

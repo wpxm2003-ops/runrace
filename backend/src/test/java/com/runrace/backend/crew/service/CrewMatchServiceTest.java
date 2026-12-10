@@ -434,7 +434,7 @@ class CrewMatchServiceTest {
           .aggregateDistanceBetweenByType(anyList(), any(), any(), any());
     }
 
-    @Test void 종료된_상세는_합계만_확정점수를_쓰고_개인별_행은_실시간값을_유지한다() {
+    @Test void 이전_버전에서_종료된_상세는_팀_확정점수와_현재_개인별_행을_유지한다() {
       Crew mine = crew(1L, leaderId, "우리크루");
       Crew opponent = crew(2L, UUID.randomUUID(), "상대크루");
       when(crewMemberRepository.findByUserId(leaderId))
@@ -465,6 +465,38 @@ class CrewMatchServiceTest {
       assertEquals(20_000, response.opponentDistanceM());
       assertEquals(7_000, response.challengerRoster().get(0).distanceM());
       assertEquals(6_000, response.opponentRoster().get(0).distanceM());
+    }
+
+    @Test void 새로_종료된_경기는_팀과_개인_거리를_같은_집계에서_확정한다() {
+      Crew mine = crew(1L, leaderId, "우리크루");
+      UUID opponentRunner = UUID.randomUUID();
+      Crew opponent = crew(2L, opponentRunner, "상대크루");
+      OffsetDateTime matchStart = OffsetDateTime.now().minusDays(8);
+      CrewMatch match = CrewMatch.builder()
+          .id(10L).challengerCrew(mine).opponentCrew(opponent)
+          .rosterSize(1).startAt(matchStart).endAt(matchStart.plusDays(7))
+          .createdAt(matchStart.minusDays(1)).build();
+      match.accept();
+      var myRoster = CrewMatchRoster.builder().match(match).crewId(1L).user(user(leaderId)).build();
+      var opponentRoster =
+          CrewMatchRoster.builder().match(match).crewId(2L).user(user(opponentRunner)).build();
+      when(crewMemberRepository.findByUserId(leaderId)).thenReturn(Optional.of(member(mine, leaderId)));
+      when(crewMatchRepository.findByIdWithCrews(10L)).thenReturn(Optional.of(match));
+      when(crewMatchRosterRepository.findAllByMatchId(10L)).thenReturn(List.of(myRoster, opponentRoster));
+      when(workoutSessionRepository.aggregateDistanceBetweenByType(anyList(), any(), any(), any()))
+          .thenReturn(List.of(agg(leaderId, 7_000)));
+
+      assertTrue(service.finalizeIfTimeEnded(10L, OffsetDateTime.now()));
+      var response = queryService.detail(leaderId, 10L);
+
+      assertEquals(7_000L, myRoster.getFinalDistanceM());
+      assertEquals(0L, opponentRoster.getFinalDistanceM());
+      assertEquals(7_000, response.challengerDistanceM());
+      assertEquals(0, response.opponentDistanceM());
+      assertEquals(7_000, response.challengerRoster().getFirst().distanceM());
+      assertEquals(0, response.opponentRoster().getFirst().distanceM());
+      verify(workoutSessionRepository, times(1))
+          .aggregateDistanceBetweenByType(anyList(), any(), any(), any());
     }
   }
 

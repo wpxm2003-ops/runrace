@@ -96,6 +96,7 @@ public class ShoeService {
 
   @Transactional
   public void deleteShoe(UUID userId, Long shoeId) {
+    appUserRepository.getRequiredActiveForUpdate(userId);
     Shoe shoe = shoeRepository.getRequiredForUser(shoeId, userId);
     // workout_session.shoe_id는 FK ON DELETE SET NULL — 러닝 기록은 보존, 귀속만 해제.
     shoeRepository.delete(shoe);
@@ -201,6 +202,7 @@ public class ShoeService {
   /** 러닝 상세에서 신발 귀속을 변경/해제한다. shoeId가 null이면 해제. */
   @Transactional
   public void reassignWorkoutShoe(UUID userId, Long workoutId, Long shoeId) {
+    appUserRepository.getRequiredActiveForUpdate(userId);
     WorkoutSession session = workoutSessionRepository.getRequiredForUser(workoutId, userId);
     Shoe shoe = null;
     if (shoeId != null) {

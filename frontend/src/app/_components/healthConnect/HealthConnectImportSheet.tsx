@@ -16,6 +16,7 @@ import {
   addDismissed,
   appDisplayName,
   chunk,
+  importKey,
   mergeImportResponses,
   setLastSyncedAt,
   withReplacement,
@@ -49,6 +50,7 @@ export function HealthConnectImportSheet({
   initialRows,
   onClose,
   onDone,
+  onRowsChanged,
 }: {
   user: User;
   /** Health Connect를 읽기 시작할 시각(배너: 마지막 확인 무렵, 백필: 30일 전). */
@@ -58,6 +60,7 @@ export function HealthConnectImportSheet({
   onClose: () => void;
   /** 가져오기를 마쳤을 때(새로 가져온 건수). */
   onDone?: (importedCount: number) => void;
+  onRowsChanged?: (rows: ImportRow[]) => void;
 }) {
   const { t, locale } = useLocale();
   const { unit } = useUnit();
@@ -89,6 +92,7 @@ export function HealthConnectImportSheet({
 
   const newRows = useMemo(() => (rows ?? []).filter((r) => r.status === "new"), [rows]);
   const conflictRows = useMemo(() => (rows ?? []).filter((r) => r.status === "conflict"), [rows]);
+  const canConfirmKeep = conflictRows.some((r) => choices[r.key] === "keep");
 
   const toImport: WorkoutImportItem[] = useMemo(() => {
     const items = newRows.filter((r) => selected.has(r.key)).map((r) => r.item);
@@ -102,6 +106,12 @@ export function HealthConnectImportSheet({
   // 닫기 콜백을 비워 두면 백을 몇 번 눌러도 시트가 유지된다.
   const busy = progress != null;
 
+  function close() {
+    if (busy) return;
+    if (rows) onRowsChanged?.(rows);
+    onClose();
+  }
+
   function toggle(key: string) {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -112,37 +122,68 @@ export function HealthConnectImportSheet({
   }
 
   async function onImport() {
-    if (busy || toImport.length === 0) return;
+    if (busy || !rows || (toImport.length === 0 && !canConfirmKeep)) return;
     setImportError(null);
     const batches = chunk(toImport, IMPORT_BATCH_SIZE);
     const responses: WorkoutImportResponse[] = [];
     setProgress({ done: 0, total: toImport.length });
+    let failed = false;
     try {
       for (const batch of batches) {
         responses.push(await importWorkouts(batch, user));
         setProgress((p) => (p ? { ...p, done: Math.min(p.total, p.done + batch.length) } : p));
       }
     } catch {
-      setImportError(t.hc_import_failed);
-      setProgress(null);
-      // 이미 성공한 배치는 서버에 남았다(다시 누르면 DUPLICATE_EXTERNAL로 건너뛴다).
-      if (responses.length > 0) invalidateImportedYears(user.uid);
-      return;
+      failed = true;
     }
     const merged = mergeImportResponses(responses);
+    const keyOf = (item: { externalApp: string | null; externalId: string | null }) =>
+      item.externalApp != null && item.externalId != null ? importKey(item.externalApp, item.externalId) : null;
+    const conflicts = new Map(merged.conflicts.map((conflict) => [keyOf(conflict), conflict]));
+    const resolved = new Set([...merged.imported, ...merged.skipped].map(keyOf));
+    // 서버가 값이 잘못됐다고 거부한 기록(INVALID_*·TOO_OLD) — 다시 보내도 같은 결과라 다시 묻지 않는다.
+    // 숨기지 않으면 배너가 같은 기록을 계속 내밀고 매번 실패한다.
+    const rejected = merged.skipped.filter((skip) => skip.reason !== "DUPLICATE_EXTERNAL");
+    const rejectedKeys = rejected.map(keyOf).filter((key): key is string => key != null);
     // 사용자가 "기존 기록 유지"를 고른 충돌, 같은 운동이 다른 앱에도 있어 건너뛴 항목,
     // 선택을 해제한 새 기록은 다시 묻지 않는다.
     const dismissed = [
-      ...conflictRows.filter((r) => r.conflictInBatch || choices[r.key] !== "replace").map((r) => r.key),
-      ...newRows.filter((r) => !selected.has(r.key)).map((r) => r.key),
+      ...(failed ? [] : [
+        ...conflictRows.filter((r) => r.conflictInBatch || choices[r.key] !== "replace").map((r) => r.key),
+        ...newRows.filter((r) => !selected.has(r.key)).map((r) => r.key),
+      ]),
+      ...rejectedKeys,
     ];
+    const dismissedKeys = new Set(dismissed);
+    const remaining = rows.flatMap((row): ImportRow[] => {
+      const conflict = conflicts.get(row.key);
+      if (conflict) {
+        return [{
+          ...row,
+          status: "conflict",
+          reason: conflict.reason,
+          conflictWith: conflict.conflictWith,
+          conflictInBatch: conflict.conflictWith.some((entry) => entry.recordId == null),
+        }];
+      }
+      return resolved.has(row.key) || dismissedKeys.has(row.key) ? [] : [row];
+    });
     addDismissed(user.uid, dismissed);
-    setLastSyncedAt(user.uid, new Date());
-    invalidateImportedYears(user.uid);
     const count = merged.imported.length;
+    if (count > 0) invalidateImportedYears(user.uid);
     if (count > 0) toast.success(t.hc_import_done(count));
-    else toast(t.hc_import_none);
+    if (rejected.length > 0) toast.error(t.hc_import_rejected(rejected.length));
     setProgress(null);
+    if (failed || remaining.length > 0) {
+      setRows(remaining);
+      setChoices((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !conflicts.has(key))));
+      // 열린 시트는 오류를 표시할 수 있어야 하므로 빈 목록은 닫을 때 배너에 넘긴다.
+      if (remaining.length > 0) onRowsChanged?.(remaining);
+      if (failed) setImportError(t.hc_import_failed);
+      return;
+    }
+    setLastSyncedAt(user.uid, new Date());
+    if (count === 0 && rejected.length === 0) toast(t.hc_import_none);
     onDone?.(count);
     onClose();
   }
@@ -182,10 +223,10 @@ export function HealthConnectImportSheet({
 
   return (
     <BottomSheet
-      onClose={busy ? () => {} : onClose}
+      onClose={close}
       panelClassName="flex max-h-[85vh] w-full max-w-md flex-col rounded-t-hero border border-line bg-panel shadow-float sm:rounded-hero"
     >
-      <SheetHeader title={t.hc_sheet_title} onClose={busy ? () => {} : onClose} bordered closeLabel={t.close} />
+      <SheetHeader title={t.hc_sheet_title} onClose={close} bordered closeLabel={t.close} />
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         {loadError ? <Alert className="mb-3">{loadError}</Alert> : null}
         {rows == null ? (
@@ -279,8 +320,8 @@ export function HealthConnectImportSheet({
       </div>
       {rows && rows.length > 0 ? (
         <div className="border-t border-zinc-100 px-5 py-3">
-          <Button className="w-full" disabled={busy || toImport.length === 0} onClick={() => void onImport()}>
-            {progress ? t.hc_importing(progress.done, progress.total) : t.hc_import_btn(toImport.length)}
+          <Button className="w-full" disabled={busy || (toImport.length === 0 && !canConfirmKeep)} onClick={() => void onImport()}>
+            {progress ? t.hc_importing(progress.done, progress.total) : toImport.length > 0 ? t.hc_import_btn(toImport.length) : t.confirm}
           </Button>
         </div>
       ) : null}

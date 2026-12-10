@@ -1,15 +1,21 @@
 "use client";
 
-import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import type { User } from "firebase/auth";
-import { createWorkout, logNsmSession } from "@/lib/api";
-import type { Achievement, NsmSessionLogBody, PersonalBest } from "@/lib/api/types";
-import type { WorkoutFinishSnapshot } from "@/lib/workoutTrack";
+import { createWorkout } from "@/lib/api/workouts";
+import { logNsmSession } from "@/lib/api/training";
+import type { Achievement, PersonalBest } from "@/lib/api/types";
+import { ApiError, isRetryableApiError, StaleAuthError } from "@/lib/api/apiError";
 import { computeBestSegments } from "@/lib/workoutTrack";
 import { withRetry } from "@/lib/retry";
 import { track, distanceBucket } from "@/lib/analytics";
 import { normalizeGhostRaceResult, type GhostRaceResult } from "@/lib/ghostRace";
-import { clearPendingWorkoutSaveIfMatches, type PendingWorkoutSave } from "@/lib/workoutPendingSave";
+import {
+  clearPendingWorkoutSave,
+  isPendingWorkoutSaveMemoryOnly,
+  savePendingWorkoutSave,
+  type PendingWorkoutSave,
+} from "@/lib/workoutPendingSave";
 import { celebrationTone } from "@/lib/celebration";
 import { achievementViews } from "@/lib/achievements";
 import { trackWeeklyGoalAchieved } from "@/lib/weeklyGoal";
@@ -28,87 +34,90 @@ type Props = {
   currentUserUidRef: MutableRefObject<string | null>;
   setSaveError: Dispatch<SetStateAction<string | null>>;
   setSaving: Dispatch<SetStateAction<boolean>>;
-  setPendingSave: Dispatch<SetStateAction<PendingWorkoutSave | null>>;
+  onPendingChange: (ownerUid: string) => void;
   setCelebration: Dispatch<SetStateAction<CelebrationState | null>>;
 };
 
-export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError, setSaving, setPendingSave, setCelebration }: Props) {
+/**
+ * NSM 기록 요청 자체가 거부됐는지(그 사이 운동을 지워 404 등) — 다시 보내도 같은 결과라
+ * 저장 대기열을 비우고 넘어간다. 운동은 이미 저장됐다. 401·5xx·네트워크 오류는 재시도 대상으로 남긴다.
+ */
+function isRejectedNsmLog(err: unknown): boolean {
+  return err instanceof ApiError && [400, 404, 409, 422].includes(err.status);
+}
+
+async function withSaveTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
+  try {
+    return await run(controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError, setSaving, onPendingChange, setCelebration }: Props) {
+  const savingRef = useRef(false);
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
   const saveSnapshot = useCallback(
-    async (
-      ownerUid: string,
-      snapshot: WorkoutFinishSnapshot,
-      ghostWorkoutId: number | null,
-      ghostResult: GhostRaceResult | null,
-      ghostLabel: string | null,
-      showNsmCta: boolean,
-      nsmLog: NsmSessionLogBody | null,
-    ) => {
+    async (pending: PendingWorkoutSave) => {
+      const { ownerUid, snapshot, ghostWorkoutId, ghostResult, ghostLabel, showNsmCta, nsmLog } = pending;
       // 종료 확인창·재시도 중 계정이 바뀌었으면 새 계정 토큰으로 이전 계정의 런을
       // 저장하지 않는다. 호출 시 캡처한 UID와 현재 Firebase 사용자가 모두 같아야 한다.
-      if (!user || user.uid !== ownerUid) return;
-      const ownerUser = user;
+      if (!user || user.uid !== ownerUid || currentUserUidRef.current !== ownerUid || savingRef.current) return;
+      savingRef.current = true;
       setSaveError(null);
       setSaving(true);
+      let savedWorkout = pending.savedWorkout;
       try {
-        // 1차 방어: 3초 간격 3회 자동 재시도 (서버 재시작·네트워크 깜빡임 흡수)
-        const bestSegments = computeBestSegments(snapshot.path);
-        const persistedGhostResult = ghostResult ? normalizeGhostRaceResult(ghostResult) : null;
-        const res = await withRetry(
-          () => {
-            // 3초 재시도 대기 중 계정이 바뀌었으면 더는 네트워크 요청을 만들지 않는다.
-            if (currentUserUidRef.current !== ownerUid) {
-              throw new Error("workout_owner_changed");
-            }
-            return createWorkout(
-              {
-                clientWorkoutId: snapshot.clientWorkoutId,
-                startedAt: snapshot.startedAt,
-                startedAtLocal: snapshot.startedAtLocal,
-                endedAt: snapshot.endedAt,
-                durationSec: snapshot.durationSec,
-                distanceM: snapshot.distanceM,
-                calories: snapshot.calories,
-                avgPaceSecPerKm: snapshot.avgPaceSecPerKm,
-                path: snapshot.path,
-                bestSegments,
-                ghostWorkoutId,
-                ghostResult: persistedGhostResult,
-              },
-              ownerUser,
-            );
-          },
-          3,
-          3000,
-        );
-        // sub-T 세션 수행 기록 — best-effort. 실패해도 런 저장은 이미 끝났으므로 흐름을 막지 않는다.
-        if (nsmLog) {
-          void logNsmSession({ ...nsmLog, workoutId: res.id }, ownerUser).catch(() => {});
-        }
-        const distanceKm = snapshot.distanceM / 1000;
-        void track("running_end", {
-          distance_km: Math.round(distanceKm * 100) / 100,
-          duration_sec: snapshot.durationSec,
-          pace: snapshot.avgPaceSecPerKm ?? 0,
-          calories: snapshot.calories ?? 0,
-        });
-        void track("record_saved", { distance_bucket: distanceBucket(distanceKm) });
-        trackWeeklyGoalAchieved(res.achievements, "gps");
-        if (ghostWorkoutId != null && ghostResult != null) {
-          const deltaSec = Math.round(ghostResult.deltaMs / 1000);
-          void track("ghost_race_completed", {
-            ghost_workout_id: ghostWorkoutId,
-            result: deltaSec === 0 ? "tie" : deltaSec < 0 ? "win" : "loss",
-            delta_sec: deltaSec,
-            overlap_m: Math.round(ghostResult.overlapDistanceM),
+        if (!savedWorkout) {
+          const bestSegments = computeBestSegments(snapshot.path);
+          const persistedGhostResult = ghostResult ? normalizeGhostRaceResult(ghostResult) : null;
+          savedWorkout = await withRetry(() => {
+            if (currentUserUidRef.current !== ownerUid) throw new StaleAuthError();
+            return withSaveTimeout((signal) => createWorkout(
+              { ...snapshot, bestSegments, ghostWorkoutId, ghostResult: persistedGhostResult },
+              user,
+              signal,
+            ));
+          }, 3, 3000, isRetryableApiError);
+          // 이 쓰기가 막혀도 이전 대기열 항목은 남는다. 운동 API는 같은 clientWorkoutId를 멱등 처리한다.
+          if (nsmLog) savePendingWorkoutSave({ ...pending, savedWorkout });
+          const distanceKm = snapshot.distanceM / 1000;
+          void track("running_end", {
+            distance_km: Math.round(distanceKm * 100) / 100,
+            duration_sec: snapshot.durationSec,
+            pace: snapshot.avgPaceSecPerKm ?? 0,
+            calories: snapshot.calories ?? 0,
           });
+          void track("record_saved", { distance_bucket: distanceBucket(distanceKm) });
+          trackWeeklyGoalAchieved(savedWorkout.achievements, "gps");
+          if (ghostWorkoutId != null && ghostResult != null) {
+            const deltaSec = Math.round(ghostResult.deltaMs / 1000);
+            void track("ghost_race_completed", {
+              ghost_workout_id: ghostWorkoutId,
+              result: deltaSec === 0 ? "tie" : deltaSec < 0 ? "win" : "loss",
+              delta_sec: deltaSec,
+              overlap_m: Math.round(ghostResult.overlapDistanceM),
+            });
+          }
         }
-        // 방금 저장한 것이 보관 중이던 그 스냅샷일 때만 비운다 — 새 런의 저장 성공이
-        // 이전에 실패해 보관해둔 다른 런을 폐기하면 그 기록은 영구 유실된다.
-        setPendingSave((prev) => (prev && prev.snapshot === snapshot ? null : prev));
-        clearPendingWorkoutSaveIfMatches(snapshot.clientWorkoutId);
-        if (currentUserUidRef.current === ownerUid) {
-          const personalBest = res.personalBest ?? null;
-          const achievements = res.achievements ?? [];
+        const { id, personalBest, achievements = [] } = savedWorkout;
+        if (nsmLog) {
+          if (currentUserUidRef.current !== ownerUid) return;
+          try {
+            await withSaveTimeout((signal) => logNsmSession({ ...nsmLog, workoutId: id }, user, signal));
+          } catch (e) {
+            if (!isRejectedNsmLog(e)) throw e;
+          }
+        }
+        clearPendingWorkoutSave(ownerUid, snapshot.clientWorkoutId);
+        if (mountedRef.current && currentUserUidRef.current === ownerUid) {
           // 첫 운동 저장 — 알림 사전 설명은 기록 화면을 벗어난 뒤(축하 모달 이후) 뜬다.
           if (isFirstWorkoutSave(achievements)) triggerPushPrompt("first_workout");
           // 보여줄 카드가 없으면 모달을 건너뛰고 바로 상세로 — 안 그러면 종료된 운동 화면에 갇힌다.
@@ -120,7 +129,7 @@ export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError,
           });
           if (show) {
             setCelebration({
-              recordId: res.id,
+              recordId: id,
               personalBest,
               achievements,
               ghostResult,
@@ -128,29 +137,28 @@ export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError,
               showNsmCta,
             });
           } else {
-            nativeNavigate(`/workouts/${res.id}`);
+            nativeNavigate(`/workouts/${id}`);
           }
         }
       } catch {
-        // 2차 방어: 친절 안내 + 스냅샷 보관(데이터 보존) → 재시도 버튼 노출
-        if (currentUserUidRef.current === ownerUid) {
-          setSaveError(t.workout_save_failed);
-          setPendingSave({
-            ownerUid,
-            snapshot,
-            ghostWorkoutId,
-            ghostResult,
-            ghostLabel,
-            showNsmCta,
-            nsmLog,
-          });
+        if (mountedRef.current && currentUserUidRef.current === ownerUid) {
+          setSaveError(
+            savedWorkout && nsmLog ? t.workout_nsm_save_failed
+              // 기기에도 사본이 없으면 앱을 닫는 순간 사라진다 — 닫기 전에 재시도하도록 알린다.
+              : isPendingWorkoutSaveMemoryOnly(ownerUid, snapshot.clientWorkoutId) ? t.workout_local_save_failed
+                : t.workout_save_failed,
+          );
         }
       } finally {
-        setSaving(false);
+        savingRef.current = false;
+        if (mountedRef.current) {
+          onPendingChange(ownerUid);
+          setSaving(false);
+        }
       }
     },
     [
-      user, t, unit, currentUserUidRef, setCelebration, setPendingSave,
+      user, t, unit, currentUserUidRef, setCelebration, onPendingChange,
       setSaveError, setSaving,
     ],
   );

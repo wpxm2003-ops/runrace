@@ -5,7 +5,7 @@ import type { PluginListenerHandle } from "@capacitor/core";
 import { Capacitor } from "@capacitor/core";
 import type { User } from "firebase/auth";
 import { useAuth } from "@/lib/AuthProvider";
-import { registerDeviceToken } from "@/lib/api/push";
+import { registerDeviceToken, setNotificationSetting } from "@/lib/api/push";
 import { markNativePermissionsReady } from "@/lib/nativePermissions";
 import { reportClientError } from "@/lib/api";
 import { track } from "@/lib/analytics";
@@ -160,9 +160,15 @@ export function FcmBootstrap() {
 
     // 사전 설명 시트·설정 토글에서 권한을 막 허용했을 때 — 진행 중인 동기화(허용 전 권한 확인일 수
     // 있음)가 끝나길 기다린 뒤 새로 확인한다.
-    const releaseSyncHandler = setPushTokenSyncHandler(async () => {
+    const releaseSyncHandler = setPushTokenSyncHandler(async (enableNotifications) => {
       if (inflight) await inflight;
-      return syncToken();
+      const registered = await syncToken();
+      if (!registered || cancelled) return false;
+      if (enableNotifications) {
+        await setNotificationSetting(user, true);
+        if (!cancelled) notifyPushTokenRegistered();
+      }
+      return !cancelled;
     });
 
     // 알림 탭 시 분석 이벤트 — 푸시 효과/복귀 측정

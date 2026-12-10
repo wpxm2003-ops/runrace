@@ -113,7 +113,7 @@ public class WorkoutImportService {
   public ImportOutcome importWorkouts(AuthPrincipal principal, ImportWorkoutsRequest request) {
     List<ImportWorkoutsRequest.Item> items = requireItems(request);
     // 같은 사용자의 동시 가져오기를 직렬화해 중복 확인과 저장 사이의 경합을 막는다.
-    AppUser user = appUserRepository.getRequiredForUpdate(principal.userId());
+    AppUser user = appUserRepository.getRequiredActiveForUpdate(principal.userId());
     return classify(principal.userId(), principal, user, items, OffsetDateTime.now());
   }
 
@@ -248,8 +248,7 @@ public class WorkoutImportService {
         saved.getId(),
         Map.of(
             "distanceM", item.distanceM(),
-            "durationSec", item.durationSec(),
-            "externalApp", item.externalApp()));
+            "durationSec", item.durationSec()));
     return saved;
   }
 

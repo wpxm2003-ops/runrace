@@ -117,47 +117,16 @@ Play 배포본에서만 로그인이 실패하는 경우도 같은 원인이다.
 
 ## EC2 배포
 
-### 프론트엔드 배포
-
-로컬에서 빌드 후 EC2로 전송:
+테스트를 통과한 커밋을 `origin/main`에 올린 뒤, 같은 커밋을 체크아웃한 로컬 저장소 루트에서 필요한 배포 스크립트를 실행합니다.
 
 ```bash
-cd frontend
-npm run build
-tar -czf out.tar.gz -C out .
-scp -i "C:\Users\wpxm2\Downloads\runrace_ec2_key_pair.pem" out.tar.gz ec2-user@<IP>:/tmp/
+node scripts/deploy-backend.mjs
+node scripts/deploy.mjs
 ```
 
-EC2에서 적용:
+백엔드는 별도 디렉터리에서 빌드한 JAR로 교체하고 헬스체크에 실패하면 이전 JAR을 복구합니다. 웹은 새 릴리스를 준비한 뒤 `/var/www/runrace`의 심볼릭 링크를 전환하고, HTTPS 검증에 실패하면 이전 릴리스로 되돌립니다. 서비스 중인 디렉터리를 직접 수정하면 이 복구 절차가 적용되지 않습니다.
 
-```bash
-sudo rm -rf /var/www/runrace/*
-sudo tar -xzf /tmp/out.tar.gz -C /var/www/runrace
-sudo systemctl reload nginx
-```
-
-### 백엔드 배포
-
-로컬에서 푸시:
-
-```bash
-git add .
-git commit -m "..."
-git push origin main
-```
-
-EC2에서 풀 & 빌드 & 재시작:
-
-```bash
-cd ~/runrace
-git pull origin main
-
-cd backend
-MAVEN_OPTS="-Xmx512m" ./mvnw -q clean package -DskipTests
-
-sudo systemctl restart runrace
-```
-
+자동·수동 복구와 DB 마이그레이션 호환 조건은 [배포 및 복구 절차](scripts/DEPLOYMENT.md)를 따릅니다.
 
 ---
 
@@ -219,7 +188,7 @@ sudo systemctl restart runrace
 |------|------|------|
 | 빌드 중 멈춤 / 서버 다운 | RAM 부족(OOM) | 스왑 확인(`free -h`) 후 빌드. 스왑이 없으면 `dd`+`mkswap`+`swapon`으로 2GB 스왑 생성 |
 | APK에서만 API 호출이 `Failed to fetch` (웹은 정상) | WebView의 오리진이 `localhost`라 CORS에 막힘 | `frontend/capacitor.config.ts`의 `CapacitorHttp.enabled`가 켜져 있는지 확인 + EC2 `RUNRACE_CORS_ALLOWED_ORIGINS`(스프링 키 `runrace.cors.allowed-origins`)에 `http://localhost,https://localhost` 포함 후 `sudo systemctl restart runrace` |
-| `zip file is empty` 빌드 에러 | 이전에 죽은 빌드가 깨진 jar를 남김 | `./mvnw clean package` (clean으로 제거) |
+| `zip file is empty` 빌드 에러 | 중단된 빌드가 깨진 JAR을 남김 | 로컬 개발에서는 `./mvnw clean package`로 다시 빌드. EC2에서는 [배포 및 복구 절차](scripts/DEPLOYMENT.md) 사용 |
 | `Access key ID cannot be blank` 기동 실패 | 손으로 `java -jar` 실행해 환경변수 누락 | `sudo systemctl restart runrace` 로 실행 |
 | 웹만 옛 서버로 접속(타임아웃), 앱은 정상 | 브라우저/Service Worker 캐시 | F12 → Application → Clear site data |
 | 재부팅 후 백엔드 안 뜸 | — | `runrace.service`는 enabled라 자동 기동. 안 뜨면 `systemctl status runrace` 확인 |

@@ -59,7 +59,7 @@ class CrewServiceTest {
 
   @BeforeEach
   void allowCurrentUserLock() {
-    lenient().when(appUserRepository.getRequiredForUpdate(meId)).thenReturn(user(meId));
+    lenient().when(appUserRepository.getRequiredActiveForUpdate(meId)).thenReturn(user(meId));
     lenient().when(crewProfileImages.validate(any(), any(), org.mockito.ArgumentMatchers.anyInt()))
         .thenReturn(List.of());
     lenient().when(crewProfileImages.from(any()))

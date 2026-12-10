@@ -58,7 +58,7 @@ class ChallengePacerTest {
   }
 
   private void stubCreate() {
-    when(appUserRepository.getRequiredForUpdate(ownerId)).thenReturn(ownerUser());
+    when(appUserRepository.getRequiredActiveForUpdate(ownerId)).thenReturn(ownerUser());
     when(challengeRepository.save(any(Challenge.class))).thenAnswer(inv -> inv.getArgument(0));
   }
 

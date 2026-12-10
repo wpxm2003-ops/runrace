@@ -59,7 +59,7 @@ export function NotificationToggle({ user }: { user: User }) {
     if (!settingsOpenedRef.current || permission !== "granted") return;
     settingsOpenedRef.current = false;
     void track("push_permission_result", { result: "granted", source: "os_settings" });
-    void requestPushTokenSync();
+    void requestPushTokenSync({ enableNotifications: true });
   }, [permission]);
 
   async function enableWithoutToken() {

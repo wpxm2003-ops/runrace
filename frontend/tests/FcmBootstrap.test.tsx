@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   requestPermissions: vi.fn(),
   getToken: vi.fn(),
   registerDeviceToken: vi.fn(),
+  setNotificationSetting: vi.fn(),
   markReady: vi.fn(),
   getCurrentPosition: vi.fn(),
 }));
@@ -30,7 +31,10 @@ vi.mock("@capacitor-firebase/messaging", () => ({
   },
 }));
 vi.mock("@/lib/AuthProvider", () => ({ useAuth: () => ({ user: mocks.user }) }));
-vi.mock("@/lib/api/push", () => ({ registerDeviceToken: mocks.registerDeviceToken }));
+vi.mock("@/lib/api/push", () => ({
+  registerDeviceToken: mocks.registerDeviceToken,
+  setNotificationSetting: mocks.setNotificationSetting,
+}));
 vi.mock("@/lib/api", () => ({ reportClientError: vi.fn() }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 vi.mock("@/lib/nativePermissions", () => ({ markNativePermissionsReady: mocks.markReady }));
@@ -65,6 +69,7 @@ beforeEach(() => {
     mocks.requestPermissions,
     mocks.getToken,
     mocks.registerDeviceToken,
+    mocks.setNotificationSetting,
     mocks.markReady,
     mocks.getCurrentPosition,
   ]) {
@@ -139,6 +144,7 @@ describe("FcmBootstrap first launch", () => {
     const { rerender } = render(<FcmBootstrap />);
     await flush(2000);
     expect(mocks.registerDeviceToken).toHaveBeenCalledTimes(1);
+    expect(mocks.setNotificationSetting).not.toHaveBeenCalled();
 
     mocks.user = { uid: "another-runner" };
     rerender(<FcmBootstrap />);
@@ -149,6 +155,19 @@ describe("FcmBootstrap first launch", () => {
       "device-token",
       "android",
     );
+  });
+
+  it("honors an explicit opt-in even when the token is already registered", async () => {
+    mocks.checkPermissions.mockResolvedValue({ receive: "granted" });
+    render(<FcmBootstrap />);
+    await flush(2000);
+
+    await act(async () => {
+      await expect(requestPushTokenSync({ enableNotifications: true })).resolves.toBe(true);
+    });
+
+    expect(mocks.registerDeviceToken).toHaveBeenCalledTimes(1);
+    expect(mocks.setNotificationSetting).toHaveBeenCalledWith(mocks.user, true);
   });
 
   it("reports no sync when logged out", async () => {

@@ -72,7 +72,7 @@ class WorkoutServiceIdempotencyTest {
         activityHistoryService);
     userId = UUID.randomUUID();
     principal = new AuthPrincipal(userId, "uid");
-    when(userRepository.getRequiredForUpdate(userId)).thenReturn(user);
+    when(userRepository.getRequiredActiveForUpdate(userId)).thenReturn(user);
   }
 
   @Test
@@ -133,6 +133,23 @@ class WorkoutServiceIdempotencyTest {
     verify(workoutRepository, never()).save(any());
     // 재시도에서 이벤트가 다시 발행되면 라이벌 푸시가 중복 발송된다.
     verifyNoInteractions(indoorApprovalService, shoeService, eventPublisher, activityHistoryService);
+  }
+
+  @Test
+  void gpsAndIndoorWritesRejectAnAccountWithdrawnAfterAuthentication() {
+    when(userRepository.getRequiredActiveForUpdate(userId))
+        .thenThrow(ApiException.notFound("user_not_found"));
+    OffsetDateTime startedAt = OffsetDateTime.parse("2026-01-01T00:00:00Z");
+
+    ApiException gpsError = assertThrows(ApiException.class, () -> service.create(
+        principal, startedAt, null, startedAt.plusSeconds(300), 300, 50, 65, 300,
+        List.of(new WorkoutService.PathPoint(37.0, 127.0, 0L)), null, null, UUID.randomUUID()));
+    ApiException indoorError = assertThrows(ApiException.class, () -> service.createIndoor(
+        principal, 2_000, 600, startedAt.toString(), null, null, UUID.randomUUID()));
+
+    assertEquals("user_not_found", gpsError.code());
+    assertEquals("user_not_found", indoorError.code());
+    verifyNoInteractions(workoutRepository, eventPublisher, activityHistoryService);
   }
 
   /**

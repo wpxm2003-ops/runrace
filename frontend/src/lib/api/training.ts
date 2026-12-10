@@ -18,8 +18,8 @@ export function cancelTrainingPlan(user: User) {
 }
 
 /** sub-T 세션 수행 기록 — 런 저장 성공 직후 1회. 같은 운동 기록이면 서버가 멱등 처리한다. */
-export function logNsmSession(body: NsmSessionLogBody, user: User) {
-  return apiFetch<void>("/api/training-plan/sessions", { method: "POST", user, body });
+export function logNsmSession(body: NsmSessionLogBody, user: User, signal?: AbortSignal) {
+  return apiFetch<void>("/api/training-plan/sessions", { method: "POST", user, body, signal });
 }
 
 /** 이번 주 sub-T 진척. */

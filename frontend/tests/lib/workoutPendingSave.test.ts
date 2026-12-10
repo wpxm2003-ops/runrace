@@ -1,7 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  clearPendingWorkoutSaveIfMatches,
-  loadPendingWorkoutSave,
+  clearPendingWorkoutSave,
+  hasPendingWorkoutSave,
+  isPendingWorkoutSaveMemoryOnly,
+  loadPendingWorkoutSaves,
   savePendingWorkoutSave,
   type PendingWorkoutSave,
 } from "@/lib/workoutPendingSave";
@@ -13,6 +15,12 @@ import type { WorkoutFinishSnapshot } from "@/lib/workoutTrack";
  */
 class MemoryStorage {
   private store = new Map<string, string>();
+  get length(): number {
+    return this.store.size;
+  }
+  key(index: number): string | null {
+    return [...this.store.keys()][index] ?? null;
+  }
   getItem(key: string): string | null {
     return this.store.has(key) ? (this.store.get(key) as string) : null;
   }
@@ -61,44 +69,96 @@ function makeData(clientWorkoutId: string, ownerUid = "user-a"): PendingWorkoutS
 }
 
 describe("workoutPendingSave", () => {
-  it("저장 없이는 null을 반환한다", () => {
-    expect(loadPendingWorkoutSave("user-a")).toBeNull();
+  it("저장 없이는 빈 목록을 반환한다", () => {
+    expect(loadPendingWorkoutSaves("user-a")).toEqual([]);
   });
 
   it("save → load가 왕복된다(같은 uid)", () => {
     const data = makeData("client-workout-1");
-    savePendingWorkoutSave(data);
-    expect(loadPendingWorkoutSave("user-a")).toEqual(data);
+    expect(savePendingWorkoutSave(data)).toBe(true);
+    expect(loadPendingWorkoutSaves("user-a")).toEqual([data]);
   });
 
-  it("다른 uid로 로드하면 null — 다른 계정 소유 데이터는 노출하지 않는다", () => {
+  it("같은 운동 ID의 다른 계정 데이터는 조회하거나 지우지 않는다", () => {
     const data = makeData("client-workout-1", "user-a");
+    const other = makeData("client-workout-1", "user-b");
     savePendingWorkoutSave(data);
-    expect(loadPendingWorkoutSave("user-b")).toBeNull();
+    savePendingWorkoutSave(other);
+    expect(loadPendingWorkoutSaves("user-b")).toEqual([other]);
+    clearPendingWorkoutSave("user-b", other.snapshot.clientWorkoutId);
+    expect(loadPendingWorkoutSaves("user-a")).toEqual([data]);
+    expect(loadPendingWorkoutSaves("user-b")).toEqual([]);
   });
 
   it("다른 uid로 로드해도 원래 데이터는 지우지 않는다 — 원래 소유자가 나중에 복구할 수 있다", () => {
     const data = makeData("client-workout-1", "user-a");
     savePendingWorkoutSave(data);
-    loadPendingWorkoutSave("user-b");
-    expect(loadPendingWorkoutSave("user-a")).toEqual(data);
+    expect(loadPendingWorkoutSaves("user-b")).toEqual([]);
+    expect(loadPendingWorkoutSaves("user-a")).toEqual([data]);
   });
 
   it("clientWorkoutId가 일치하면 지운다", () => {
     savePendingWorkoutSave(makeData("client-workout-1"));
-    clearPendingWorkoutSaveIfMatches("client-workout-1");
-    expect(loadPendingWorkoutSave("user-a")).toBeNull();
+    clearPendingWorkoutSave("user-a", "client-workout-1");
+    expect(loadPendingWorkoutSaves("user-a")).toEqual([]);
   });
 
-  it("clientWorkoutId가 다르면 지우지 않는다(다른 미해결 실패 보존)", () => {
-    const data = makeData("client-workout-1");
-    savePendingWorkoutSave(data);
-    clearPendingWorkoutSaveIfMatches("client-workout-2");
-    expect(loadPendingWorkoutSave("user-a")).toEqual(data);
+  it("두 번째 운동을 보관해서 저장해도 첫 번째 미저장 운동을 복구할 수 있다", () => {
+    const first = makeData("client-workout-1");
+    const second = makeData("client-workout-2");
+    savePendingWorkoutSave(first);
+    savePendingWorkoutSave(second);
+    expect(loadPendingWorkoutSaves("user-a")).toEqual([first, second]);
+    clearPendingWorkoutSave("user-a", "client-workout-2");
+    expect(loadPendingWorkoutSaves("user-a")).toEqual([first]);
   });
 
   it("보관된 게 없을 때 지워도 에러 없이 아무 일도 없다", () => {
-    expect(() => clearPendingWorkoutSaveIfMatches("client-workout-1")).not.toThrow();
-    expect(loadPendingWorkoutSave("user-a")).toBeNull();
+    expect(() => clearPendingWorkoutSave("user-a", "client-workout-1")).not.toThrow();
+    expect(loadPendingWorkoutSaves("user-a")).toEqual([]);
+  });
+
+  it("업데이트 후 구버전 슬롯을 복원하고 같은 운동의 새 체크포인트만 사용한다", () => {
+    const legacy = makeData("client-workout-1");
+    localStorage.setItem("runrace_workout_pending_save", JSON.stringify(legacy));
+    expect(loadPendingWorkoutSaves("user-a")).toEqual([legacy]);
+    expect(hasPendingWorkoutSave("user-a", "client-workout-1")).toBe(true);
+
+    const checkpoint = { ...legacy, savedWorkout: { id: 15, personalBest: null } };
+    savePendingWorkoutSave(checkpoint);
+    expect(loadPendingWorkoutSaves("user-a")).toEqual([checkpoint]);
+    clearPendingWorkoutSave("user-a", "client-workout-1");
+    expect(loadPendingWorkoutSaves("user-a")).toEqual([]);
+  });
+
+  it("저장 용량이 부족하면 false를 돌려주고 메모리 사본으로 재시도 목록에 남긴다", () => {
+    const first = makeData("client-workout-1");
+    const second = makeData("client-workout-2");
+    savePendingWorkoutSave(first);
+    const blocked = vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    expect(savePendingWorkoutSave(second)).toBe(false);
+    blocked.mockRestore();
+
+    expect(loadPendingWorkoutSaves("user-a")).toEqual([first, second]);
+    expect(hasPendingWorkoutSave("user-a", "client-workout-2")).toBe(true);
+    expect(isPendingWorkoutSaveMemoryOnly("user-a", "client-workout-2")).toBe(true);
+    expect(isPendingWorkoutSaveMemoryOnly("user-a", "client-workout-1")).toBe(false);
+    expect(loadPendingWorkoutSaves("user-b")).toEqual([]);
+
+    clearPendingWorkoutSave("user-a", "client-workout-2");
+    expect(isPendingWorkoutSaveMemoryOnly("user-a", "client-workout-2")).toBe(false);
+    expect(loadPendingWorkoutSaves("user-a")).toEqual([first]);
+  });
+
+  it("기기 쓰기가 다시 되면 메모리 사본을 기기 사본으로 옮긴다", () => {
+    const data = makeData("client-workout-1");
+    const blocked = vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    savePendingWorkoutSave(data);
+    blocked.mockRestore();
+
+    expect(savePendingWorkoutSave(data)).toBe(true);
+    expect(isPendingWorkoutSaveMemoryOnly("user-a", "client-workout-1")).toBe(false);
+    expect(loadPendingWorkoutSaves("user-a")).toEqual([data]);
+    clearPendingWorkoutSave("user-a", "client-workout-1");
   });
 });

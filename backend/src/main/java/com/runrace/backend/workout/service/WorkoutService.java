@@ -82,8 +82,8 @@ public class WorkoutService {
     WorkoutInputValidation.validateGps(
         startedAt, endedAt, durationSec, distanceM, calories, avgPaceSecPerKm, path);
 
-    // 같은 사용자의 동시 저장을 직렬화해 요청 ID 조회와 신규 저장 사이의 경합을 막는다.
-    AppUser user = appUserRepository.getRequiredForUpdate(principal.userId());
+    // 요청 ID 조회와 신규 저장을 직렬화하고, 인증 후 먼저 탈퇴한 사용자의 저장을 차단한다.
+    AppUser user = appUserRepository.getRequiredActiveForUpdate(principal.userId());
     WorkoutSession existing = findExistingGpsRequest(
         principal.userId(),
         clientWorkoutId,
@@ -172,7 +172,7 @@ public class WorkoutService {
     OffsetDateTime start = WorkoutInputValidation.parseStartedAt(startedAt);
 
     // 운동 저장 — 칼로리·페이스는 거리와 시간에서 산출
-    AppUser user = appUserRepository.getRequiredForUpdate(principal.userId());
+    AppUser user = appUserRepository.getRequiredActiveForUpdate(principal.userId());
     WorkoutSession existing = findExistingIndoorRequest(
         principal.userId(), clientWorkoutId, distanceM, durationSec, start, imageUrl);
     if (existing != null) return new SavedWorkout(existing, true);

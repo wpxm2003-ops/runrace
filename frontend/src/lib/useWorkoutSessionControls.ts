@@ -199,7 +199,10 @@ export function useWorkoutSessionControls(options: Options) {
     startWatch,
   ]);
 
-  const stop = useCallback((expectedUid: string): WorkoutFinishSnapshot | null => {
+  const stop = useCallback((
+    expectedUid: string,
+    prepareFinish?: (snapshot: WorkoutFinishSnapshot) => boolean,
+  ): WorkoutFinishSnapshot | null => {
     const rt = runtimeRef.current;
     if (
       !isCurrentSessionOwner(expectedUid)
@@ -208,27 +211,24 @@ export function useWorkoutSessionControls(options: Options) {
     ) return null;
 
     const now = Date.now();
-    if (rt.status === "running" && rt.idleAnchor != null) {
-      const inferred = inferIdlePauseAt(rt.idleAnchor, now, clampIdlePauseAt);
-      if (inferred != null) {
-        rt.pauseStarted = inferred;
-        rt.autoPaused = true;
-      }
-    }
-    const endedAt = rt.autoPaused && rt.pauseStarted != null
-      ? rt.pauseStarted
-      : now;
+    const inferredPause = rt.status === "running" && rt.idleAnchor != null
+      ? inferIdlePauseAt(rt.idleAnchor, now, clampIdlePauseAt)
+      : null;
+    const pauseStartedAt = inferredPause ?? rt.pauseStarted;
+    const endedAt = (inferredPause != null || rt.autoPaused) ? pauseStartedAt ?? now : now;
     const snapshot = buildWorkoutFinishSnapshot({
       clientWorkoutId: rt.clientWorkoutId ?? createClientWorkoutId(),
       runStartedAt: rt.runStarted,
       pausedAccumMs: rt.pausedAccum,
-      pauseStartedAt: rt.pauseStarted,
+      pauseStartedAt,
       endedAtMs: endedAt,
       distanceM: rt.distanceAccum,
       path: rt.path,
       position: currentPosition,
     });
 
+    // 디스크에 종료본을 보관한 뒤 진행 중 스냅샷과 워처를 정리한다.
+    if (prepareFinish && !prepareFinish(snapshot)) return null;
     clearWatch();
     clearLiveRivalGaps();
     pauseLiveRun(expectedUid);

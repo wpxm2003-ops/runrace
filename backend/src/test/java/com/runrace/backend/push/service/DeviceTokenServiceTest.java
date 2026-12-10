@@ -19,7 +19,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-/** 디바이스 토큰 upsert — 첫 토큰 등록 시에만 push_enabled를 켜는지 검증. */
+/** 디바이스 토큰 upsert와 수신 선호 초기화 호출을 검증한다. */
 @ExtendWith(MockitoExtension.class)
 class DeviceTokenServiceTest {
 
@@ -32,41 +32,26 @@ class DeviceTokenServiceTest {
   @Test
   void 첫_토큰_등록이면_push_enabled를_켠다() {
     // 토큰이 하나도 없던 유저 + 이 플랫폼 토큰도 없음 → 신규 삽입 경로
-    when(deviceTokenRepository.existsByUserId(userId)).thenReturn(false);
     when(deviceTokenRepository.findByUserIdAndPlatform(userId, "android")).thenReturn(Optional.empty());
 
     service.upsert(userId, "android", "tok-1");
 
-    verify(appUserRepository).enablePush(userId);
+    verify(appUserRepository).initializePushPreference(userId);
   }
 
   @Test
-  void 같은_플랫폼_재등록이면_push_enabled를_건드리지_않는다() {
-    // 앱 콜드스타트마다 발생하는 재등록 — 기존 행 갱신 경로. opt-out을 덮어쓰면 안 된다.
-    when(deviceTokenRepository.existsByUserId(userId)).thenReturn(true);
+  void 같은_플랫폼_재등록도_이전_등록에서_실패한_초기화를_재시도한다() {
     when(deviceTokenRepository.findByUserIdAndPlatform(userId, "android"))
         .thenReturn(Optional.of(DeviceToken.builder().platform("android").fcmToken("old").build()));
 
     service.upsert(userId, "android", "tok-2");
 
-    verify(appUserRepository, never()).enablePush(userId);
-  }
-
-  @Test
-  void 이미_토큰이_있는_유저의_추가_플랫폼_등록은_push_enabled를_건드리지_않는다() {
-    // 다른 플랫폼(예: web) 토큰이 이미 있는 유저가 새 플랫폼을 등록 — 신규 삽입이지만 firstToken은 아님.
-    when(deviceTokenRepository.existsByUserId(userId)).thenReturn(true);
-    when(deviceTokenRepository.findByUserIdAndPlatform(userId, "android")).thenReturn(Optional.empty());
-
-    service.upsert(userId, "android", "tok-3");
-
-    verify(appUserRepository, never()).enablePush(userId);
+    verify(appUserRepository).initializePushPreference(userId);
   }
 
   @Test
   void 등록하면_같은_토큰을_가진_다른_계정_행을_지운다() {
     // 한 기기에서 계정을 바꿔 로그인 — 이전 계정 알림이 지금 사용자에게 가지 않아야 한다.
-    when(deviceTokenRepository.existsByUserId(userId)).thenReturn(true);
     when(deviceTokenRepository.findByUserIdAndPlatform(userId, "android")).thenReturn(Optional.empty());
 
     service.upsert(userId, "android", "shared-tok");
@@ -79,7 +64,7 @@ class DeviceTokenServiceTest {
     service.unregister(userId, "tok-1");
 
     verify(deviceTokenRepository).deleteByUserAndFcmToken(userId, "tok-1");
-    verify(appUserRepository, never()).enablePush(userId);
+    verify(appUserRepository, never()).initializePushPreference(userId);
   }
 
   @Test

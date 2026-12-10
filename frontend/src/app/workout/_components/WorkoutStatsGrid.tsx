@@ -28,6 +28,7 @@ type WorkoutStatsGridProps = {
   onPause: () => void;
   onResume: () => void;
   onStop: () => void;
+  startDisabled?: boolean;
   stopDisabled?: boolean;
 };
 
@@ -40,6 +41,7 @@ export function WorkoutStatsGrid({
   onPause,
   onResume,
   onStop,
+  startDisabled = false,
   stopDisabled = false,
 }: WorkoutStatsGridProps) {
   const { t } = useLocale();
@@ -52,8 +54,8 @@ export function WorkoutStatsGrid({
       <StatCard label={t.stat_pace} value={paceLabel} />
       <div className="flex min-h-[4.25rem] flex-col justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-2.5 py-2 shadow-sm sm:min-h-[5rem] sm:gap-2 sm:rounded-2xl sm:px-3 sm:py-3">
         {status === "idle" ? (
-          <button type="button" onClick={onStart}
-            className="h-10 w-full rounded-xl bg-zinc-900 text-sm font-medium text-white hover:bg-zinc-800 sm:h-12">
+          <button type="button" onClick={onStart} disabled={startDisabled}
+            className="h-10 w-full rounded-xl bg-zinc-900 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50 sm:h-12">
             {t.workout_start}
           </button>
         ) : status === "running" ? (
