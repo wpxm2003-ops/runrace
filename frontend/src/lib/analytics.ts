@@ -1,5 +1,6 @@
 import type { Analytics } from "firebase/analytics";
 import { detectClientPlatform } from "./clientPlatform";
+import { localText } from "./safeStorage";
 
 /**
  * Firebase Analytics(웹 SDK) 이벤트 전송 헬퍼.
@@ -12,6 +13,46 @@ import { detectClientPlatform } from "./clientPlatform";
 type EventParams = Record<string, string | number | boolean>;
 
 let analyticsPromise: Promise<Analytics | null> | null = null;
+
+/**
+ * 이 기기가 내부(운영자) 트래픽인지. "1"이면 내부, "0"이면 운영자가 표시를 끈 기기, 없으면 아직 모름.
+ * 기기 단위로 남겨 운영자가 로그아웃한 뒤의 방문도 내부로 본다(internalTraffic.ts가 판정해 기록한다).
+ */
+const internalTrafficStore = localText("runrace_internal_traffic");
+
+/** GA4 내부 트래픽 필터가 보는 이벤트 파라미터. GA4 관리 → 데이터 필터의 "Internal Traffic"이 이 값을 거른다. */
+const INTERNAL_TRAFFIC_PARAMS = { traffic_type: "internal" } as const;
+
+export type InternalTrafficState = "internal" | "opted_out" | "unknown";
+
+export function internalTrafficState(): InternalTrafficState {
+  const value = internalTrafficStore.get();
+  return value === "1" ? "internal" : value === "0" ? "opted_out" : "unknown";
+}
+
+/**
+ * 이 기기를 내부 트래픽으로 표시한다. 이미 초기화된 GA4에도 바로 적용해, 이 순간 뒤의 이벤트부터
+ * traffic_type=internal이 붙는다.
+ */
+export async function markInternalTraffic(): Promise<void> {
+  internalTrafficStore.set("1");
+  try {
+    const analytics = await getAnalyticsInstance();
+    if (!analytics) return;
+    const { setDefaultEventParameters } = await import("firebase/analytics");
+    setDefaultEventParameters(INTERNAL_TRAFFIC_PARAMS);
+  } catch {
+    // 무시
+  }
+}
+
+/**
+ * 운영자가 이 기기의 내부 표시를 끈다(일반 사용자처럼 집계되는지 확인할 때). 이미 붙은 파라미터는
+ * 지금 세션에 남으므로 새로고침해야 빠진다. 다시 판정해 켜지 않도록 "0"으로 남긴다.
+ */
+export function optOutInternalTraffic(): void {
+  internalTrafficStore.set("0");
+}
 
 function getAnalyticsInstance(): Promise<Analytics | null> {
   if (analyticsPromise) return analyticsPromise;
@@ -34,6 +75,7 @@ function getAnalyticsInstance(): Promise<Analytics | null> {
           send_page_view: false,
           page_location: sanitizeAnalyticsUrl(window.location.href),
           page_referrer: sanitizeAnalyticsUrl(document.referrer),
+          ...(internalTrafficState() === "internal" ? INTERNAL_TRAFFIC_PARAMS : {}),
         },
       });
     } catch {

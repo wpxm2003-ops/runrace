@@ -10,6 +10,7 @@ import { pingDailyActivity } from "@/lib/activityPing";
 import { captureAcquisitionFromLocation, reportAcquisition } from "@/lib/acquisition";
 import { captureRaceInviteFromLocation, reportRaceInvite } from "@/lib/raceInvite";
 import { detectClientPlatform } from "@/lib/clientPlatform";
+import { detectInternalTraffic } from "@/lib/internalTraffic";
 
 /**
  * 재방문 측정 부팅 — AppShell에 한 번 마운트한다.
@@ -25,6 +26,8 @@ import { detectClientPlatform } from "@/lib/clientPlatform";
  *    로그인하면 한 번 보고한다(raceInvite). 가입 경로도 source=invite로 남긴다.
  * 6. 화면을 옮길 때마다 정제한 주소(운동 기록 ID·내부 경로 쿼리·프래그먼트 제거)로 page_view를
  *    직접 보낸다. GA4 자동 page_view는 초기화 config에서 끈다(send_page_view: false).
+ * 7. 운영자 계정으로 로그인하면 이 기기를 GA4 내부 트래픽(traffic_type=internal)으로 표시한다
+ *    (internalTraffic). 기기에 남아 로그아웃 뒤 방문도 내부로 빠진다.
  */
 export function AnalyticsBootstrap() {
   const { user, loading } = useAuth();
@@ -48,6 +51,7 @@ export function AnalyticsBootstrap() {
     if (!user) return;
     void reportAcquisition(user);
     void reportRaceInvite(user);
+    void detectInternalTraffic(user);
   }, [user]);
 
   useEffect(() => {
