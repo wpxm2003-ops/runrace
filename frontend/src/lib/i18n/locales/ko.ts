@@ -804,6 +804,7 @@ export const ko = {
     push_prompt_accept: "알림 받기",
     push_prompt_later: "나중에",
     push_settings_denied_desc: "알림이 꺼져 있어요. 휴대폰 설정에서 켤 수 있어요.",
+    push_settings_unknown_desc: "알림이 오지 않으면 휴대폰 설정에서 RunRace 알림을 켜 주세요.",
     push_settings_open_btn: "휴대폰 설정에서 알림 켜기",
     push_settings_steps: "설정 > 애플리케이션 > RunRace > 알림에서 알림을 허용해 주세요.",
     push_app_only_message: "푸시 알림은 RunRace Android 앱에서 받을 수 있어요.",

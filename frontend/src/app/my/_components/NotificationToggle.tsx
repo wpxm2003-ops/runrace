@@ -14,6 +14,7 @@ import { track } from "@/lib/analytics";
 import { isIosWeb, isNativeApp } from "@/lib/nativeNav";
 import { useLocale } from "@/lib/i18n";
 import {
+  canRegisterPushToken,
   onPushTokenRegistered,
   permissionResultLabel,
   requestNotificationPermission,
@@ -43,6 +44,8 @@ export function NotificationToggle({ user }: { user: User }) {
   const enabled = hasToken ? (data?.enabled ?? false) : false;
   // OS가 더 이상 묻지 않는 상태 — 휴대폰 설정에서만 켤 수 있다.
   const blockedByOs = permission === "denied";
+  // 권한을 읽지 못하는 앱 빌드 — 앱 안에서 켤 수 없으니 휴대폰 설정 버튼을 함께 둔다.
+  const permissionUnknown = permission === "unknown";
 
   // 토큰이 등록되면(권한 허용 직후, 휴대폰 설정에서 켜고 복귀) 서버 상태를 다시 읽는다.
   useEffect(() => onPushTokenRegistered(() => void mutate()), [mutate]);
@@ -83,7 +86,8 @@ export function NotificationToggle({ user }: { user: User }) {
         });
       }
       // 거부(denied)면 아래 "휴대폰 설정에서 알림 켜기" 버튼이 보이고, 한 번만 거부(prompt)면 OFF 유지.
-      if (state !== "granted") return;
+      // 권한을 읽지 못하는 빌드(unknown)는 토큰만 등록하고, 켜는 건 아래 설정 버튼에 맡긴다.
+      if (!canRegisterPushToken(state)) return;
       const registered = await requestPushTokenSync();
       await mutate();
       if (!registered) toast.error(t.push_token_sync_failed);
@@ -128,9 +132,11 @@ export function NotificationToggle({ user }: { user: User }) {
           onToggle={() => void onToggle()}
         />
       </div>
-      {blockedByOs ? (
+      {blockedByOs || permissionUnknown ? (
         <div className="mt-3 border-t border-line pt-3">
-          <p className="text-xs text-zinc-500">{t.push_settings_denied_desc}</p>
+          <p className="text-xs text-zinc-500">
+            {blockedByOs ? t.push_settings_denied_desc : t.push_settings_unknown_desc}
+          </p>
           <NotificationSettingsCta opener={settingsOpener} className="mt-2" />
         </div>
       ) : null}

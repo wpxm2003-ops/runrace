@@ -802,6 +802,7 @@ export const es: Translations = {
     push_prompt_accept: "Activar notificaciones",
     push_prompt_later: "Ahora no",
     push_settings_denied_desc: "Las notificaciones están desactivadas. Puedes activarlas en los ajustes del teléfono.",
+    push_settings_unknown_desc: "¿No te llegan notificaciones? Actívalas para RunRace en los ajustes del teléfono.",
     push_settings_open_btn: "Activar en los ajustes del teléfono",
     push_settings_steps: "Ve a Ajustes > Aplicaciones > RunRace > Notificaciones y permite las notificaciones.",
     push_app_only_message: "Las notificaciones push están disponibles en la app de RunRace para Android.",

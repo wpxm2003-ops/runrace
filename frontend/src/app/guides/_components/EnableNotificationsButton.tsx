@@ -10,6 +10,7 @@ import {
 import { redirectToLogin } from "@/lib/auth";
 import { useLocale } from "@/lib/i18n";
 import { useAuthUser } from "@/lib/useAuthUser";
+import { checkNotificationPermission } from "@/lib/pushPermission";
 import {
   requestPushNotifications,
   type PushPermissionOutcome,
@@ -25,11 +26,13 @@ export function EnableNotificationsButton() {
 
   useEffect(() => {
     if (Capacitor.isNativePlatform()) {
-      void import("@capacitor-firebase/messaging").then(({ FirebaseMessaging }) =>
-        FirebaseMessaging.checkPermissions().then(({ receive }) => {
-          if (receive === "granted") setStatus("granted");
-        }),
-      );
+      void checkNotificationPermission()
+        .then((permission) => {
+          if (permission === "granted") setStatus("granted");
+        })
+        .catch(() => {
+          // 확인 실패는 버튼을 기본 상태로 둔다 — 누르면 다시 확인한다.
+        });
       return;
     }
     if (typeof Notification !== "undefined" && Notification.permission === "granted") {
@@ -72,9 +75,11 @@ export function EnableNotificationsButton() {
             : t.guide_noti_enable_btn}
       </Button>
       {statusMessage ? <p className="mt-2 text-xs text-zinc-600">{statusMessage}</p> : null}
-      {status === "denied" ? (
+      {status === "denied" || status === "unknown" ? (
         <>
-          <p className="mt-2 text-xs text-zinc-600">{t.push_settings_denied_desc}</p>
+          <p className="mt-2 text-xs text-zinc-600">
+            {status === "denied" ? t.push_settings_denied_desc : t.push_settings_unknown_desc}
+          </p>
           <NotificationSettingsCta opener={settingsOpener} className="mt-2" />
         </>
       ) : null}

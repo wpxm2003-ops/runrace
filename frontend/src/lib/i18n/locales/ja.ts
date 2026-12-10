@@ -803,6 +803,7 @@ export const ja: Translations = {
     push_prompt_accept: "通知を受け取る",
     push_prompt_later: "あとで",
     push_settings_denied_desc: "通知がオフになっています。スマートフォンの設定でオンにできます。",
+    push_settings_unknown_desc: "通知が届かない場合は、スマートフォンの設定でRunRaceの通知をオンにしてください。",
     push_settings_open_btn: "スマートフォンの設定で通知をオン",
     push_settings_steps: "設定 > アプリ > RunRace > 通知 で通知を許可してください。",
     push_app_only_message: "プッシュ通知はRunRaceのAndroidアプリで受け取れます。",

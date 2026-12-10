@@ -12,6 +12,7 @@ import { track } from "@/lib/analytics";
 import { pushTypeForAnalytics } from "@/lib/pushAnalytics";
 import { nativeNavigate } from "@/lib/nativeNav";
 import {
+  canRegisterPushToken,
   checkNotificationPermission,
   notifyPushTokenRegistered,
   setPushTokenSyncHandler,
@@ -103,8 +104,9 @@ export function FcmBootstrap() {
       let token: string | null = null;
       try {
         // 권한은 확인만 한다. 요청은 사전 설명 시트·설정 토글이 사용자 동작 직후에 한다.
+        // 권한을 읽지 못하는 빌드(unknown)도 등록한다 — 휴대폰 설정에서 켠 사용자는 그래야 알림을 받는다.
         const permission = await checkNotificationPermission();
-        if (cancelled || permission !== "granted") return false;
+        if (cancelled || !canRegisterPushToken(permission)) return false;
 
         token = await fetchFcmTokenWithRetry();
         if (cancelled || !token) return false;

@@ -803,6 +803,7 @@ export const zh: Translations = {
     push_prompt_accept: "接收通知",
     push_prompt_later: "以后再说",
     push_settings_denied_desc: "通知已关闭，可以在手机设置中开启。",
+    push_settings_unknown_desc: "收不到通知时，请在手机设置中开启 RunRace 通知。",
     push_settings_open_btn: "在手机设置中开启通知",
     push_settings_steps: "请前往 设置 > 应用 > RunRace > 通知，允许通知。",
     push_app_only_message: "推送通知可在 RunRace Android 应用中接收。",
