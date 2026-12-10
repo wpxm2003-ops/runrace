@@ -50,3 +50,17 @@
 #    않는다. minSdk를 28로 올려 빼내기가 없어졌고, 여기서 클래스 이름까지 고정해 대입이
 #    androidx.activity.EdgeToEdgeApi28 안에 그대로 남게 한다.
 -keep class androidx.activity.EdgeToEdgeApi28 { *; }
+
+# ── Capacitor 플러그인 어노테이션 ───────────────────────────────────────
+# Capacitor는 @CapacitorPlugin(permissions = @Permission(...))을 런타임에 리플렉션으로 읽어 플러그인
+# 권한을 확인·요청한다. 어노테이션 객체는 런타임이 만들어 주고 코드에는 구현 클래스가 없어서, R8이
+# "만들어질 수 없는 타입"으로 보고 getAnnotation 결과를 늘 null로 취급했다. 그래서 1.0.9~1.0.12
+# 릴리스 빌드에서 권한 확인 반복문(Bridge.getPermissionStates·Plugin.getPermissionStringsForAliases)이
+# 통째로 지워졌고, Android 13+에서 FirebaseMessaging.checkPermissions는 빈 값으로 풀리고
+# requestPermissions는 OS 팝업 없이 멈췄다(푸시 토큰 미등록).
+# 어노테이션 타입을 고정해 R8이 null로 가정하지 못하게 한다.
+# 확인법: 빌드 후 mapping.txt에서 "Bridge.getPermissionStates(com.getcapacitor.Plugin)"의 원본 줄 번호에
+# 1224~1262(어노테이션 반복문)가 남아 있어야 한다.
+-keep @interface com.getcapacitor.annotation.** { *; }
+-keep @interface com.getcapacitor.PluginMethod { *; }
+-keep @interface com.getcapacitor.NativePlugin { *; }
