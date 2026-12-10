@@ -26,7 +26,7 @@ import { toast } from "sonner";
 
 /**
  * 푸시 알림 수신 토글 — users.push_enabled를 갱신한다.
- * 이 기기 토큰이 아직 없으면(알림 권한 미허용) 토글이 권한 요청을 대신한다:
+ * 이 기기 토큰이 아직 없거나 OS 알림 권한이 없으면 토글이 권한 요청을 대신한다:
  * OS가 물어볼 수 있으면 바로 권한 팝업을 띄우고, OS가 더 이상 묻지 않으면 휴대폰 설정으로 안내한다.
  */
 export function NotificationToggle({ user }: { user: User }) {
@@ -41,7 +41,10 @@ export function NotificationToggle({ user }: { user: User }) {
   });
   // 디바이스 토큰이 없으면(앱 푸시 미동의) 항상 OFF로 보이게 한다.
   const hasToken = data?.hasToken ?? false;
-  const enabled = hasToken ? (data?.enabled ?? false) : false;
+  // OS 알림 권한이 없으면 서버에 토큰이 있어도 알림이 화면에 뜨지 않는다 — OFF로 보이고, 누르면 권한부터 받는다.
+  // 권한을 읽지 못하던 빌드(unknown)에서 토큰을 등록한 사용자가 앱을 업데이트하면 이 상태가 된다.
+  const osBlocksPush = permission === "prompt" || permission === "denied";
+  const enabled = hasToken && !osBlocksPush ? (data?.enabled ?? false) : false;
   // OS가 더 이상 묻지 않는 상태 — 휴대폰 설정에서만 켤 수 있다.
   const blockedByOs = permission === "denied";
   // 권한을 읽지 못하는 앱 빌드 — 앱 안에서 켤 수 없으니 휴대폰 설정 버튼을 함께 둔다.
@@ -89,8 +92,16 @@ export function NotificationToggle({ user }: { user: User }) {
       // 권한을 읽지 못하는 빌드(unknown)는 토큰만 등록하고, 켜는 건 아래 설정 버튼에 맡긴다.
       if (!canRegisterPushToken(state)) return;
       const registered = await requestPushTokenSync();
-      await mutate();
-      if (!registered) toast.error(t.push_token_sync_failed);
+      const latest = await mutate();
+      if (!registered) {
+        toast.error(t.push_token_sync_failed);
+        return;
+      }
+      // 토큰이 이미 있었고 수신을 꺼 둔 상태였다면(서버는 첫 토큰일 때만 켠다) 방금 켠 뜻대로 켠다.
+      if (latest && !latest.enabled) {
+        await setNotificationSetting(user, true);
+        await mutate();
+      }
     } catch {
       toast.error(t.error_occurred);
     } finally {
@@ -100,7 +111,7 @@ export function NotificationToggle({ user }: { user: User }) {
 
   async function onToggle() {
     if (isLoading || saving) return;
-    if (!hasToken) {
+    if (!hasToken || osBlocksPush) {
       await enableWithoutToken();
       return;
     }
