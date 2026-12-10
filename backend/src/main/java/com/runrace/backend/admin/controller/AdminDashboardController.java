@@ -26,6 +26,7 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -54,6 +55,16 @@ public class AdminDashboardController {
 
   @Value("${runrace.admin.display-names:노광고,방지훈,배하영}")
   private String adminDisplayNames;
+
+  /**
+   * 운영자인지만 확인한다(본문 없음). 운영자면 204, 아니면 403.
+   * 프론트가 이 결과로 기기를 GA4 내부 트래픽(traffic_type=internal)으로 표시한다.
+   */
+  @GetMapping("/access")
+  public ResponseEntity<Void> access(AuthPrincipal principal) {
+    ensureAdmin(principal);
+    return ResponseEntity.noContent().build();
+  }
 
   @GetMapping("/dashboard")
   public DashboardResponse dashboard(AuthPrincipal principal) {

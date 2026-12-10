@@ -7,6 +7,7 @@ import { LOCALES } from "@/lib/i18n";
 import { formatDistance } from "@/lib/units";
 import { useAuthUser } from "@/lib/useAuthUser";
 import { AcquisitionSection } from "./_components/AcquisitionSection";
+import { InternalTrafficToggle } from "./_components/InternalTrafficToggle";
 import { InviteSection } from "./_components/InviteSection";
 import { RetentionSection } from "./_components/RetentionSection";
 
@@ -132,6 +133,7 @@ export default function AdminDashboardPage() {
 
       <AcquisitionSection user={user} />
       <InviteSection user={user} />
+      <InternalTrafficToggle />
 
       <section className="mb-8 overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
         <div className="flex items-center justify-between border-b border-zinc-100 px-5 py-4">

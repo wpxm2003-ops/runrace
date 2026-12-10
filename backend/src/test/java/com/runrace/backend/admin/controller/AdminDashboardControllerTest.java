@@ -55,6 +55,39 @@ class AdminDashboardControllerTest {
   }
 
   @Test
+  void accessAllowsAdminByUid() {
+    UUID userId = UUID.randomUUID();
+    when(appUserRepository.findById(userId)).thenReturn(Optional.empty());
+
+    var response = controller("admin-uid").access(new AuthPrincipal(userId, "admin-uid"));
+
+    assertEquals(204, response.getStatusCode().value());
+  }
+
+  @Test
+  void accessAllowsAdminByDisplayName() {
+    UUID userId = UUID.randomUUID();
+    when(appUserRepository.findById(userId))
+        .thenReturn(Optional.of(AppUser.builder().id(userId).displayName("운영자").build()));
+
+    var response = controller("").access(new AuthPrincipal(userId, "someone"));
+
+    assertEquals(204, response.getStatusCode().value());
+  }
+
+  @Test
+  void accessRejectsNonAdmin() {
+    UUID userId = UUID.randomUUID();
+    when(appUserRepository.findById(userId))
+        .thenReturn(Optional.of(AppUser.builder().id(userId).displayName("일반회원").build()));
+
+    ApiException e = assertThrows(ApiException.class,
+        () -> controller("admin-uid").access(new AuthPrincipal(userId, "someone")));
+
+    assertEquals("admin_access_required", e.code());
+  }
+
+  @Test
   void retentionRejectsNonAdmin() {
     UUID userId = UUID.randomUUID();
     when(appUserRepository.findById(userId))

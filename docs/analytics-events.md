@@ -28,6 +28,18 @@ GA4 코드는 `frontend/src/lib/analytics.ts` 하나에 있다. 앱(Android)도 
 
 `platform`을 GA4 보고서에서 쓰려면 GA4 관리 → 맞춤 정의에서 **사용자 범위 맞춤 측정기준**으로 `platform`을 등록해야 한다(표시 이름은 기본 측정기준 "플랫폼"과 헷갈리지 않게 "클라이언트 플랫폼" 등으로). 등록 전 데이터도 속성 자체는 수집된다.
 
+### 내부 트래픽 제외 (2026-12-10 추가)
+
+운영자 기기에서 나가는 GA4 이벤트에는 `traffic_type=internal`을 붙여 보고서에서 뺀다. 사용자 수가 적어 운영자 사용이 숫자를 크게 흔들기 때문이다.
+
+- 판정: 로그인하면 `AnalyticsBootstrap`이 `detectInternalTraffic`(`frontend/src/lib/internalTraffic.ts`)을 부른다. `GET /api/admin/access`가 204면 운영자다(`/sb`와 같은 기준: `runrace.admin.firebase-uids` 또는 `display-names`). 403이면 그 UID를 `runrace_internal_traffic_checked`에 남겨 다시 묻지 않는다. 네트워크 오류면 남기지 않고 다음 부팅 때 다시 묻는다.
+- 표시: 기기 `localStorage`의 `runrace_internal_traffic`. `1`=내부, `0`=운영자가 끔, 없음=판정 전. **기기 단위**라서 운영자가 로그아웃한 뒤의 방문이나 같은 기기의 테스트 계정 사용도 내부로 빠진다.
+- 전송: 내부 기기는 GA4 초기화 config에 `traffic_type: "internal"`을 싣고, 세션 중에 판정되면 `setDefaultEventParameters`로 그 뒤 이벤트에 붙인다.
+- 끄기: `/sb`의 "이 기기의 GA4 내부 트래픽" 카드. 끄면 `0`으로 남고 새로고침한다(일반 사용자처럼 집계되는지 확인할 때).
+- 서버 측정(`user_daily_active`·가입 경로·초대)은 이미 운영자 이름 목록으로 따로 빼므로 이 표시와 무관하다.
+
+**주인 GA4 설정 필요**: GA4 관리 → 데이터 수집 및 수정 → **데이터 필터** → "Internal Traffic" 필터(조건 `traffic_type` = `internal`, 작업 "제외")를 **활성**으로 바꾼다. 처음에는 "테스트" 상태라 걸러지지 않는다. 활성화는 되돌릴 수 없고 지난 데이터에는 적용되지 않는다. 테스트 상태에서는 보고서의 "테스트 데이터 필터 이름" 측정기준으로 미리 확인할 수 있다.
+
 ## 2. 서버 일일 활성 핑
 
 - 엔드포인트: `POST /api/activity/ping` (인증 필수), 본문 `{ "platform": "android_app" | "web" | "ios_web", "timeZone": "<기기 IANA 시간대, 선택>" }`
