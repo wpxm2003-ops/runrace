@@ -202,6 +202,54 @@ describe("NotificationToggle — OS can still ask", () => {
   });
 });
 
+// Android 1.0.9~1.0.12 릴리스 빌드는 권한을 읽지 못해(R8) 토큰만 등록했다. 그 사용자가 앱을 업데이트하면
+// 서버엔 토큰·수신 ON이 남아 있는데 OS 권한은 아직 없다(prompt).
+describe("NotificationToggle — token registered while the permission was unreadable", () => {
+  it("shows OFF while the OS has not granted, and asks for the permission on tap", async () => {
+    const sync = vi.fn(async () => true);
+    const release = setPushTokenSyncHandler(sync);
+    mocks.setting = { enabled: true, hasToken: true };
+    mocks.checkPermissions.mockResolvedValue({ receive: "prompt" });
+    mocks.requestPermissions.mockResolvedValue({ receive: "granted" });
+    mocks.mutate.mockResolvedValue({ enabled: true, hasToken: true });
+    await renderToggle();
+    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(screen.getByRole("switch"));
+    await settle();
+    await settle();
+    expect(mocks.requestPermissions).toHaveBeenCalledTimes(1);
+    expect(sync).toHaveBeenCalledTimes(1);
+    // 서버 수신이 이미 ON이면 건드리지 않는다.
+    expect(mocks.setNotificationSetting).not.toHaveBeenCalled();
+    release();
+  });
+
+  it("turns server delivery on after the grant when it had been switched off", async () => {
+    const release = setPushTokenSyncHandler(async () => true);
+    mocks.setting = { enabled: false, hasToken: true };
+    mocks.checkPermissions.mockResolvedValue({ receive: "prompt" });
+    mocks.requestPermissions.mockResolvedValue({ receive: "granted" });
+    mocks.mutate.mockResolvedValue({ enabled: false, hasToken: true });
+    mocks.setNotificationSetting.mockResolvedValue(undefined);
+    await renderToggle();
+    fireEvent.click(screen.getByRole("switch"));
+    await settle();
+    await settle();
+    expect(mocks.setNotificationSetting).toHaveBeenCalledWith(user, true);
+    release();
+  });
+
+  it("keeps the server state on a build that cannot read the permission, with a settings hint", async () => {
+    mocks.setting = { enabled: true, hasToken: true };
+    mocks.checkPermissions.mockResolvedValue(undefined);
+    await renderToggle();
+    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText(ko.push_settings_unknown_desc)).toBeTruthy();
+    expect(screen.getByRole("button", { name: ko.push_settings_open_btn })).toBeTruthy();
+  });
+});
+
 describe("NotificationToggle — other states", () => {
   it("keeps the server toggle when a token exists", async () => {
     mocks.checkPermissions.mockResolvedValue({ receive: "granted" });

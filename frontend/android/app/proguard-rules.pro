@@ -42,6 +42,11 @@
 -keep class androidx.activity.EdgeToEdge {
     public static *** enable(...);
 }
+# 이름만 남기면 부족했다. 1.0.12는 enable이 남았는데도 같은 경고를 받았는데, 매개변수 타입이
+# 난독화돼 서명이 enable(Landroidx/activity/q;Landroidx/activity/j0;…)로 바뀌어 있었다.
+# Play가 enable(ComponentActivity, SystemBarStyle…) 서명으로 찾는다고 보고 타입 이름도 고정한다.
+-keepnames class androidx.activity.ComponentActivity
+-keepnames class androidx.activity.SystemBarStyle
 #
 # 2) "지원 중단된 LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES": androidx의 EdgeToEdgeApi28이
 #    Android 9~10에서만 쓰는 값이다. minSdk가 24일 때는 R8이 그 대입(API 28 필드)을 합성 클래스
