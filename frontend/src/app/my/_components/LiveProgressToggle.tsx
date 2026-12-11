@@ -8,6 +8,7 @@ import { useLiveProgressSetting, setLiveProgressSetting } from "@/lib/api";
 import type { LiveProgressSetting } from "@/lib/api/types";
 import { track } from "@/lib/analytics";
 import { useLocale } from "@/lib/i18n";
+import { isCrewAvailable } from "@/lib/crewAccess";
 import { toast } from "sonner";
 
 /**
@@ -16,7 +17,7 @@ import { toast } from "sonner";
  * 사람이 있으므로 한 개로 합치지 않는다.
  */
 export function LiveProgressToggle({ user }: { user: User }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const { data, isLoading, mutate } = useLiveProgressSetting(user);
   const [saving, setSaving] = useState<keyof LiveProgressSetting | null>(null);
 
@@ -46,7 +47,8 @@ export function LiveProgressToggle({ user }: { user: User }) {
   // 축마다 같은 말을 반복하면 길기만 하다.
   const rows: { key: keyof LiveProgressSetting; label: string }[] = [
     { key: "publicEnabled", label: t.my_live_sharing_public_label },
-    { key: "crewEnabled", label: t.my_live_sharing_crew_label },
+    // 크루는 한국어 전용 기능이라 다른 언어에선 크루 축을 보이지 않는다(서버 값은 그대로 둔다).
+    ...(isCrewAvailable(locale) ? [{ key: "crewEnabled" as const, label: t.my_live_sharing_crew_label }] : []),
   ];
 
   return (

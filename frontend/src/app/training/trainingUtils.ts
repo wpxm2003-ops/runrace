@@ -34,6 +34,16 @@ export function formatTime(sec: number): string {
   return `${min}:${String(seconds).padStart(2, "0")}`;
 }
 
+/** 기록 표시용 — 1시간이 넘으면 h:mm:ss(하프 1:49:42), 아니면 m:ss. 입력칸(mm:ss)에는 formatTime을 쓴다. */
+export function formatRecordTime(sec: number): string {
+  const total = Math.round(sec);
+  if (total < 3600) return formatTime(total);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
 export function daysSince(iso: string): number {
   return (Date.now() - new Date(iso).getTime()) / 86_400_000;
 }

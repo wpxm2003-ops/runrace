@@ -27,6 +27,16 @@ import { savePageState, loadPageState, usePageScrollRestore } from "@/lib/pageSt
 
 const STORE_KEY = "page:records";
 
+/**
+ * 달 제목 글자 크기 — es "septiembre de 2026"처럼 긴 제목도 360px 폭에서 한 줄에 들어가게
+ * 길이에 따라 줄인다(양옆 이전·다음 버튼 사이 약 190px).
+ */
+function monthLabelSize(label: string): string {
+  if (label.length <= 12) return "text-2xl sm:text-3xl";
+  if (label.length <= 15) return "text-xl sm:text-3xl";
+  return "text-lg sm:text-3xl";
+}
+
 export default function RecordsPage() {
   const { user, loading } = useRequireAuth("/records");
   const { t, locale } = useLocale();
@@ -71,6 +81,7 @@ export default function RecordsPage() {
     [viewYear, viewMonth, locale],
   );
   const monthSummaryTitle = t.records_month_summary(monthName);
+  const monthLabel = formatMonthLabel(viewYear, viewMonth, locale);
 
   const activeDateKeys = useMemo(() => workoutDateKeys(monthItems), [monthItems]);
   const calendarCells = useMemo(
@@ -130,8 +141,10 @@ export default function RecordsPage() {
         >
           ‹
         </button>
-        <div className="min-w-0 flex-1 px-1 text-center text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl">
-          {formatMonthLabel(viewYear, viewMonth, locale)}
+        <div
+          className={`min-w-0 flex-1 whitespace-nowrap px-1 text-center font-bold tracking-tight text-zinc-900 ${monthLabelSize(monthLabel)}`}
+        >
+          {monthLabel}
         </div>
         <button
           type="button"

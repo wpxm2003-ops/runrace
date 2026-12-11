@@ -236,8 +236,8 @@ const PacerBoardRow = memo(function PacerBoardRow({
             🤖
           </span>
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="truncate text-sm font-medium text-zinc-700">
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+              <span className="min-w-0 break-words text-sm font-medium text-zinc-700">
                 {t.pacer_name(formatPacerPace(pacer.paceSecPerKm, unit))}
               </span>
               <Badge tone="neutral">{t.pacer_bot_badge}</Badge>
