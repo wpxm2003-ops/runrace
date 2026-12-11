@@ -39,7 +39,7 @@ function HistoryRow({ match }: { match: CrewMatchSummary }) {
       className="w-full rounded-xl border border-zinc-200 px-4 py-3 text-left hover:bg-zinc-50"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-sm font-medium text-zinc-900">
+        <span className="min-w-0 truncate text-sm font-medium text-zinc-900">
           {t.crew_match_vs(opponent)}
         </span>
         <CrewMatchStatusBadge status={match.status} />
@@ -105,7 +105,7 @@ export default function CrewMatchesPage() {
         ) : items.length === 0 ? (
           <p className="text-sm text-zinc-500">{t.crew_match_history_empty}</p>
         ) : (
-          <div className="grid gap-2">
+          <div className="grid grid-cols-1 gap-2">
             {items.map((match) => <HistoryRow key={match.id} match={match} />)}
             {hasNext ? <div ref={sentinelRef} className="py-3 text-center text-sm text-zinc-400">{t.loading}</div> : null}
           </div>

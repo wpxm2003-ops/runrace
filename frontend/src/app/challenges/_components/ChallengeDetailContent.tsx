@@ -397,8 +397,8 @@ export default function ChallengeDetailContent() {
           // 목록에서 넘어온 미리보기로 헤더를 즉시 표시 + 순위표는 스켈레톤
           <>
             <Card>
-              <div className="flex items-center justify-between">
-                <div className="text-base font-semibold">{preview.title}</div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0 break-words text-base font-semibold">{preview.title}</div>
                 <ChallengePhaseBadge
                   startAt={preview.startAt}
                   endAt={preview.endAt}
@@ -429,8 +429,8 @@ export default function ChallengeDetailContent() {
       ) : (
         <>
           <Card>
-            <div className="flex items-center justify-between">
-              <div className="text-base font-semibold">{detail.title}</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0 break-words text-base font-semibold">{detail.title}</div>
               <ChallengePhaseBadge
                 startAt={detail.startAt}
                 endAt={detail.endAt}

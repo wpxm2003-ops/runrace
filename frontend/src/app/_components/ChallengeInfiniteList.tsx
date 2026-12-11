@@ -47,8 +47,10 @@ export function ChallengeInfiniteList({
 
   const sentinelRef = useInfiniteScroll({ hasNext, isValidating, setSize, size });
 
+  // grid-cols-1(=minmax(0,1fr))이 없으면 암묵 열이 auto라 카드의 최소 내용폭(줄바꿈 안 되는 제목+배지)만큼
+  // 열이 넓어져 바깥 박스를 뚫는다 — 배지 글자가 긴 영어에서 드러났다.
   return (
-    <div className="mt-3 grid gap-2">
+    <div className="mt-3 grid grid-cols-1 gap-2">
       {initialLoading ? (
         <SkeletonLines count={skeletonCount} />
       ) : items.length === 0 ? (
