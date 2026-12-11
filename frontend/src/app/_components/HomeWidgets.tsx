@@ -145,13 +145,13 @@ export function WeeklyActivityCard({
               {distance.value}
               <span className="ml-1.5 text-xs font-bold tracking-normal text-white/60">{distance.label}</span>
             </div>
-            <div className="mt-5 grid grid-cols-2 gap-3">
+            <div className="mt-5 flex flex-wrap gap-x-4 gap-y-2">
               <div>
-                <div className="rr-number text-base font-bold">{t.home_week_runs(workoutCount)}</div>
+                <div className="rr-number whitespace-nowrap text-base font-bold">{t.home_week_runs(workoutCount)}</div>
                 <div className="mt-0.5 text-[10px] text-white/45">{t.home_run_count_label}</div>
               </div>
               <div>
-                <div className="rr-number text-base font-bold">{pace}</div>
+                <div className="rr-number whitespace-nowrap text-base font-bold">{pace}</div>
                 <div className="mt-0.5 text-[10px] text-white/45">{t.home_avg_pace_label}</div>
               </div>
             </div>
@@ -161,7 +161,7 @@ export function WeeklyActivityCard({
             {dailyDistanceM.map((value, index) => {
               const percent = weeklyChartBarPercent(value, chartMaxDistanceM);
               return (
-                <div key={dayLabels[index]} className="flex h-full min-w-0 flex-1 flex-col items-center gap-1.5">
+                <div key={index} className="flex h-full min-w-0 flex-1 flex-col items-center gap-1.5">
                   <div className="relative min-h-0 w-full flex-1">
                     <span
                       className={`absolute bottom-0 left-1/2 w-full max-w-2.5 -translate-x-1/2 rounded-pill ${value > 0 ? "bg-brand" : "bg-white/12"}`}
@@ -185,7 +185,8 @@ export function QuickAction({ href, icon, label }: { href: string; icon: HomeIco
       <span className="flex h-14 w-14 items-center justify-center rounded-control border border-line bg-panel text-ink shadow-card transition-colors group-hover:border-brand/35 group-hover:bg-brand-soft group-hover:text-brand">
         <HomeIcon name={icon} />
       </span>
-      <span className="max-w-full truncate text-[11px] font-semibold text-muted group-hover:text-ink">{label}</span>
+      {/* 말줄임 대신 줄바꿈 — es "Entrenamiento"처럼 칸보다 긴 한 단어는 칸 사이 여백으로 조금 넘쳐 다 보이게 둔다. */}
+      <span className="text-[11px] font-semibold leading-tight text-muted group-hover:text-ink">{label}</span>
     </Link>
   );
 }

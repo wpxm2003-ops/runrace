@@ -91,13 +91,13 @@ function BlocksList({ retests, locale }: { retests: NsmRetestPoint[]; locale: st
             <Link
               key={end.id}
               href={nsmReportHref(end.id)}
-              className="flex items-center justify-between gap-3 rounded-xl border border-zinc-100 p-3 hover:bg-zinc-50"
+              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl border border-zinc-100 p-3 hover:bg-zinc-50"
             >
               <div className="min-w-0">
-                <div className="text-sm font-medium text-zinc-900">{formatDate(end.createdAt, locale)}</div>
+                <div className="whitespace-nowrap text-sm font-medium text-zinc-900">{formatDate(end.createdAt, locale)}</div>
                 <div className="mt-0.5 text-[11px] text-zinc-400">{t.nsm_report_block_days(days)}</div>
               </div>
-              <div className="flex shrink-0 items-center gap-3">
+              <div className="ml-auto flex shrink-0 items-center gap-3">
                 <div className="text-right">
                   <div className="text-[10px] text-zinc-400">{t.nsm_block_threshold_label}</div>
                   <DeltaBadge diff={paceDelta.diff} improved={paceDelta.improved} suffix={t.nsm_unit_sec_per_km} />

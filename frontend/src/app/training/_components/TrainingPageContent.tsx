@@ -167,13 +167,13 @@ function TrainingContent({ user }: { user: User | null }) {
       <Card className="mt-4">
         <div className="text-xs font-medium text-zinc-600">{t.nsm_volume_heading}</div>
         <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">{t.nsm_volume_hint}</p>
-        <div className="mt-2 flex gap-1.5">
+        <div className="mt-2 flex flex-wrap gap-1.5">
           {([0, 1, 2, 3, 4] as const).map((b) => (
             <button
               key={b}
               type="button"
               onClick={() => selectBand(b)}
-              className={`h-10 flex-1 rounded-lg border text-xs font-medium ${
+              className={`h-10 flex-auto whitespace-nowrap rounded-lg border px-2 text-xs font-medium ${
                 band === b ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-300 bg-white text-zinc-600"
               }`}
             >
