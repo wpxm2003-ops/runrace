@@ -161,9 +161,9 @@ export const ko = {
     tpl_popular_label: "🔥 인기",
     tpl_today5: "5K 스프린트",
     tpl_today5_desc: "오늘 자정까지 · 5km",
-    tpl_weekend10: "Weekend 10K",
+    tpl_weekend10: "주말 10K",
     tpl_weekend10_desc: "일요일 23:59까지 · 10km",
-    tpl_week30: "7 Days 30K",
+    tpl_week30: "7일 30K",
     tpl_week30_desc: "7일간 · 30km",
 
     // ── 레이스 상세 ─────────────────────────

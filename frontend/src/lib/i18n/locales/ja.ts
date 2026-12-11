@@ -162,9 +162,9 @@ export const ja: Translations = {
     tpl_popular_label: "🔥 人気",
     tpl_today5: "5Kスプリント",
     tpl_today5_desc: "今日の24時まで · 5km",
-    tpl_weekend10: "Weekend 10K",
+    tpl_weekend10: "週末10K",
     tpl_weekend10_desc: "日曜23:59まで · 10km",
-    tpl_week30: "7 Days 30K",
+    tpl_week30: "7日間30K",
     tpl_week30_desc: "7日間 · 30km",
 
     // ── レース詳細 ────────────────────────

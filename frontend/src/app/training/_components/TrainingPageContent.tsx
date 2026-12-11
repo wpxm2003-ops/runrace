@@ -25,10 +25,10 @@ import {
   DISTANCES,
   PB_LABEL,
   daysSince,
-  formatTime,
   maskTimeInput,
   sessionLabel,
   volumeBandLabel,
+  formatRecordTime,
 } from "@/app/training/trainingUtils";
 
 function TrainingContent({ user }: { user: User | null }) {
@@ -113,7 +113,7 @@ function TrainingContent({ user }: { user: User | null }) {
                 className="rounded-full border border-zinc-300 bg-white px-3.5 py-2 text-sm hover:border-zinc-900 hover:bg-zinc-50"
               >
                 <span className="font-semibold text-zinc-900">{PB_LABEL[pb.distanceKey] ?? pb.distanceKey}</span>
-                <span className="ml-1.5 text-zinc-500">{formatTime(pbFinishSec(pb.bestPaceSec, pb.distanceM))}</span>
+                <span className="ml-1.5 text-zinc-500">{formatRecordTime(pbFinishSec(pb.bestPaceSec, pb.distanceM))}</span>
               </button>
             ))}
           </div>

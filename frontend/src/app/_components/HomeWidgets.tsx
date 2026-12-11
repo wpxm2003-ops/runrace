@@ -179,14 +179,24 @@ export function WeeklyActivityCard({
   );
 }
 
+function longestWordLength(text: string): number {
+  return Math.max(0, ...text.split(/\s+/).map((w) => w.length));
+}
+
 export function QuickAction({ href, icon, label }: { href: string; icon: HomeIconName; label: string }) {
   return (
     <Link href={href} className="group flex min-w-0 flex-col items-center gap-2 text-center">
       <span className="flex h-14 w-14 items-center justify-center rounded-control border border-line bg-panel text-ink shadow-card transition-colors group-hover:border-brand/35 group-hover:bg-brand-soft group-hover:text-brand">
         <HomeIcon name={icon} />
       </span>
-      {/* 말줄임 대신 줄바꿈 — es "Entrenamiento"처럼 칸보다 긴 한 단어는 칸 사이 여백으로 조금 넘쳐 다 보이게 둔다. */}
-      <span className="text-[11px] font-semibold leading-tight text-muted group-hover:text-ink">{label}</span>
+      {/* 말줄임 대신 단어 단위 줄바꿈. es "Entrenamiento"처럼 칸보다 긴 한 단어는 글자를 줄여 칸 안에 맞춘다. */}
+      <span
+        className={`max-w-full font-semibold leading-tight text-muted group-hover:text-ink ${
+          longestWordLength(label) > 10 ? "text-[10px] tracking-[-0.03em]" : "text-[11px]"
+        }`}
+      >
+        {label}
+      </span>
     </Link>
   );
 }
