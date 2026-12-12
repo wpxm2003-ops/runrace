@@ -125,12 +125,12 @@ export default function NsmBlockReportContent({ id, user }: { id: number; user: 
           <div className="text-xs" style={{ color: COLOR.gray }}>
             {t.nsm_block_threshold_label}
           </div>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-3xl font-semibold text-white line-through opacity-50">
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-2 text-[clamp(1.375rem,7vw,1.875rem)] leading-tight">
+            <span className="whitespace-nowrap font-semibold text-white line-through opacity-50">
               {startPace}
             </span>
-            <span className="text-3xl font-semibold text-white">→</span>
-            <span className="text-3xl font-bold" style={{ color: COLOR.green }}>
+            <span className="font-semibold text-white">→</span>
+            <span className="whitespace-nowrap font-bold" style={{ color: COLOR.green }}>
               {endPace}
             </span>
           </div>
