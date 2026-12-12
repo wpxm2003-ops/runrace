@@ -3,7 +3,9 @@ package com.runrace.backend.challenge.service;
 import com.runrace.backend.auth.AuthPrincipal;
 import com.runrace.backend.challenge.domain.Challenge;
 import com.runrace.backend.challenge.domain.ChallengeMember;
+import com.runrace.backend.challenge.dto.ChallengeWorkoutCursor;
 import com.runrace.backend.challenge.dto.ChallengeWorkoutListItem;
+import com.runrace.backend.challenge.dto.ChallengeWorkoutPage;
 import com.runrace.backend.challenge.dto.HeadToHeadRow;
 import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
 import com.runrace.backend.challenge.repository.ChallengePrizeRepository;
@@ -142,12 +144,30 @@ public class ChallengeQueryService {
   @Transactional(readOnly = true)
   public List<ChallengeWorkoutListItem> listWorkouts(Long challengeId) {
     requireChallenge(challengeId);
-    String imported = WorkoutType.IMPORTED.name();
     // 쿼리가 이미 IMPORTED를 뺀다. 그래도 한 번 더 거른다 — 개인정보처리방침이 걸린 노출이라 쿼리가
     // 바뀌거나 다른 조회로 갈아 끼워져도 공개 목록에 가져온 기록이 새지 않게 하는 이중 방어다.
     return challengeWorkoutRepository.findApprovedNonImportedWorkoutListItems(challengeId).stream()
-        .filter(it -> !imported.equals(it.workoutType()))
+        .filter(ChallengeQueryService::isPublicWorkout)
         .toList();
+  }
+
+  @Transactional(readOnly = true)
+  public ChallengeWorkoutPage listWorkoutPage(Long challengeId, int size, String position) {
+    requireChallenge(challengeId);
+    if (size < 1 || size > 50) {
+      throw ApiException.badRequest("invalid_workout_page_size");
+    }
+    var cursor = position == null ? null : ChallengeWorkoutCursor.decode(challengeId, position);
+    var rows = challengeWorkoutRepository.findApprovedNonImportedWorkoutPage(challengeId, cursor, size + 1);
+    String nextCursor = rows.size() > size ? rows.get(size - 1).cursor().encode(challengeId) : null;
+    var items = rows.stream().limit(size).map(ChallengeWorkoutRepository.WorkoutListRow::item)
+        .filter(ChallengeQueryService::isPublicWorkout)
+        .toList();
+    return new ChallengeWorkoutPage(items, nextCursor);
+  }
+
+  private static boolean isPublicWorkout(ChallengeWorkoutListItem item) {
+    return !WorkoutType.IMPORTED.name().equals(item.workoutType());
   }
 
   public BigDecimal progressPercent(BigDecimal km, Challenge challenge) {

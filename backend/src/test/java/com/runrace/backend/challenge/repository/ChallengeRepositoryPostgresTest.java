@@ -2,11 +2,16 @@ package com.runrace.backend.challenge.repository;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.runrace.backend.challenge.domain.Challenge;
 import com.runrace.backend.challenge.domain.ChallengeWorkout;
 import com.runrace.backend.challenge.dto.ChallengeWorkoutListItem;
+import com.runrace.backend.challenge.service.ChallengeQueryService;
+import com.runrace.backend.common.ApiException;
 import com.runrace.backend.support.PostgresJpaTestContext;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -136,6 +141,45 @@ class ChallengeRepositoryPostgresTest {
     assertEquals(List.of("INDOOR", "GPS"),
         items.stream().map(ChallengeWorkoutListItem::workoutType).toList());
     assertEquals(List.of(runner, runner), items.stream().map(ChallengeWorkoutListItem::userId).toList());
+  }
+
+  @Test
+  void publicWorkoutCursorBreaksTiesAndSurvivesInsertionAndDeletion() {
+    UUID runner = insertUser();
+    long race = insertChallenge(runner);
+    long otherRace = insertChallenge(runner);
+    var query = new ChallengeQueryService(challenges, null, null, links, null, null, null);
+    OffsetDateTime tied = START.plusDays(2).plusNanos(123_456_000);
+    for (int distance = 1; distance <= 7; distance++) {
+      long workout = insertWorkout(runner, "GPS", tied);
+      jdbc.update("update workout_session set distance_m = ? where id = ?", distance, workout);
+      insertLink(race, workout, runner);
+    }
+    long imported = insertWorkout(runner, "IMPORTED", tied.plusSeconds(5));
+    insertLink(race, imported, runner);
+    long pending = insertLink(race, insertWorkout(runner, "GPS", tied.plusSeconds(6)), runner);
+    jdbc.update("update challenge_workout set approval_status = 'PENDING' where id = ?", pending);
+    insertLink(otherRace, insertWorkout(runner, "GPS", tied.plusSeconds(7)), runner);
+
+    var first = db.inTx(s -> query.listWorkoutPage(race, 5, null));
+    assertEquals(List.of(7, 6, 5, 4, 3), distances(first.items()));
+    assertNotNull(first.nextCursor());
+
+    jdbc.update("delete from challenge_workout where workout_session_id in "
+        + "(select id from workout_session where distance_m = 3)");
+    insertLink(race, insertWorkout(runner, "GPS", tied.plusNanos(1_000)), runner);
+
+    var next = db.inTx(s -> query.listWorkoutPage(race, 5, first.nextCursor()));
+    assertEquals(List.of(2, 1), distances(next.items()));
+    assertNull(next.nextCursor());
+    assertEquals(List.of(10_000, 7, 6, 5, 4, 2, 1),
+        distances(db.inTx(s -> query.listWorkouts(race))));
+    assertEquals("invalid_workout_cursor", assertThrows(ApiException.class,
+        () -> db.inTx(s -> query.listWorkoutPage(otherRace, 5, first.nextCursor()))).code());
+  }
+
+  private static List<Integer> distances(List<ChallengeWorkoutListItem> items) {
+    return items.stream().map(ChallengeWorkoutListItem::distanceM).toList();
   }
 
   /** 온램프 보충 판정 — 같은 언어·시작 전·정원 여유가 있는 공개 레이스만 "모집 중"이다. */

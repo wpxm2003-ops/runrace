@@ -474,6 +474,9 @@ export default function ChallengeDetailContent() {
                   : null
               }
             />
+            {detail.isMember ? (
+              <p className="mt-3 text-xs leading-relaxed text-zinc-600">{t.detail_gps_scoring}</p>
+            ) : null}
           </Card>
 
           {detail.isMember &&

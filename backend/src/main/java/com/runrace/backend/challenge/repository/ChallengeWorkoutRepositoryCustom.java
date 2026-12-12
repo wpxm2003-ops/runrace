@@ -2,6 +2,7 @@ package com.runrace.backend.challenge.repository;
 
 import com.runrace.backend.challenge.domain.ApprovalStatus;
 import com.runrace.backend.challenge.domain.ChallengeWorkout;
+import com.runrace.backend.challenge.dto.ChallengeWorkoutCursor;
 import com.runrace.backend.challenge.dto.ChallengeWorkoutListItem;
 import java.util.List;
 
@@ -24,6 +25,11 @@ public interface ChallengeWorkoutRepositoryCustom {
    * ({@link com.runrace.backend.challenge.service.ChallengeQueryService#listWorkouts}).
    */
   List<ChallengeWorkoutListItem> findApprovedNonImportedWorkoutListItems(Long challengeId);
+
+  List<WorkoutListRow> findApprovedNonImportedWorkoutPage(
+      Long challengeId, ChallengeWorkoutCursor cursor, int limit);
+
+  record WorkoutListRow(ChallengeWorkoutListItem item, ChallengeWorkoutCursor cursor) {}
 
   /** 레이스에 반영된 운동 — 상태 필터. 시작일 내림차순 정렬이 계약에 포함된다. */
   List<ChallengeWorkout> findAllByChallengeIdAndApprovalStatus(

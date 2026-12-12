@@ -156,7 +156,12 @@ public class WorkoutImportService {
     List<Parsed> parsedItems = parseAll(items, now);
     KnownRecords known = KnownRecords.load(workoutSessionRepository, userId,
         parsedItems.stream().map(Parsed::item).filter(Objects::nonNull).toList());
-    SaveSideEffects sideEffects = save ? new SaveSideEffects(userId) : null;
+    SaveSideEffects sideEffects = save ? new SaveSideEffects(userId, parsedItems.stream()
+        .map(Parsed::item)
+        .filter(Objects::nonNull)
+        .flatMap(item -> item.replaceWorkoutIds().stream())
+        .distinct()
+        .toList()) : null;
 
     for (Parsed parsed : parsedItems) {
       if (parsed.item() == null) {
@@ -263,6 +268,8 @@ public class WorkoutImportService {
    */
   private final class SaveSideEffects {
     private final UUID userId;
+    private final List<Long> replacementWorkoutIds;
+    private boolean replacementRacesLocked;
     private List<ActiveMembership> activeRaces;
     private ShoeService.ImportShoeAttribution shoe;
     /** 바꾸기({@link #afterDelete})로 진행 중 레이스를 다시 풀어도 비우지 않는다 — 이미 만든 승인 대기의 몫이다. */
@@ -270,12 +277,17 @@ public class WorkoutImportService {
         new IndoorApprovalService.ImportApprovalRequests();
     private boolean approvalRequestsUsed;
 
-    SaveSideEffects(UUID userId) {
+    SaveSideEffects(UUID userId, List<Long> replacementWorkoutIds) {
       this.userId = userId;
+      this.replacementWorkoutIds = replacementWorkoutIds;
     }
 
     List<ActiveMembership> activeRaces() {
       if (activeRaces == null) {
+        if (!replacementWorkoutIds.isEmpty() && !replacementRacesLocked) {
+          indoorApprovalService.lockRacesForImportReplacement(userId, replacementWorkoutIds);
+          replacementRacesLocked = true;
+        }
         activeRaces = indoorApprovalService.activeRacesForImport(userId, OffsetDateTime.now());
       }
       return activeRaces;

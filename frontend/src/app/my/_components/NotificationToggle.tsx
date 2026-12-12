@@ -14,13 +14,12 @@ import { track } from "@/lib/analytics";
 import { isIosWeb, isNativeApp } from "@/lib/nativeNav";
 import { useLocale } from "@/lib/i18n";
 import {
-  canRegisterPushToken,
   onPushTokenRegistered,
   permissionResultLabel,
-  requestNotificationPermission,
   requestPushTokenSync,
 } from "@/lib/pushPermission";
 import { markPushPromptAnswered } from "@/lib/pushPrompt";
+import { requestPushNotifications } from "@/lib/requestPushNotifications";
 import { useNotificationPermission } from "@/lib/useNotificationPermission";
 import { toast } from "sonner";
 
@@ -33,7 +32,7 @@ export function NotificationToggle({ user }: { user: User }) {
   const { t } = useLocale();
   const alert = useAlert();
   const { data, isLoading, mutate } = useNotificationSetting(user);
-  const { permission, setPermission, refresh } = useNotificationPermission();
+  const { permission, setPermission } = useNotificationPermission();
   const [saving, setSaving] = useState(false);
   const settingsOpenedRef = useRef(false);
   const settingsOpener = useNotificationSettingsOpener("settings", () => {
@@ -59,8 +58,11 @@ export function NotificationToggle({ user }: { user: User }) {
     if (!settingsOpenedRef.current || permission !== "granted") return;
     settingsOpenedRef.current = false;
     void track("push_permission_result", { result: "granted", source: "os_settings" });
-    void requestPushTokenSync({ enableNotifications: true });
-  }, [permission]);
+    void requestPushTokenSync(user.uid, "granted", true).then((outcome) => {
+      if (outcome === "token_failed") toast.error(t.push_token_sync_failed);
+      if (outcome === "network_failed") toast.error(t.push_server_sync_failed);
+    });
+  }, [permission, t, user.uid]);
 
   async function enableWithoutToken() {
     // 웹은 앱 푸시가 없다 — iOS는 준비 중 안내, 그 외는 Android 앱 안내.
@@ -74,32 +76,26 @@ export function NotificationToggle({ user }: { user: User }) {
     }
     setSaving(true);
     try {
-      let state = await refresh();
-      if (state === "denied") {
+      const result = await requestPushNotifications(user.uid);
+      if (result.permission === "denied" && !result.prompted) {
+        setPermission("denied");
         await settingsOpener.open();
         return;
       }
-      if (state === "prompt") {
-        state = await requestNotificationPermission();
-        setPermission(state);
-        markPushPromptAnswered();
+      if (result.outcome === "inactive") return;
+      if (result.permission) setPermission(result.permission);
+      if (result.prompted && result.permission) {
+        if (result.permission !== "unknown") markPushPromptAnswered();
         void track("push_permission_result", {
-          result: permissionResultLabel(state),
+          result: permissionResultLabel(result.permission),
           source: "settings",
         });
       }
-      // 거부(denied)면 아래 "휴대폰 설정에서 알림 켜기" 버튼이 보이고, 한 번만 거부(prompt)면 OFF 유지.
-      // 권한을 읽지 못하는 빌드(unknown)는 토큰만 등록하고, 켜는 건 아래 설정 버튼에 맡긴다.
-      if (!canRegisterPushToken(state)) return;
-      const registered = await requestPushTokenSync();
-      const latest = await mutate();
-      if (!registered) {
+      if (result.outcome === "token_failed") {
         toast.error(t.push_token_sync_failed);
-        return;
-      }
-      // 토큰이 이미 있었고 수신을 꺼 둔 상태였다면(서버는 첫 토큰일 때만 켠다) 방금 켠 뜻대로 켠다.
-      if (latest && !latest.enabled) {
-        await setNotificationSetting(user, true);
+      } else if (result.outcome === "network_failed") {
+        toast.error(t.push_server_sync_failed);
+      } else if (result.outcome === "granted" || result.outcome === "unknown") {
         await mutate();
       }
     } catch {
@@ -111,7 +107,7 @@ export function NotificationToggle({ user }: { user: User }) {
 
   async function onToggle() {
     if (isLoading || saving) return;
-    if (!hasToken || osBlocksPush) {
+    if (!enabled && (isNativeApp() || !hasToken)) {
       await enableWithoutToken();
       return;
     }

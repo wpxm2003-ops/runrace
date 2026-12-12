@@ -28,6 +28,7 @@ import com.runrace.backend.challenge.dto.PendingApprovalResponse;
 import com.runrace.backend.challenge.dto.RejectedApprovalResponse;
 import com.runrace.backend.challenge.dto.UpdateChallengeRequest;
 import com.runrace.backend.challenge.dto.ChallengeWorkoutListItem;
+import com.runrace.backend.challenge.dto.ChallengeWorkoutPage;
 import com.runrace.backend.challenge.dto.HeadToHeadRow;
 import com.runrace.backend.challenge.service.ChallengeLiveProgressService;
 import java.math.BigDecimal;
@@ -248,9 +249,16 @@ public class ChallengeController {
    * 기록은 누구에게도(구성원 포함) 개별 행으로 보이지 않고, 레이스 누적 거리·순위와 구성원 승인
    * 카드(pending-approvals)로만 반영된다.
    */
-  @GetMapping("/{id:" + ID_PATH + "}/workouts")
+  @GetMapping(value = "/{id:" + ID_PATH + "}/workouts", params = {"!size", "!cursor"})
   public ResponseEntity<List<ChallengeWorkoutListItem>> listWorkouts(@PathVariable("id") Long id) {
     return ResponseEntity.ok(challengeQueryService.listWorkouts(id));
+  }
+
+  @GetMapping(value = "/{id:" + ID_PATH + "}/workouts", params = "size")
+  public ResponseEntity<ChallengeWorkoutPage> listWorkoutPage(
+      @PathVariable("id") Long id, @RequestParam int size,
+      @RequestParam(required = false) String cursor) {
+    return ResponseEntity.ok(challengeQueryService.listWorkoutPage(id, size, cursor));
   }
 
   /** 레이스 승인 대기 중인 실내러닝 목록. */

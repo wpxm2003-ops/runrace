@@ -3,6 +3,7 @@ package com.runrace.backend.challenge.repository;
 import com.runrace.backend.challenge.domain.ChallengeMember;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -19,6 +20,10 @@ public interface ChallengeMemberRepository
   long countByChallengeIdAndIdNotAndFinishedAtIsNull(Long challengeId, UUID id);
 
   Optional<ChallengeMember> findByChallengeIdAndUserId(Long challengeId, UUID userId);
+
+  @Query("select m.challenge.id from ChallengeMember m where m.user.id = :userId "
+      + "and m.challenge.isEnded = false")
+  List<Long> findUnfinalizedRaceIdsForUser(@Param("userId") UUID userId);
 
   /**
    * 라이브(잠정) 진행률을 갱신한다 — 엔티티를 로드해 save()하면 안 되는 경로다.

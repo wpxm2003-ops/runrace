@@ -28,18 +28,21 @@ import com.runrace.backend.workout.dto.WorkoutListItem;
 import com.runrace.backend.workout.dto.WorkoutShareResponse;
 import com.runrace.backend.workout.dto.WorkoutSummaryResponse;
 import com.runrace.backend.workout.domain.WorkoutSession;
+import com.runrace.backend.workout.repository.WorkoutSessionRepository.WorkoutListView;
 import com.runrace.backend.workout.service.WorkoutService;
 import com.runrace.backend.workout.service.WorkoutQueryService;
 import com.runrace.backend.workout.service.IndoorRunVoteService;
 import com.runrace.backend.workout.service.WorkoutImportService;
 import com.runrace.backend.workout.service.WorkoutMutationService;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -245,23 +248,30 @@ public class WorkoutController {
   @GetMapping
   public ResponseEntity<List<WorkoutListItem>> list(
       AuthPrincipal principal, @RequestParam Integer year) {
-    var sessions = workoutQueryService.listForUserInYear(principal.userId(), year);
-    List<WorkoutListItem> items =
-        sessions.stream()
-            .map(
-                session ->
-                    new WorkoutListItem(
-                        session.getId(),
-                        IsoTime.format(session.getStartedAt()),
-                        session.getStartedAtLocal().toString(),
-                        IsoTime.format(session.getEndedAt()),
-                        session.getDurationSec(),
-                        session.getDistanceM(),
-                        session.getCalories(),
-                        session.getAvgPaceSecPerKm(),
-                        session.getWorkoutType().name()))
-            .toList();
-    return ResponseEntity.ok(items);
+    return ResponseEntity.ok(listItems(workoutQueryService.listForUserInYear(principal.userId(), year)));
+  }
+
+  @GetMapping("/range")
+  public ResponseEntity<List<WorkoutListItem>> listDateRange(
+      AuthPrincipal principal,
+      @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    return ResponseEntity.ok(listItems(workoutQueryService.listForUserInDateRange(principal.userId(), from, to)));
+  }
+
+  private static List<WorkoutListItem> listItems(List<WorkoutListView> sessions) {
+    return sessions.stream()
+        .map(session -> new WorkoutListItem(
+            session.getId(),
+            IsoTime.format(session.getStartedAt()),
+            session.getStartedAtLocal().toString(),
+            IsoTime.format(session.getEndedAt()),
+            session.getDurationSec(),
+            session.getDistanceM(),
+            session.getCalories(),
+            session.getAvgPaceSecPerKm(),
+            session.getWorkoutType().name()))
+        .toList();
   }
 
   @GetMapping("/{id:" + ID_PATH + "}")

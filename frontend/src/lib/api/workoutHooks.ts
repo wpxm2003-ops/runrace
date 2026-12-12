@@ -1,7 +1,7 @@
 import type { User } from "firebase/auth";
 import useSWR from "swr";
 import { appMutate } from "@/lib/swrMutate";
-import { BASE_CONFIG, COLD_CONFIG, PRIVATE_RESPONSE_CONFIG } from "./hookConfig";
+import { PRIVATE_RESPONSE_CONFIG } from "./hookConfig";
 import type { WorkoutDetail } from "./types";
 import {
   fetchPersonalBests,
@@ -9,6 +9,7 @@ import {
   fetchWorkoutComparison,
   fetchWorkoutShare,
   fetchWorkoutSummary,
+  fetchWorkoutsByDateRange,
   fetchWorkoutsByYear,
 } from "./workouts";
 
@@ -17,7 +18,7 @@ export function usePersonalBests(user: User | null) {
   return useSWR(
     user ? (["personal-bests", user.uid] as const) : null,
     () => fetchPersonalBests(user!),
-    BASE_CONFIG,
+    PRIVATE_RESPONSE_CONFIG,
   );
 }
 
@@ -26,7 +27,7 @@ export function useWorkoutSummary(user: User | null) {
   return useSWR(
     user ? (["workouts", "summary", user.uid] as const) : null,
     () => fetchWorkoutSummary(user!),
-    BASE_CONFIG,
+    PRIVATE_RESPONSE_CONFIG,
   );
 }
 
@@ -35,13 +36,17 @@ export function useWorkoutListByYear(user: User | null, year: number) {
   return useSWR(
     user ? (["workouts", user.uid, year] as const) : null,
     () => fetchWorkoutsByYear(user!, year),
-    BASE_CONFIG,
+    PRIVATE_RESPONSE_CONFIG,
   );
 }
 
-export function invalidateWorkoutLists(userId: string, year?: number) {
-  void appMutate(["workouts", "summary", userId]);
-  if (year != null) void appMutate(["workouts", userId, year]);
+/** Stored device-local workout date range, including from and excluding to. */
+export function useWorkoutListByDateRange(user: User | null, from: string | null, to: string | null) {
+  return useSWR(
+    user && from && to ? (["workouts", "range", user.uid, from, to] as const) : null,
+    () => fetchWorkoutsByDateRange(user!, from!, to!),
+    PRIVATE_RESPONSE_CONFIG,
+  );
 }
 
 export function useWorkoutDetail(workoutId: number | null, user: User | null) {
@@ -74,7 +79,7 @@ export function useWorkoutComparison(workoutId: number | null, user: User | null
   return useSWR(
     user && workoutId != null ? (["workout-comparison", workoutId, user.uid] as const) : null,
     () => fetchWorkoutComparison(workoutId!, user!),
-    COLD_CONFIG,
+    PRIVATE_RESPONSE_CONFIG,
   );
 }
 

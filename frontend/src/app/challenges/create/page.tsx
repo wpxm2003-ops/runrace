@@ -103,14 +103,14 @@ export default function CreateChallengePage() {
   async function onSubmit() {
     if (!user || !canCreate) return;
     form.clearFeedback();
-    const validationError = form.validate();
-    if (validationError) {
-      form.setFormError(validationError);
+    const submission = form.prepare();
+    if (!submission.ok) {
+      form.setFormError(submission.error);
       return;
     }
     setSubmitting(true);
     try {
-      const payload = form.getPayload();
+      const { payload } = submission;
       const created = await createChallenge(
         {
           ...payload,

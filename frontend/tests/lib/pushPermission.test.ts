@@ -52,13 +52,14 @@ describe("normalizeNotificationPermission", () => {
   it("treats a single Android 13 denial (rationale) as askable", () => {
     expect(normalizeNotificationPermission("prompt-with-rationale")).toBe("prompt");
     expect(normalizeNotificationPermission("prompt")).toBe("prompt");
-    expect(normalizeNotificationPermission(undefined)).toBe("prompt");
+    expect(normalizeNotificationPermission(undefined)).toBe("unknown");
   });
 
-  it("reports anything but granted as denied for analytics", () => {
+  it("reports OS denial and unreadable permission separately for analytics", () => {
     expect(permissionResultLabel("granted")).toBe("granted");
     expect(permissionResultLabel("prompt")).toBe("denied");
     expect(permissionResultLabel("denied")).toBe("denied");
+    expect(permissionResultLabel("unknown")).toBe("unknown");
   });
 });
 
@@ -72,9 +73,9 @@ describe("check / request", () => {
   it("requests and normalizes the answer", async () => {
     mocks.checkPermissions.mockResolvedValue({ receive: "prompt" });
     mocks.requestPermissions.mockResolvedValue({ receive: "prompt-with-rationale" });
-    await expect(requestNotificationPermission()).resolves.toBe("prompt");
+    await expect(requestNotificationPermission("prompt")).resolves.toBe("prompt");
     mocks.requestPermissions.mockResolvedValue({ receive: "granted" });
-    await expect(requestNotificationPermission()).resolves.toBe("granted");
+    await expect(requestNotificationPermission("prompt")).resolves.toBe("granted");
   });
 
   // Android 1.0.9~1.0.12 릴리스 빌드: R8이 Capacitor 권한 코드를 지워 확인이 빈 값으로 풀리고,
@@ -89,7 +90,7 @@ describe("check / request", () => {
   it("never requests on a build that cannot read the permission (the request would hang)", async () => {
     mocks.checkPermissions.mockResolvedValue(undefined);
     mocks.requestPermissions.mockReturnValue(new Promise(() => {}));
-    await expect(requestNotificationPermission()).resolves.toBe("unknown");
+    await expect(requestNotificationPermission("unknown")).resolves.toBe("unknown");
     expect(mocks.requestPermissions).not.toHaveBeenCalled();
   });
 
@@ -104,35 +105,35 @@ describe("check / request", () => {
   it("is unsupported on the web and never touches the plugin", async () => {
     mocks.native = false;
     await expect(checkNotificationPermission()).resolves.toBe("unsupported");
-    await expect(requestNotificationPermission()).resolves.toBe("unsupported");
+    await expect(requestNotificationPermission("unsupported")).resolves.toBe("unsupported");
     expect(mocks.checkPermissions).not.toHaveBeenCalled();
     expect(mocks.requestPermissions).not.toHaveBeenCalled();
   });
 });
 
 describe("token sync bridge", () => {
-  it("returns false when nobody can sync (logged out)", async () => {
-    await expect(requestPushTokenSync()).resolves.toBe(false);
+  it("reports inactive when nobody can sync (logged out)", async () => {
+    await expect(requestPushTokenSync("runner", "granted")).resolves.toBe("inactive");
   });
 
   it("calls the registered handler and reports its result", async () => {
-    const release = setPushTokenSyncHandler(async () => true);
-    await expect(requestPushTokenSync()).resolves.toBe(true);
+    const release = setPushTokenSyncHandler("runner", async () => "registered");
+    await expect(requestPushTokenSync("runner", "granted")).resolves.toBe("registered");
     release();
-    await expect(requestPushTokenSync()).resolves.toBe(false);
+    await expect(requestPushTokenSync("runner", "granted")).resolves.toBe("inactive");
   });
 
-  it("swallows handler failures", async () => {
-    const release = setPushTokenSyncHandler(() => Promise.reject(new Error("fcm")));
-    await expect(requestPushTokenSync()).resolves.toBe(false);
+  it("reports a token sync failure separately from inactivity", async () => {
+    const release = setPushTokenSyncHandler("runner", async () => "token_failed");
+    await expect(requestPushTokenSync("runner", "granted")).resolves.toBe("token_failed");
     release();
   });
 
   it("does not let a stale release remove a newer handler", async () => {
-    const releaseOld = setPushTokenSyncHandler(async () => false);
-    const releaseNew = setPushTokenSyncHandler(async () => true);
+    const releaseOld = setPushTokenSyncHandler("runner", async () => "inactive");
+    const releaseNew = setPushTokenSyncHandler("runner", async () => "registered");
     releaseOld();
-    await expect(requestPushTokenSync()).resolves.toBe(true);
+    await expect(requestPushTokenSync("runner", "granted")).resolves.toBe("registered");
     releaseNew();
   });
 

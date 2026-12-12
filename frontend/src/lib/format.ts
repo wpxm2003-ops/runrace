@@ -10,6 +10,13 @@ export function daysInMonth(year: number, month1Based: number): number {
   return new Date(year, month1Based, 0).getDate();
 }
 
+/** Advance a calendar date independently of the viewer's clock and daylight saving changes. */
+export function nextDateKey(dateKey: string): string {
+  const date = new Date(`${dateKey}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().split("T")[0];
+}
+
 /** 연·월(1-based)·일 → "YYYY-MM-DD". */
 export function ymd(year: number, month1Based: number, day: number): string {
   return `${year}-${pad2(month1Based)}-${pad2(day)}`;

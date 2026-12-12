@@ -12,7 +12,7 @@ export function useNotificationPermission() {
   const [permission, setPermission] = useState<NotificationPermissionState | null>(null);
 
   const refresh = useCallback(async (): Promise<NotificationPermissionState> => {
-    const next = await checkNotificationPermission().catch(() => "unsupported" as const);
+    const next = await checkNotificationPermission();
     setPermission(next);
     return next;
   }, []);

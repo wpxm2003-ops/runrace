@@ -152,6 +152,11 @@ export type ChallengeWorkoutListItem = {
   workoutType: WorkoutType;
 };
 
+export type ChallengeWorkoutPage = {
+  items: ChallengeWorkoutListItem[];
+  nextCursor: string | null;
+};
+
 export type ActiveCount = { activeCount: number; maxActive: number };
 
 // ── 경품(prize) ──────────────────────────────────────────────────

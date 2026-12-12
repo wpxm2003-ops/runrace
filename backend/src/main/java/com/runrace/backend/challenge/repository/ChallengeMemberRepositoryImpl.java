@@ -66,6 +66,46 @@ public class ChallengeMemberRepositoryImpl implements ChallengeMemberRepositoryC
         .fetch();
   }
 
+  private static BooleanExpression gpsScoringEligibility(
+      UUID userId, OffsetDateTime startedAt, OffsetDateTime endedAt,
+      OffsetDateTime receivedAt, OffsetDateTime earliestPendingEndAt) {
+    return member.user.id.eq(userId)
+        .and(member.finishedAt.isNull())
+        .and(member.challenge.isEnded.isFalse())
+        .and(member.challenge.startAt.loe(receivedAt))
+        // 시작 순간에 끝난 운동은 시작 전 운동이다. 이어지는 회차의 시작과 이전 회차의 종료가
+        // 같은 순간이어도, 이 운동은 종료가 포함되는 앞 회차에서만 셀 수 있다.
+        .and(member.challenge.startAt.lt(endedAt))
+        .and(member.challenge.endAt.isNull().or(
+            member.challenge.endAt.goe(endedAt)
+                .and(member.challenge.endAt.goe(earliestPendingEndAt))))
+        .and(member.joinedAt.isNull().or(member.joinedAt.loe(startedAt)));
+  }
+
+  @Override
+  public List<Long> findGpsScoringChallengeIds(
+      UUID userId, OffsetDateTime startedAt, OffsetDateTime endedAt,
+      OffsetDateTime receivedAt, OffsetDateTime earliestPendingEndAt) {
+    return query.select(member.challenge.id)
+        .from(member)
+        .where(gpsScoringEligibility(userId, startedAt, endedAt, receivedAt, earliestPendingEndAt))
+        .orderBy(member.challenge.id.asc())
+        .fetch();
+  }
+
+  @Override
+  public List<ChallengeMember> findGpsScoringMembers(
+      UUID userId, OffsetDateTime startedAt, OffsetDateTime endedAt,
+      OffsetDateTime receivedAt, OffsetDateTime earliestPendingEndAt, List<Long> lockedIds) {
+    return query.selectFrom(member)
+        .join(member.challenge).fetchJoin()
+        .join(member.user).fetchJoin()
+        .where(member.challenge.id.in(lockedIds),
+            gpsScoringEligibility(userId, startedAt, endedAt, receivedAt, earliestPendingEndAt))
+        .orderBy(member.id.asc())
+        .fetch();
+  }
+
   @Override
   public List<Long> findMemberChallengeIds(UUID userId, List<Long> ids) {
     return query.select(member.challenge.id)
@@ -96,6 +136,13 @@ public class ChallengeMemberRepositoryImpl implements ChallengeMemberRepositoryC
 
   @Override
   public List<SharedRaceParticipant> findSharedActiveRaceParticipants(UUID userId, OffsetDateTime now) {
+    return findSharedActiveRaceParticipants(userId, now, null);
+  }
+
+  @Override
+  public List<SharedRaceParticipant> findSharedActiveRaceParticipants(
+      UUID userId, OffsetDateTime now, List<Long> raceIds) {
+    if (raceIds != null && raceIds.isEmpty()) return List.of();
     QChallengeMember me = new QChallengeMember("raceWorkoutActor");
     QChallengeMember participant = new QChallengeMember("raceWorkoutParticipant");
     return query
@@ -105,6 +152,7 @@ public class ChallengeMemberRepositoryImpl implements ChallengeMemberRepositoryC
         .where(
             me.user.id.eq(userId),
             participant.user.id.ne(userId),
+            raceIds == null ? null : me.challenge.id.in(raceIds),
             me.challenge.startAt.loe(now),
             me.challenge.endAt.isNull().or(me.challenge.endAt.goe(now)),
             me.challenge.isEnded.isFalse())

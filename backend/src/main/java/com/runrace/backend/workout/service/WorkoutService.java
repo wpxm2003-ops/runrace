@@ -110,8 +110,10 @@ public class WorkoutService {
         path,
         ghostRace);
 
-    // 현재 참여 중인 진행 레이스에 운동 거리 반영
-    challengeProgressService.applyWorkoutDistance(principal.userId(), saved.getId(), distanceM);
+    // 개인 저장은 기존대로 허용하되, 레이스에는 기존 기기 시계 오차보다 미래인 종료값을 쓰지 않는다.
+    List<Long> scoredRaces = endedAt.isAfter(saved.getCreatedAt().plus(WorkoutInputValidation.FUTURE_SKEW))
+        ? List.of()
+        : challengeProgressService.applyGpsWorkout(saved);
 
     // 진행 중인 크루 대항전 로스터라면, 이 운동으로 방금 상대를 추월했는지 확인해 알린다.
     crewMatchService.checkOvertakeOnWorkout(principal.userId(), distanceM, endedAt);
@@ -121,7 +123,7 @@ public class WorkoutService {
 
     // 라이벌 도발 푸시 — AFTER_COMMIT 리스너가 처리
     eventPublisher.publishEvent(new WorkoutEvents.WorkoutSavedEvent(
-        principal.userId(), user.getNickname(), distanceM));
+        principal.userId(), user.getNickname(), distanceM, scoredRaces));
 
     return new SavedWorkout(saved, false);
   }

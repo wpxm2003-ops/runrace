@@ -9,6 +9,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
+    "test:mobile-layout": "node --test tests/browser/mobile-layout.mjs",
     "test:dependencies": "node --test ../scripts/tests/dependency-compat.test.mjs",
     "test:watch": "vitest",
     "cap:sync:android": "node ../scripts/ensure-cap-webdir.mjs && npx cap sync android && node ../scripts/verify-android-background-tracking.mjs",
@@ -48,6 +49,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.0",
     "jsdom": "^29.1.1",
+    "playwright": "1.66.0",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^4.1.11"

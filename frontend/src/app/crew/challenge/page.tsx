@@ -22,10 +22,9 @@ import {
 } from "@/lib/api";
 import type { CrewSearchItem, CrewView } from "@/lib/api/types";
 import {
-  localDatetimeToIso,
   minStartAtLocal,
   plusDaysLocal,
-  validateDateWindow,
+  prepareRaceWindow,
 } from "@/lib/challengeForm";
 import { stripForbiddenText } from "@/lib/forbiddenTextChars";
 import { handleAuthFailure } from "@/lib/auth";
@@ -103,21 +102,17 @@ function ChallengeForm({ crew, user }: { crew: CrewView; user: User }) {
   const canSend =
     opponent != null && selected.size >= ROSTER_MIN && selected.size <= ROSTER_MAX;
 
-  function validateForm(): string | null {
-    return validateDateWindow(startAt, endAt, {
+  async function onSend() {
+    if (!canSend || !opponent || sending) return;
+    const submission = prepareRaceWindow(startAt, endAt, {
       startRequired: t.create_err_start_required,
       endRequired: t.create_err_end_required,
       startTooSoon: t.create_err_start_too_soon,
       endAfterStart: t.create_err_end_after_start,
       durationTooLong: t.crew_match_err_duration_too_long,
     });
-  }
-
-  async function onSend() {
-    if (!canSend || !opponent || sending) return;
-    const validationError = validateForm();
-    if (validationError) {
-      setActionError(validationError);
+    if (!submission.ok) {
+      setActionError(submission.error);
       return;
     }
     setSending(true);
@@ -127,8 +122,7 @@ function ChallengeForm({ crew, user }: { crew: CrewView; user: User }) {
         {
           opponentCrewName: opponent.name,
           rosterSize: selected.size,
-          startAt: localDatetimeToIso(startAt),
-          endAt: localDatetimeToIso(endAt),
+          ...submission.payload,
           rosterUserIds: [...selected],
         },
         user,

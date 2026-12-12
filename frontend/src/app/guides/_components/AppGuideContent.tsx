@@ -16,7 +16,7 @@ export default function AppGuideContent() {
   const sections = [
     { h: t.guide_app_s1_h, b: t.guide_app_s1_b },
     { h: t.guide_app_s5_h, b: t.guide_app_s5_b },
-    { h: t.guide_app_s2_h, b: t.guide_app_s2_b },
+    { h: t.guide_app_s2_h, b: t.guide_app_s2_b, note: t.detail_gps_scoring },
     // 크루는 한국어 사용자에게만 열려 있다(crewAccess) — 다른 언어 가이드에서는 소개하지 않는다.
     ...(isCrewAvailable(locale) ? [{ h: t.guide_app_s6_h, b: t.guide_app_s6_b }] : []),
     { h: t.guide_app_s3_h, b: t.guide_app_s3_b },
@@ -36,6 +36,7 @@ export default function AppGuideContent() {
         <Card key={i} className="mt-4">
           <div className="text-base font-semibold">{s.h}</div>
           <p className="mt-2 text-sm leading-relaxed text-zinc-700">{s.b}</p>
+          {s.note ? <p className="mt-2 text-sm leading-relaxed text-zinc-700">{s.note}</p> : null}
         </Card>
       ))}
 

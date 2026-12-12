@@ -89,6 +89,18 @@ class WorkoutNotificationsTest {
   }
 
   @Test
+  void gpsWorkoutLimitsRaceNotificationsToRacesThatCountedIt() {
+    when(challengeMemberRepository.findSharedActiveRaceParticipants(eq(runnerId), any(), eq(List.of(42L))))
+        .thenReturn(List.of(new SharedRaceParticipant(recipientId, 42L)));
+
+    notifications.onWorkoutSaved(new WorkoutEvents.WorkoutSavedEvent(runnerId, "민수", 5100, List.of(42L)));
+
+    verify(challengeMemberRepository, never()).findSharedActiveRaceParticipants(any(), any());
+    verify(pushService).sendLocalized(recipientId, "race.workout.title", "race.workout.body",
+        "민수", PushDistance.tenths(5100), "/challenges/42", "race_workout");
+  }
+
+  @Test
   void thirdRaceNotificationUsesLastNotificationMessage() {
     when(rivalRepository.findUserIdsWhoHaveMeAsRival(runnerId)).thenReturn(List.of());
     when(challengeMemberRepository.findSharedActiveRaceParticipants(eq(runnerId), any()))

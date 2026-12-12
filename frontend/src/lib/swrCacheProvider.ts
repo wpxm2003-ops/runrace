@@ -18,7 +18,9 @@ const VOLATILE_LIST_PREFIXES = [
 const PRIVATE_RESPONSE_PATTERNS = [
   // ["workout-share", id] — useWorkoutShare(api/workoutHooks.ts)
   /@"workout-share",/,
-  // ["challenge", id, "workouts"] — useChallengeWorkouts(api/challengeHooks.ts)
+  // ["workouts", "range", uid, from, to] — moving date windows stay in memory.
+  /@"workouts","range",/,
+  // ["challenge", id, "workouts", cursor] — useChallengeWorkouts(api/challengeHooks.ts)
   // (예전 버전의 uid·public·member 키 포함)
   /@"challenge",[^,]*,"workouts",/,
   // ["challenge", id, "pending-approvals" | "rejected-approvals", uid] — useApprovalCards(api/challengeHooks.ts)

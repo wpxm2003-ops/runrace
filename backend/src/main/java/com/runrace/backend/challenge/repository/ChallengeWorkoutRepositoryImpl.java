@@ -1,10 +1,12 @@
 package com.runrace.backend.challenge.repository;
 
 import com.querydsl.core.Tuple;
+import com.querydsl.jpa.impl.JPAQuery;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import com.runrace.backend.challenge.domain.ApprovalStatus;
 import com.runrace.backend.challenge.domain.ChallengeWorkout;
 import com.runrace.backend.challenge.domain.QChallengeWorkout;
+import com.runrace.backend.challenge.dto.ChallengeWorkoutCursor;
 import com.runrace.backend.challenge.dto.ChallengeWorkoutListItem;
 import com.runrace.backend.common.IsoTime;
 import com.runrace.backend.user.domain.QAppUser;
@@ -48,32 +50,46 @@ public class ChallengeWorkoutRepositoryImpl implements ChallengeWorkoutRepositor
 
   @Override
   public List<ChallengeWorkoutListItem> findApprovedNonImportedWorkoutListItems(Long challengeId) {
+    return approvedWorkoutRows(challengeId).fetch().stream().map(this::toListItem).toList();
+  }
+
+  @Override
+  public List<WorkoutListRow> findApprovedNonImportedWorkoutPage(
+      Long challengeId, ChallengeWorkoutCursor cursor, int limit) {
+    var page = approvedWorkoutRows(challengeId).limit(limit);
+    if (cursor != null) {
+      page.where(ws.startedAt.lt(cursor.startedAt())
+          .or(ws.startedAt.eq(cursor.startedAt()).and(cw.id.lt(cursor.linkId()))));
+    }
+    return page.fetch().stream()
+        .map(row -> new WorkoutListRow(toListItem(row),
+            new ChallengeWorkoutCursor(row.get(ws.startedAt), row.get(cw.id))))
+        .toList();
+  }
+
+  private JPAQuery<Tuple> approvedWorkoutRows(Long challengeId) {
     // 엔티티 fetch join은 대용량 path_json(GPS 트랙)까지 로딩해 힙을 폭증시킨다.
     // 목록에 필요한 스칼라 컬럼만 projection해 path_json을 읽지 않는다.
-    List<Tuple> rows = query
-        .select(user.id, user.nickname, ws.startedAt, ws.endedAt,
+    return query
+        .select(cw.id, user.id, user.nickname, ws.startedAt, ws.endedAt,
             ws.durationSec, ws.distanceM, ws.workoutType)
         .from(cw)
         .join(cw.workoutSession, ws)
         .join(cw.user, user)
         .where(cw.challenge.id.eq(challengeId), cw.approvalStatus.eq(ApprovalStatus.APPROVED),
             ws.workoutType.ne(WorkoutType.IMPORTED))
-        .orderBy(ws.startedAt.desc())
-        .fetch();
+        .orderBy(ws.startedAt.desc(), cw.id.desc());
+  }
 
-    return rows.stream()
-        .map(t -> {
-          String nickname = t.get(user.nickname);
-          WorkoutType type = t.get(ws.workoutType);
-          return new ChallengeWorkoutListItem(
-              t.get(user.id),
-              nickname, // 탈퇴 계정은 null 그대로 — 프론트가 로케일 문구로 대체한다
-              IsoTime.format(t.get(ws.startedAt)),
-              IsoTime.format(t.get(ws.endedAt)),
-              t.get(ws.durationSec),
-              t.get(ws.distanceM),
-              (type != null ? type : WorkoutType.GPS).name());
-        })
-        .toList();
+  private ChallengeWorkoutListItem toListItem(Tuple row) {
+    WorkoutType type = row.get(ws.workoutType);
+    return new ChallengeWorkoutListItem(
+        row.get(user.id),
+        row.get(user.nickname),
+        IsoTime.format(row.get(ws.startedAt)),
+        IsoTime.format(row.get(ws.endedAt)),
+        row.get(ws.durationSec),
+        row.get(ws.distanceM),
+        (type != null ? type : WorkoutType.GPS).name());
   }
 }

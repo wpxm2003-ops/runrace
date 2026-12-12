@@ -25,6 +25,16 @@ public interface ChallengeMemberRepositoryCustom {
 
   List<ChallengeMember> findAllActiveForUser(UUID userId, OffsetDateTime now);
 
+  /** GPS 저장 후보. 종료 확정과 직렬화하기 위해 멤버 엔티티보다 먼저 레이스 ID만 읽는다. */
+  List<Long> findGpsScoringChallengeIds(
+      UUID userId, OffsetDateTime startedAt, OffsetDateTime endedAt,
+      OffsetDateTime receivedAt, OffsetDateTime earliestPendingEndAt);
+
+  /** 이미 잠근 레이스만 같은 자격 조건으로 다시 읽는다. */
+  List<ChallengeMember> findGpsScoringMembers(
+      UUID userId, OffsetDateTime startedAt, OffsetDateTime endedAt,
+      OffsetDateTime receivedAt, OffsetDateTime earliestPendingEndAt, List<Long> lockedIds);
+
   /** 주어진 레이스 id들 중 사용자가 멤버인 것만 — 공개 목록의 "참여" 라벨용. */
   List<Long> findMemberChallengeIds(UUID userId, List<Long> ids);
 
@@ -41,6 +51,9 @@ public interface ChallengeMemberRepositoryCustom {
 
   /** 진행 중인 레이스를 운동한 사용자와 함께 참가 중인 다른 사용자 목록. */
   List<SharedRaceParticipant> findSharedActiveRaceParticipants(UUID userId, OffsetDateTime now);
+
+  List<SharedRaceParticipant> findSharedActiveRaceParticipants(
+      UUID userId, OffsetDateTime now, List<Long> raceIds);
 
   /** 레이스별 멤버 수 — challengeId → count. 목록 API N+1 방지용. */
   Map<Long, Long> memberCountsByChallengeId(List<Long> ids);

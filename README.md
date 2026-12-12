@@ -43,6 +43,15 @@ cd frontend
 npm run dev
 ```
 
+### PostgreSQL 통합 테스트
+
+저장소 루트에서 `node scripts/test-backend-postgres.mjs`를 실행하면 별도 PostgreSQL 16
+컨테이너를 로컬 임시 포트에 띄워 통합 테스트를 실행합니다. Flyway 전체 마이그레이션과
+Hibernate 스키마 검증을 거친 새 테스트 DB만 사용하고, 실행 후 컨테이너를 정리합니다.
+
+- 전체 백엔드 테스트 포함은 `node scripts/test-backend-postgres.mjs --all`.
+- 로컬 PostgreSQL 16 바이너리 사용은 `node scripts/test-backend-postgres.mjs --pg-bin "<PostgreSQL bin 경로>"`.
+
 ---
 
 ## Android APK 빌드

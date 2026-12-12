@@ -67,7 +67,7 @@ function TrainingContent({ user }: { user: User | null }) {
             {t.nsm_today} ({days[nsmTodayIndex()]}) {t.nsm_session}
           </div>
           {(() => {
-            const { title, sub } = sessionLabel(todaySession, t);
+            const { title, sub } = sessionLabel(todaySession, t, locale);
             return (
               <>
                 <div className="mt-1 text-lg font-bold">{title}</div>
@@ -259,7 +259,7 @@ function TrainingContent({ user }: { user: User | null }) {
             <div className="text-base font-semibold">{t.nsm_week_heading}</div>
             <div className="mt-3 flex flex-col gap-2">
               {result.plan.map((s) => {
-                const { title, sub, tag } = sessionLabel(s, t);
+                const { title, sub } = sessionLabel(s, t, locale);
                 const isToday = s.day === nsmTodayIndex();
                 return (
                   <div
@@ -272,15 +272,11 @@ function TrainingContent({ user }: { user: User | null }) {
                       {days[s.day]}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-sm font-medium text-zinc-900">{title}</span>
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                            s.isSubT ? "bg-brand text-night" : "bg-zinc-100 text-zinc-500"
-                          }`}
-                        >
-                          {tag}
-                        </span>
+                        {s.isSubT ? (
+                          <span className="rounded bg-brand px-1.5 py-0.5 text-[10px] font-medium text-night">sub-T</span>
+                        ) : null}
                         {isToday ? <Badge tone="emerald">{t.nsm_today}</Badge> : null}
                       </div>
                       <div className="mt-0.5 text-[11px] text-zinc-500">{sub}</div>

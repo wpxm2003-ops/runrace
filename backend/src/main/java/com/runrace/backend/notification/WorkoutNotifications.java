@@ -86,8 +86,10 @@ public class WorkoutNotifications {
 
     // 여러 레이스를 함께 뛰더라도 같은 운동으로 수신자에게 푸시는 한 번만 보낸다.
     Map<UUID, Long> sharedRaceByUser = new LinkedHashMap<>();
-    challengeMemberRepository.findSharedActiveRaceParticipants(event.userId(), now)
-        .forEach(row -> sharedRaceByUser.putIfAbsent(row.userId(), row.challengeId()));
+    var sharedRaceParticipants = event.gpsRaceIds() == null
+        ? challengeMemberRepository.findSharedActiveRaceParticipants(event.userId(), now)
+        : challengeMemberRepository.findSharedActiveRaceParticipants(event.userId(), now, event.gpsRaceIds());
+    sharedRaceParticipants.forEach(row -> sharedRaceByUser.putIfAbsent(row.userId(), row.challengeId()));
 
     Set<UUID> recipients = new HashSet<>(sharedRaceByUser.keySet());
     recipients.addAll(toNotify);

@@ -7,9 +7,9 @@ import { Alert } from "@/app/_components/ui/Alert";
 import { Card } from "@/app/_components/ui/Card";
 import { pageLoading } from "@/app/_components/pageLoading";
 import { SkeletonLines } from "@/app/_components/ui/Skeleton";
-import { useWorkoutListByYear, toDisplayError } from "@/lib/api";
+import { useWorkoutListByDateRange, toDisplayError } from "@/lib/api";
 import type { WorkoutListItem } from "@/lib/api/types";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, nextDateKey } from "@/lib/format";
 import { useLocale } from "@/lib/i18n";
 import { nativeNavigate } from "@/lib/nativeNav";
 import { isRecordDateKey } from "@/lib/recordsRoute";
@@ -114,11 +114,12 @@ export default function RecordsDayPage() {
   const { user, loading } = useRequireAuth(
     dateKey ? `/records/day?date=${encodeURIComponent(dateKey)}` : "/records",
   );
-  const year = dateKey ? Number(dateKey.slice(0, 4)) : new Date().getFullYear();
-  const { data: yearRecords = [], isLoading, error } = useWorkoutListByYear(user ?? null, year);
+  const { data: rangeRecords = [], isLoading, error } = useWorkoutListByDateRange(
+    user ?? null, dateKey, dateKey ? nextDateKey(dateKey) : null,
+  );
   const dayWorkouts = useMemo(
-    () => (dateKey ? workoutsOnDate(yearRecords, dateKey) : []),
-    [yearRecords, dateKey],
+    () => dateKey ? workoutsOnDate(rangeRecords, dateKey) : [],
+    [rangeRecords, dateKey],
   );
   const dayStats = useMemo(() => aggregateWorkouts(dayWorkouts), [dayWorkouts]);
   const title = dateKey ? formatRecordDate(dateKey, locale) : t.records_title;
@@ -138,14 +139,14 @@ export default function RecordsDayPage() {
         <>
           <section className="mb-4">
             <h2 className="mb-3 text-lg font-bold text-zinc-900">{title}</h2>
-            {isLoading && yearRecords.length === 0 ? (
+            {isLoading ? (
               <SkeletonLines count={4} />
             ) : (
               <WorkoutAggregateStats stats={dayStats} showWorkoutDays={false} />
             )}
           </section>
 
-          {isLoading && yearRecords.length === 0 ? null : dayWorkouts.length === 0 ? (
+          {isLoading ? null : dayWorkouts.length === 0 ? (
             <Card>
               <p className="text-sm text-zinc-500">{t.records_no_workout_day}</p>
             </Card>

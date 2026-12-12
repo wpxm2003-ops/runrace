@@ -1,37 +1,55 @@
-import { Capacitor } from "@capacitor/core";
-import type { User } from "firebase/auth";
-import { registerDeviceToken, setNotificationSetting } from "./api/push";
 import {
-  canRegisterPushToken,
   checkNotificationPermission,
+  pushSyncIsCurrent,
   requestNotificationPermission,
+  requestPushTokenSync,
+  type NotificationPermissionState,
 } from "./pushPermission";
 
-/**
- * - unknown: 앱이 권한을 읽지 못하는 빌드라 토큰만 등록했다. 켜는 건 휴대폰 설정으로 안내한다.
- */
-export type PushPermissionOutcome = "granted" | "denied" | "unsupported" | "login_required" | "unknown";
+export type PushPermissionOutcome =
+  | "granted"
+  | "denied"
+  | "unsupported"
+  | "inactive"
+  | "unknown"
+  | "token_failed"
+  | "network_failed";
 
-/** 버튼 클릭 시 OS 권한 팝업을 요청하고 토큰을 등록한다. (네이티브 앱 전용) */
-export async function requestPushNotifications(
-  user: User | null,
-): Promise<PushPermissionOutcome> {
-  if (!user) return "login_required";
-  if (!Capacitor.isNativePlatform()) return "unsupported";
+type EnableResult = {
+  outcome: PushPermissionOutcome;
+  permission: NotificationPermissionState | null;
+  prompted: boolean;
+};
 
-  try {
-    let state = await checkNotificationPermission();
-    if (state === "prompt") state = await requestNotificationPermission();
-    if (state === "unsupported") return "unsupported";
-    if (!canRegisterPushToken(state)) return "denied";
+// 사용자 동작이 겹쳐도 OS 팝업을 한 번만 요청한다. 계정이 바뀌면 이전 시도는 등록하지 않는다.
+let pendingPermission: {
+  uid: string;
+  result: Promise<{ permission: NotificationPermissionState; prompted: boolean }>;
+} | null = null;
 
-    const { FirebaseMessaging } = await import("@capacitor-firebase/messaging");
-    const { token } = await FirebaseMessaging.getToken();
-    if (!token) return "denied";
-    await registerDeviceToken(user, token, Capacitor.getPlatform());
-    if (state === "granted") await setNotificationSetting(user, true);
-    return state === "granted" ? "granted" : "unknown";
-  } catch {
-    return "denied";
+/** 사용자가 가이드·설정·사전 설명에서 알림 받기를 누른 경우의 공통 경로. */
+export async function requestPushNotifications(uid: string): Promise<EnableResult> {
+  if (!pushSyncIsCurrent(uid)) {
+    const permission = await checkNotificationPermission();
+    return { outcome: permission === "unsupported" ? "unsupported" : "inactive", permission, prompted: false };
   }
+  if (pendingPermission && pendingPermission.uid !== uid) await pendingPermission.result;
+  if (!pushSyncIsCurrent(uid)) return { outcome: "inactive", permission: null, prompted: false };
+  pendingPermission ??= {
+    uid,
+    result: (async () => {
+      const current = await checkNotificationPermission();
+      const prompted = current === "prompt" && pushSyncIsCurrent(uid);
+      const permission = prompted ? await requestNotificationPermission(current) : current;
+      return { permission, prompted };
+    })().finally(() => { pendingPermission = null; }),
+  };
+  const { permission, prompted } = await pendingPermission.result;
+  if (!pushSyncIsCurrent(uid)) return { outcome: "inactive", permission, prompted };
+  if (permission === "unsupported") return { outcome: "unsupported", permission, prompted };
+  if (permission === "prompt" || permission === "denied") {
+    return { outcome: "denied", permission, prompted };
+  }
+  const sync = await requestPushTokenSync(uid, permission, true);
+  return { outcome: sync === "registered" ? permission : sync, permission, prompted };
 }

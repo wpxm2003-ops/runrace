@@ -4,15 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { BottomSheet } from "@/app/_components/ui/BottomSheet";
 import { Button, PrimaryButton } from "@/app/_components/ui/Button";
-import { reportClientError } from "@/lib/api";
 import { track } from "@/lib/analytics";
 import { useLocale } from "@/lib/i18n";
 import {
   checkNotificationPermission,
   permissionResultLabel,
-  requestNotificationPermission,
-  requestPushTokenSync,
 } from "@/lib/pushPermission";
+import { requestPushNotifications } from "@/lib/requestPushNotifications";
+import { toast } from "sonner";
 import {
   canShowPushPrompt,
   isPushPromptReady,
@@ -31,7 +30,7 @@ const SHOW_DELAY_MS = 700;
  * OS가 물어볼 수 있는 상태이고 "나중에" 유예 중이 아닐 때만 뜬다. "알림 받기"를 눌러야 OS 권한을
  * 요청하고, 허용되면 FcmBootstrap의 기존 경로로 토큰을 등록한다.
  */
-export function PushPermissionPrompt() {
+export function PushPermissionPrompt({ userUid }: { userUid: string }) {
   const { t } = useLocale();
   const pathname = usePathname() ?? "/";
   const [pending, setPending] = useState<PushPromptTrigger | null>(null);
@@ -47,16 +46,14 @@ export function PushPermissionPrompt() {
     if (!isPushPromptReady(pending, pathname)) return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      void checkNotificationPermission()
-        .catch(() => "unsupported" as const)
-        .then((permission) => {
-          if (cancelled) return;
-          setPending(null);
-          if (!canShowPushPrompt(permission, loadPushPromptRecord(), Date.now())) return;
-          answeredRef.current = false;
-          setShown(pending);
-          void track("push_prompt_shown", { trigger: pending });
-        });
+      void checkNotificationPermission().then((permission) => {
+        if (cancelled) return;
+        setPending(null);
+        if (!canShowPushPrompt(permission, loadPushPromptRecord(), Date.now())) return;
+        answeredRef.current = false;
+        setShown(pending);
+        void track("push_prompt_shown", { trigger: pending });
+      });
     }, SHOW_DELAY_MS);
     return () => {
       cancelled = true;
@@ -81,24 +78,23 @@ export function PushPermissionPrompt() {
     void track("push_prompt_accepted", { trigger });
     // OS 팝업이 시트 위에 겹치지 않도록 먼저 닫는다.
     setShown(null);
-    try {
-      const state = await requestNotificationPermission();
+    const result = await requestPushNotifications(userUid);
+    if (result.outcome === "inactive") return;
+    if (result.permission === "unknown") {
+      snoozePushPrompt(Date.now());
+      toast.error(t.push_settings_unknown_desc);
+    } else if (result.permission === "granted" || result.outcome === "denied") {
       markPushPromptAnswered();
+    }
+    if (result.prompted && result.permission) {
       void track("push_permission_result", {
-        result: permissionResultLabel(state),
+        result: permissionResultLabel(result.permission),
         source: "prompt",
         trigger,
       });
-      if (state === "granted") void requestPushTokenSync({ enableNotifications: true });
-    } catch (e) {
-      // 플러그인 오류로 팝업을 못 띄웠다 — 사용자가 답한 게 아니므로 유예만 걸고 다음 기회에 다시 묻는다.
-      snoozePushPrompt(Date.now());
-      void reportClientError({
-        message: e instanceof Error ? e.message : String(e),
-        stack: e instanceof Error ? e.stack : undefined,
-        kind: "push_permission_request_failed",
-      });
     }
+    if (result.outcome === "token_failed") toast.error(t.push_token_sync_failed);
+    if (result.outcome === "network_failed") toast.error(t.push_server_sync_failed);
   }
 
   const points = [t.push_prompt_point_overtake, t.push_prompt_point_ended, t.push_prompt_point_friends];

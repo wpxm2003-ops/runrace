@@ -10,7 +10,6 @@ import com.runrace.backend.workout.dto.WorkoutSummaryResponse;
 import com.runrace.backend.workout.repository.WorkoutComparisonItem;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -70,11 +69,25 @@ public class WorkoutQueryService {
   /** 기록 달력 연도 경계는 기기 현지 날짜(started_at_local)를 따른다. */
   @Transactional(readOnly = true)
   public List<WorkoutSessionRepository.WorkoutListView> listForUserInYear(UUID userId, int year) {
-    LocalDateTime from = LocalDate.of(year, 1, 1).atStartOfDay();
-    LocalDateTime to = LocalDate.of(year + 1, 1, 1).atStartOfDay();
+    return listBetween(userId, LocalDate.of(year, 1, 1), LocalDate.of(year + 1, 1, 1));
+  }
+
+  /** Inclusive/exclusive workout dates in the device's stored local calendar. */
+  @Transactional(readOnly = true)
+  public List<WorkoutSessionRepository.WorkoutListView> listForUserInDateRange(
+      UUID userId, LocalDate from, LocalDate to) {
+    if (from.getYear() < 1 || to.isAfter(LocalDate.of(10000, 1, 1))
+        || !from.isBefore(to) || from.plusDays(31).isBefore(to)) {
+      throw ApiException.badRequest("invalid_workout_date_range");
+    }
+    return listBetween(userId, from, to);
+  }
+
+  private List<WorkoutSessionRepository.WorkoutListView> listBetween(
+      UUID userId, LocalDate from, LocalDate to) {
     return workoutSessionRepository
         .findListByUserIdAndStartedAtLocalGreaterThanEqualAndStartedAtLocalLessThanOrderByStartedAtLocalDesc(
-            userId, from, to);
+            userId, from.atStartOfDay(), to.atStartOfDay());
   }
 
   /** 최근 30일 평균 비교와 직전 기록을 반환한다. */

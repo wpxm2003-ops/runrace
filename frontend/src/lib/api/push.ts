@@ -6,13 +6,23 @@ import {
   type RegisteredPushToken,
 } from "@/lib/pushPermission";
 
+const PUSH_WRITE_TIMEOUT_MS = 10_000;
+
+function withPushWriteTimeout<T>(send: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PUSH_WRITE_TIMEOUT_MS);
+  return send(controller.signal).finally(() => clearTimeout(timer));
+}
+
 export async function registerDeviceToken(user: User, fcmToken: string, platform: string): Promise<void> {
-  await apiFetch<void>("/api/me/device-tokens", {
+  await withPushWriteTimeout((signal) => apiFetch<void>("/api/me/device-tokens", {
     method: "POST",
     user,
     body: { fcmToken, platform },
-  });
-  rememberRegisteredPushToken(fcmToken, platform);
+    redirectOn401: false,
+    signal,
+  }));
+  rememberRegisteredPushToken(fcmToken, platform, user.uid);
 }
 
 /**
@@ -40,10 +50,12 @@ export function fetchNotificationSetting(
   return apiFetch("/api/me/notification-setting", { user });
 }
 
-export function setNotificationSetting(user: User, enabled: boolean): Promise<void> {
-  return apiFetch("/api/me/notification-setting", {
+export function setNotificationSetting(user: User, enabled: boolean, redirectOn401 = true): Promise<void> {
+  return withPushWriteTimeout((signal) => apiFetch<void>("/api/me/notification-setting", {
     method: "PUT",
     user,
     body: { enabled },
-  });
+    redirectOn401,
+    signal,
+  }));
 }

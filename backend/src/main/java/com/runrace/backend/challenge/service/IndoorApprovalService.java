@@ -73,6 +73,20 @@ public class IndoorApprovalService {
     return challengeProgressService.resolveActiveChallengeMembers(userId, now);
   }
 
+  public void lockRacesForImportReplacement(UUID userId, List<Long> workoutIds) {
+    challengeProgressService.lockRacesForImportReplacement(userId, workoutIds);
+  }
+
+  /** 투표권을 확인하고 결과 확정과 같은 순서로 전체 연결 레이스를 링크보다 먼저 잠근다. */
+  public boolean lockRacesForVote(UUID voterId, long workoutId) {
+    List<Long> raceIds = challengeWorkoutRepository.findVoterRaceIdsForWorkout(voterId, workoutId).stream()
+        .sorted()
+        .toList();
+    if (raceIds.isEmpty()) return false;
+    challengeRepository.findAllByIdsForUpdate(raceIds);
+    return true;
+  }
+
   /**
    * 외부 건강 허브에서 가져온 러닝 — 실내런과 같은 구성원 승인 절차를 거친다
    * (product-positioning.md 7장: 유입 경로를 이유로 안티치팅 예외를 두지 않는다).

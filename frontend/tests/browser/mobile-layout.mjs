@@ -1,0 +1,263 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { resolve, sep } from "node:path";
+import { after, before, test } from "node:test";
+import { chromium } from "playwright";
+
+// Run npm run build first. Playwright serves only the export and fixtures below.
+const output = resolve("out");
+const origin = "https://runrace-layout.test";
+const fixedDate = new Date("2026-09-22T03:00:00Z");
+const userId = "layout-fixture-user";
+const raceTitle = "September endurance challenge";
+const runner = "Runner September Endurance";
+const copy = {
+  ko: ["레이스 목록", "통계", "이전 달", "다음 달", "계산하기", "이번 주 스케줄", "더 보기"],
+  en: ["Race List", "Stats", "Previous month", "Next month", "Calculate", "This week's schedule", "Show more"],
+  es: ["Lista de carreras", "Estadísticas", "Mes anterior", "Mes siguiente", "Calcular", "Horario de esta semana", "Ver más"],
+  ja: ["レース一覧", "統計", "前の月", "次の月", "計算する", "今週のスケジュール", "もっと見る"],
+  zh: ["比赛列表", "统计", "上个月", "下个月", "开始计算", "本周计划", "查看更多"],
+};
+const workout = {
+  id: 21, startedAt: "2026-09-22T01:00:00Z", startedAtLocal: "2026-09-22T10:00:00",
+  endedAt: "2026-09-22T02:30:00Z", durationSec: 5400, distanceM: 12345,
+  calories: 912, avgPaceSecPerKm: 437, workoutType: "GPS",
+};
+const race = {
+  id: 7, title: raceTitle, goalKm: 120, phase: "in_progress",
+  startAt: "2026-09-01T00:00:00Z", endAt: "2026-10-01T00:00:00Z",
+  memberCount: 2, hasPrize: true, hasStake: true, isMember: true, isOwner: false, crewOnly: false,
+};
+const member = {
+  userId, nickname: runner, totalKm: "32.81", progressPercent: 27, finished: false,
+  finishedAt: null, finalRank: null, isRival: false, liveActive: false,
+};
+const profile = { localId: userId, displayName: runner, email: "fixture@example.test", emailVerified: true };
+let browser;
+let apiKey;
+
+before(async () => {
+  assert.ok(existsSync(resolve(output, "index.html")), "Run npm run build first");
+  apiKey = JSON.parse(readFileSync(resolve(output, "firebase/init.json"), "utf8")).apiKey;
+  browser = await chromium.launch(
+    process.env.RUNRACE_LAYOUT_BROWSER_CHANNEL ? { channel: process.env.RUNRACE_LAYOUT_BROWSER_CHANNEL } : {},
+  );
+});
+
+after(async () => browser?.close());
+
+function fixture(url, locale) {
+  switch (url.pathname) {
+    case "/api/me":
+      return { id: userId, firebaseUid: userId, nickname: runner, langCd: locale, distanceUnit: "km", timeZone: "Asia/Seoul" };
+    case "/api/weekly-goal":
+      return { goal: { type: "DISTANCE", target: 35000 }, weekStart: "2026-09-21", distanceM: 12345, runs: 1, currentStreakDays: 1, suggestion: { distanceM: 35000, runs: 2 } };
+    case "/api/challenges":
+    case "/api/challenges/mine":
+      return { items: [race], hasNext: false };
+    case "/api/challenges/active-count":
+      return { activeCount: 2, maxActive: 3 };
+    case "/api/challenges/7":
+      return { ...race, stake: "A post-run coffee", maxMembers: 12, crewName: null, currentUserId: userId,
+        hasStarted: true, hasEnded: false, showManage: false, canJoin: false, canLeave: true,
+        liveRunnerCount: 0, members: [member, { ...member, userId: "other", nickname: "Another Endurance Runner", totalKm: "19.50" }] };
+    case "/api/challenges/7/workouts": {
+      const items = Array.from({ length: 5 }, (_, i) => ({ ...workout, id: i + 1, userId, nickname: runner }));
+      const last = { ...workout, id: 6, userId, nickname: "Next Page Runner" };
+      if (!url.searchParams.has("size")) return [...items, last];
+      return url.searchParams.has("cursor")
+        ? { items: [last], nextCursor: null }
+        : { items, nextCursor: "next-page" };
+    }
+    case "/api/workouts":
+    case "/api/workouts/range":
+      return [workout, { ...workout, id: 22, distanceM: 1200 }];
+    case "/api/training-plan":
+      return { vdot: 45, thresholdPaceSec: 292, subTDays: [1, 3], sourceDistanceM: 5000, sourceTimeSec: 1320, weeklyBand: 2, updatedAt: fixedDate.toISOString() };
+    case "/api/training-plan/sessions/weekly":
+      return { completed: 1, planned: 2 };
+    default:
+      return [];
+  }
+}
+
+async function installFixtures(context, locale, unit) {
+  await context.addInitScript(({ apiKey, profile, unit }) => {
+    // Prefer the same local persistence as the app. Only the fixture auth endpoint sees the token.
+    Object.defineProperty(window, "indexedDB", { get: () => undefined });
+    const jwt = btoa(JSON.stringify({ sub: profile.localId, exp: 2_000_000_000, iat: 1_786_000_000 }));
+    localStorage.setItem(`firebase:authUser:${apiKey}:[DEFAULT]`, JSON.stringify({
+      ...profile, uid: profile.localId, providerData: [], apiKey, appName: "[DEFAULT]", isAnonymous: false,
+      stsTokenManager: { accessToken: `fixture.${jwt}.fixture`, refreshToken: "fixture", expirationTime: 2_000_000_000_000 },
+    }));
+    localStorage.setItem("runrace_access_token", "layout-fixture");
+    localStorage.setItem("runrace_auth_uid", profile.localId);
+    localStorage.setItem("runrace_onboarded", "1");
+    localStorage.setItem("runrace_unit", unit);
+  }, { apiKey, profile, unit });
+
+  await context.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.hostname === "identitytoolkit.googleapis.com" && url.pathname.endsWith("accounts:lookup")) {
+      return route.fulfill({ json: { users: [profile] } });
+    }
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname.startsWith("/api/")) {
+      return route.fulfill(route.request().method() === "GET" ? { json: fixture(url, locale) } : { status: 204 });
+    }
+    const pathname = /^\/challenges\/7\/?$/.test(url.pathname) ? "/challenges/view.html" : url.pathname;
+    for (const candidate of [pathname, pathname + ".html", pathname.replace(/\/$/, "") + "/index.html"]) {
+      const path = resolve(output, "." + decodeURIComponent(candidate));
+      if (path.startsWith(output + sep) && existsSync(path) && statSync(path).isFile()) {
+        return route.fulfill({ path });
+      }
+    }
+    return route.fulfill({ status: 404, body: "Missing export fixture" });
+  });
+}
+
+async function visible(locator) {
+  await locator.first().waitFor({ state: "visible" });
+}
+
+async function tapTarget(locator) {
+  await locator.click({ trial: true });
+}
+
+async function checkLayout(page, label, region = "main") {
+  const issues = await page.locator(region).evaluate((root) => {
+    const issues = [];
+    const viewportWidth = document.documentElement.clientWidth;
+    if (document.documentElement.scrollWidth > viewportWidth + 1) {
+      issues.push(`page scrollWidth ${document.documentElement.scrollWidth} > ${viewportWidth}`);
+    }
+    const describe = (element) =>
+      (element.getAttribute("aria-label") || element.textContent?.trim() || element.tagName).slice(0, 75);
+    const controls = [...root.querySelectorAll('a[href], button, input:not([type="hidden"]), select, summary, [role="button"]')]
+      .filter((element) => !element.closest("[inert]") && getComputedStyle(element).visibility === "visible")
+      .map((element) => [element, element.getBoundingClientRect()])
+      .filter(([, rect]) => rect.width > 1 && rect.height > 1);
+    for (const [element, rect] of controls) {
+      if (rect.left < -1 || rect.right > viewportWidth + 1) {
+        issues.push(`control beyond viewport: ${describe(element)} [${Math.round(rect.left)}, ${Math.round(rect.right)}]`);
+      }
+    }
+    for (let i = 0; i < controls.length; i += 1) {
+      const [element, rect] = controls[i];
+      for (const [other, box] of controls.slice(i + 1)) {
+        if (element.contains(other) || other.contains(element)) continue;
+        if (Math.min(rect.right, box.right) - Math.max(rect.left, box.left) > 3 &&
+            Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top) > 3) {
+          issues.push(`overlapping controls: ${describe(element)} / ${describe(other)}`);
+        }
+      }
+    }
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const parent = node.parentElement;
+      if (!node.textContent?.trim() || !parent || parent.closest("script, style, .sr-only, [aria-hidden=true]")) continue;
+      const closedDetails = parent.closest("details:not([open])");
+      if (closedDetails && !closedDetails.querySelector(":scope > summary")?.contains(parent)) continue;
+      if (getComputedStyle(parent).visibility !== "visible") continue;
+      let left = 0;
+      let right = viewportWidth;
+      let truncated = false;
+      for (let ancestor = parent; ancestor && ancestor !== root; ancestor = ancestor.parentElement) {
+        const style = getComputedStyle(ancestor);
+        // Explicit ellipsis and deliberately scrollable carousels convey overflow in the UI.
+        if (style.textOverflow === "ellipsis" || ["auto", "scroll"].includes(style.overflowX)) {
+          truncated = true;
+          break;
+        }
+        if (["hidden", "clip"].includes(style.overflowX)) {
+          const bounds = ancestor.getBoundingClientRect();
+          left = Math.max(left, bounds.left);
+          right = Math.min(right, bounds.right);
+        }
+      }
+      if (truncated) continue;
+      range.selectNodeContents(node);
+      const text = node.textContent.trim().slice(0, 75);
+      for (const rect of range.getClientRects()) {
+        if (rect.width <= 1) continue;
+        if (rect.left < left - 2 || rect.right > right + 2) issues.push(`clipped text: ${text}`);
+        for (const [control, box] of controls) {
+          if (control.contains(parent) || parent.contains(control)) continue;
+          if (Math.min(rect.right, box.right) - Math.max(rect.left, box.left) > 3 &&
+              Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top) > 3) {
+            issues.push(`text over control: ${text} / ${describe(control)}`);
+          }
+        }
+      }
+    }
+    return [...new Set(issues)];
+  });
+  assert.deepEqual(issues, [], label);
+}
+
+for (const locale of Object.keys(copy)) {
+  for (const width of [320, 360, 412]) {
+    test(`${locale} ${width}px authenticated mobile pages`, { timeout: 60_000 }, async () => {
+      const context = await browser.newContext({
+        viewport: { width, height: 800 }, isMobile: true, hasTouch: true,
+        deviceScaleFactor: 1, locale, timezoneId: "Asia/Seoul", serviceWorkers: "block",
+      });
+      try {
+        await installFixtures(context, locale, width === 360 ? "mi" : "km");
+        const page = await context.newPage();
+        await page.clock.setFixedTime(fixedDate);
+        const go = async (path) => {
+          const url = new URL(path, origin);
+          url.searchParams.set("lang", locale);
+          const response = await page.goto(url.toString());
+          assert.equal(response?.status(), 200, path);
+          await page.locator(`html[lang="${locale}"]`).waitFor();
+          assert.equal(await page.evaluate(() => document.documentElement.clientWidth), width);
+          await page.evaluate(() => document.fonts.ready);
+        };
+        const [races, stats, previous, next, calculate, week, more] = copy[locale];
+
+        await go("/");
+        await visible(page.getByText(raceTitle, { exact: true }));
+        await tapTarget(page.locator('main a[href="/workout"]'));
+        await checkLayout(page, "home");
+
+        await go("/challenges");
+        await visible(page.getByRole("heading", { name: races }));
+        await visible(page.getByText(raceTitle, { exact: true }));
+        await tapTarget(page.locator('main a[href="/challenges/7"]').first());
+        await checkLayout(page, "race list");
+
+        await go("/challenges/7");
+        await visible(page.getByText(raceTitle, { exact: true }));
+        await visible(page.locator("main").getByText(runner, { exact: true }));
+        assert.equal(await page.getByText("Next Page Runner", { exact: true }).count(), 0);
+        await page.getByRole("button", { name: more, exact: true }).click();
+        await visible(page.getByText("Next Page Runner", { exact: true }));
+        await checkLayout(page, "race detail");
+
+        await go("/records");
+        await tapTarget(page.getByRole("button", { name: previous }));
+        await tapTarget(page.getByRole("button", { name: next }));
+        await checkLayout(page, "records calendar");
+        const statsButton = page.getByRole("button", { name: stats, exact: true });
+        await statsButton.click();
+        await checkLayout(page, "records stats", "main .fixed.inset-x-0");
+
+        await go("/records/day?date=2026-09-22");
+        await visible(page.locator("main").getByText(width === 360 ? /7\.67/ : /12[.,]35/).first());
+        await checkLayout(page, "records day");
+        await go("/training");
+        await page.locator("main details > summary").first().click();
+        await page.getByRole("button", { name: calculate, exact: true }).click();
+        await visible(page.getByText(week, { exact: true }));
+        await checkLayout(page, "NSM plan");
+        if (locale === "es") assert.doesNotMatch(await page.locator("main").innerText(), /\bRest \d+s\b|\bShort intervals\b/);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+}

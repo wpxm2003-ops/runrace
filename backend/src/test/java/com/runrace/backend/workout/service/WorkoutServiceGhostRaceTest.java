@@ -40,11 +40,9 @@ class WorkoutServiceGhostRaceTest {
 
     UUID userId = UUID.randomUUID();
     AppUser user = mock(AppUser.class);
-    WorkoutSession persisted = mock(WorkoutSession.class);
-    when(persisted.getId()).thenReturn(99L);
     when(userRepository.getRequiredActiveForUpdate(userId)).thenReturn(user);
     when(workoutRepository.findByIdAndUserId(7L, userId)).thenReturn(Optional.empty());
-    when(workoutRepository.save(any(WorkoutSession.class))).thenReturn(persisted);
+    when(workoutRepository.save(any(WorkoutSession.class))).thenAnswer(call -> call.getArgument(0));
 
     WorkoutService service = new WorkoutService(
         workoutRepository,

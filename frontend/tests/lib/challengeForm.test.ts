@@ -9,12 +9,16 @@ import {
   sanitizeTitle,
   truncateToUtf8Bytes,
   utf8ByteLength,
-  toChallengeFormPayload,
-  validateChallengeForm,
-  validateDateWindow,
+  prepareChallengeForm,
+  prepareRaceWindow,
   type ChallengeFormValidationMessages,
   type ChallengeFormValues,
 } from "@/lib/challengeForm";
+
+function validateChallengeForm(form: ChallengeFormValues, msgs: ChallengeFormValidationMessages) {
+  const result = prepareChallengeForm(form, msgs);
+  return result.ok ? null : result.error;
+}
 
 describe("utf8ByteLength / truncateToUtf8Bytes", () => {
   it("ASCII는 1바이트, 한글은 3바이트", () => {
@@ -192,62 +196,55 @@ describe("방금 과거가 된 시작 시각", () => {
     durationTooLong: "durationTooLong",
   };
 
-  function localMinutesFromNow(deltaMin: number): string {
-    const d = new Date();
-    d.setSeconds(0, 0);
-    d.setMinutes(d.getMinutes() + deltaMin);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-      + `T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  }
+  const now = new Date("2026-12-12T12:04:59").getTime();
+  const iso = (local: string) => new Date(local).toISOString();
 
-  it("유예 폭 안이면 통과한다", () => {
-    const out = validateDateWindow(
-      localMinutesFromNow(-2),
-      localMinutesFromNow(600),
-      windowMsgs,
-    );
-    expect(out).toBeNull();
+  it.each(["2026-12-12T11:59", "2026-12-12T12:04"])("유예 경계 안의 시작(%s)은 다음 분으로 보정한다", (start) => {
+    expect(prepareRaceWindow(start, "2026-12-12T13:00", windowMsgs, now)).toEqual({
+      ok: true,
+      payload: { startAt: iso("2026-12-12T12:05"), endAt: iso("2026-12-12T13:00") },
+    });
   });
 
-  it("의도적으로 고른 과거는 그대로 거부한다", () => {
-    const out = validateDateWindow(
-      localMinutesFromNow(-30),
-      localMinutesFromNow(600),
-      windowMsgs,
-    );
-    expect(out).toBe("startTooSoon");
+  it("유예 경계를 벗어나면 거부한다", () => {
+    expect(prepareRaceWindow("2026-12-12T11:58", "2026-12-12T13:00", windowMsgs, now)).toEqual({
+      ok: false, error: "startTooSoon",
+    });
   });
 
-  function payloadStartAt(startAt: string): number {
-    const payload = toChallengeFormPayload(
-      {
-        title: "테스트",
-        goalKm: "5",
-        maxMembers: "10",
-        startAt,
-        endAt: localMinutesFromNow(600),
-        stake: "",
-      },
-      "km",
-    );
-    return new Date(payload.startAt).getTime();
-  }
-
-  /**
-   * 현재 분으로 당기는 것으로는 부족하다 — 12:34:59에 보낸 12:34가 서버에 12:35:00에
-   * 닿으면 RaceRules가 다시 과거로 판정한다. "지금"을 그대로 고른 경우도 같은 이유로
-   * 분 경계에서 깨지므로, 지나거나 현재인 값은 전부 다음 분으로 민다.
-   */
-  it("전송 값은 항상 현재 분보다 뒤다", () => {
-    const nowMs = new Date(localMinutesFromNow(0)).getTime();
-    for (const deltaMin of [-30, -2, 0]) {
-      expect(payloadStartAt(localMinutesFromNow(deltaMin))).toBeGreaterThan(nowMs);
-    }
+  it("보정한 시작과 끝이 같으면 거부한다", () => {
+    expect(prepareRaceWindow("2026-12-12T12:02", "2026-12-12T12:05", windowMsgs, now)).toEqual({
+      ok: false, error: "endAfterStart",
+    });
   });
 
   it("미래로 고른 시작 시각은 건드리지 않는다", () => {
-    const future = localMinutesFromNow(120);
-    expect(payloadStartAt(future)).toBe(new Date(future).getTime());
+    expect(prepareRaceWindow("2026-12-12T12:05", "2026-12-12T13:00", windowMsgs, now)).toEqual({
+      ok: true,
+      payload: { startAt: iso("2026-12-12T12:05"), endAt: iso("2026-12-12T13:00") },
+    });
+  });
+
+  it("정규화된 시작 기준으로 31일을 허용하고 다음 분을 거부한다", () => {
+    const max = new Date(new Date("2026-12-12T12:05").getTime() + 31 * 86_400_000);
+    expect(prepareRaceWindow("2026-12-12T12:02", max.toISOString(), windowMsgs, now).ok).toBe(true);
+    expect(prepareRaceWindow(
+      "2026-12-12T12:02", new Date(max.getTime() + 60_000).toISOString(), windowMsgs, now,
+    )).toEqual({ ok: false, error: "durationTooLong" });
+  });
+
+  it("일반 레이스 요청에 크루와 같은 보정 범위를 담는다", () => {
+    const startAt = "2026-12-12T12:02";
+    const endAt = "2026-12-12T13:00";
+    const race = prepareChallengeForm(
+      { title: "Race", goalKm: "5", maxMembers: "10", startAt, endAt, stake: "" },
+      windowMsgs as ChallengeFormValidationMessages,
+      { unit: "km" },
+      now,
+    );
+    const crew = prepareRaceWindow(startAt, endAt, windowMsgs, now);
+    expect(crew.ok).toBe(true);
+    if (!crew.ok) throw new Error(crew.error);
+    expect(race).toEqual({ ok: true, payload: { ...crew.payload, title: "Race", goalKm: 5, maxMembers: 10, stake: "" } });
   });
 });

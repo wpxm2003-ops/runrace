@@ -5,11 +5,11 @@
  */
 import { useEffect, useRef, useState } from "react";
 import useSWR, { unstable_serialize } from "swr";
-import useSWRInfinite from "swr/infinite";
+import useSWRInfinite, { unstable_serialize as serializeInfinite } from "swr/infinite";
 import { ApiError } from "./apiError";
 import { appMutate, getAppCacheKeys } from "@/lib/swrMutate";
 import type { User } from "firebase/auth";
-import type { ChallengeDetail } from "./types";
+import type { ChallengeDetail, ChallengeWorkoutPage } from "./types";
 import {
   removeChallengeFromListCaches,
   revalidateChallengeInfiniteListCaches,
@@ -19,7 +19,7 @@ import {
   fetchChallengeDetail,
   fetchActiveCount,
   fetchMyChallengesPage,
-  fetchChallengeWorkouts,
+  fetchChallengeWorkoutPage,
   fetchHeadToHead,
   fetchPendingApprovals,
   fetchRejectedApprovals,
@@ -152,11 +152,14 @@ export function clearChallengeDetailCache(challengeId: number) {
   );
 }
 
-/** 레이스 참여자 운동기록 목록(공개분·구성원분)을 갱신한다 (실내러닝 승인 반영 후). */
-export function invalidateChallengeWorkouts(challengeId: number) {
-  return appMutate(
+/** 레이스 참여자 운동기록 목록을 갱신한다 (실내러닝 승인 반영 후). */
+export async function invalidateChallengeWorkouts(challengeId: number) {
+  await appMutate(
     (key) => Array.isArray(key) && key[0] === "challenge" && key[1] === challengeId && key[2] === "workouts",
+    undefined,
+    { revalidate: false },
   );
+  return appMutate(serializeInfinite(challengeWorkoutPageKey(challengeId)));
 }
 
 /** 레이스 경품 목록 — S3 키는 응답에 없다(uid로는 사용자별 캐시 분리만 한다). */
@@ -207,21 +210,35 @@ export function invalidateAfterNicknameChange(userId: string) {
   );
 }
 
-/**
- * 레이스 참여자 운동 목록(GPS·실내) — 누구에게나 같은 공개 응답이라 익명으로 받고 키에 uid가 없다.
- * 가져온(IMPORTED) 기록은 서버가 넣지 않는다. localStorage에는 남기지 않는다(swrCacheProvider —
- * 예전 버전이 저장한 값 정리). isLoading(받는 중)과 빈 목록(기록 없음)을 구분해 돌려준다.
- */
+function challengeWorkoutPageKey(challengeId: number | null) {
+  return (index: number, previous: ChallengeWorkoutPage | null) => {
+    if (challengeId == null || (index > 0 && !previous?.nextCursor)) return null;
+    return ["challenge", challengeId, "workouts", previous?.nextCursor ?? null] as const;
+  };
+}
+
+/** Public GPS/indoor pages. Keep all page caches in memory and load subsequent pages on demand. */
 export function useChallengeWorkouts(challengeId: number | null) {
-  const swr = useSWR(
-    challengeId != null ? (["challenge", challengeId, "workouts"] as const) : null,
-    () => fetchChallengeWorkouts(challengeId!),
-    PRIVATE_RESPONSE_CONFIG,
+  const { data, error, isValidating, size, setSize, mutate } = useSWRInfinite(
+    challengeWorkoutPageKey(challengeId),
+    ([, id, , cursor]) => fetchChallengeWorkoutPage(id, cursor),
+    { ...PRIVATE_RESPONSE_CONFIG, revalidateFirstPage: false },
   );
+  const hasMore = Boolean(data?.at(-1)?.nextCursor);
+  const isLoadingMore = data != null && isValidating && size > data.length;
   return {
-    data: swr.data,
-    error: swr.error,
-    isLoading: swr.data === undefined && swr.error == null,
+    data: data?.flatMap((page) => page.items),
+    error,
+    isLoading: challengeId != null && data === undefined && error == null,
+    isLoadingMore,
+    hasMore,
+    expanded: (data?.length ?? 0) > 1,
+    loadMore: () => {
+      if (!hasMore || isLoadingMore) return;
+      const request = error ? mutate() : setSize(size + 1);
+      void request.catch(() => undefined); // SWR exposes the error so the list can offer a retry.
+    },
+    collapse: () => void setSize(1).catch(() => undefined),
   };
 }
 

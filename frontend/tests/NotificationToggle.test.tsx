@@ -120,8 +120,8 @@ describe("NotificationToggle — denied by the OS", () => {
   });
 
   it("opens the app's OS notification settings on a new APK", async () => {
-    const sync = vi.fn(async () => true);
-    const release = setPushTokenSyncHandler(sync);
+    const sync = vi.fn(async () => "registered" as const);
+    const release = setPushTokenSyncHandler("runner", sync);
     await renderToggle();
     fireEvent.click(screen.getByRole("button", { name: ko.push_settings_open_btn }));
     await settle();
@@ -163,8 +163,8 @@ describe("NotificationToggle — OS can still ask", () => {
   });
 
   it("requests the permission from the switch and registers the token", async () => {
-    const sync = vi.fn(async () => true);
-    const release = setPushTokenSyncHandler(sync);
+    const sync = vi.fn(async () => "registered" as const);
+    const release = setPushTokenSyncHandler("runner", sync);
     mocks.requestPermissions.mockResolvedValue({ receive: "granted" });
     await renderToggle();
     expect(screen.queryByRole("button", { name: ko.push_settings_open_btn })).toBeNull();
@@ -182,16 +182,20 @@ describe("NotificationToggle — OS can still ask", () => {
   });
 
   it("shows the settings button after a permanent denial", async () => {
+    const sync = vi.fn(async () => "registered" as const);
+    const release = setPushTokenSyncHandler("runner", sync);
     mocks.requestPermissions.mockResolvedValue({ receive: "denied" });
     await renderToggle();
     fireEvent.click(screen.getByRole("switch"));
     await settle();
     expect(mocks.track).toHaveBeenCalledWith("push_permission_result", { result: "denied", source: "settings" });
     expect(screen.getByRole("button", { name: ko.push_settings_open_btn })).toBeTruthy();
+    expect(sync).not.toHaveBeenCalled();
+    release();
   });
 
   it("tells the user when the token could not be registered", async () => {
-    const release = setPushTokenSyncHandler(async () => false);
+    const release = setPushTokenSyncHandler("runner", async () => "token_failed");
     mocks.requestPermissions.mockResolvedValue({ receive: "granted" });
     await renderToggle();
     fireEvent.click(screen.getByRole("switch"));
@@ -206,8 +210,8 @@ describe("NotificationToggle — OS can still ask", () => {
 // 서버엔 토큰·수신 ON이 남아 있는데 OS 권한은 아직 없다(prompt).
 describe("NotificationToggle — token registered while the permission was unreadable", () => {
   it("shows OFF while the OS has not granted, and asks for the permission on tap", async () => {
-    const sync = vi.fn(async () => true);
-    const release = setPushTokenSyncHandler(sync);
+    const sync = vi.fn(async () => "registered" as const);
+    const release = setPushTokenSyncHandler("runner", sync);
     mocks.setting = { enabled: true, hasToken: true };
     mocks.checkPermissions.mockResolvedValue({ receive: "prompt" });
     mocks.requestPermissions.mockResolvedValue({ receive: "granted" });
@@ -226,7 +230,8 @@ describe("NotificationToggle — token registered while the permission was unrea
   });
 
   it("turns server delivery on after the grant when it had been switched off", async () => {
-    const release = setPushTokenSyncHandler(async () => true);
+    const sync = vi.fn(async () => "registered" as const);
+    const release = setPushTokenSyncHandler("runner", sync);
     mocks.setting = { enabled: false, hasToken: true };
     mocks.checkPermissions.mockResolvedValue({ receive: "prompt" });
     mocks.requestPermissions.mockResolvedValue({ receive: "granted" });
@@ -236,7 +241,7 @@ describe("NotificationToggle — token registered while the permission was unrea
     fireEvent.click(screen.getByRole("switch"));
     await settle();
     await settle();
-    expect(mocks.setNotificationSetting).toHaveBeenCalledWith(user, true);
+    expect(sync).toHaveBeenCalledWith(true);
     release();
   });
 

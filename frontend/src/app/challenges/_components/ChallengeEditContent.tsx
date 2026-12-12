@@ -115,14 +115,14 @@ export default function ChallengeEditContent() {
   async function onSubmit() {
     if (!user || !id || !loaded) return;
     form.clearFeedback();
-    const validationError = form.validate();
-    if (validationError) {
-      form.setFormError(validationError);
+    const submission = form.prepare();
+    if (!submission.ok) {
+      form.setFormError(submission.error);
       return;
     }
     setSubmitting(true);
     try {
-      await updateChallenge(id, { ...form.getPayload(), pacerPaceSec }, user);
+      await updateChallenge(id, { ...submission.payload, pacerPaceSec }, user);
       if (prizesModified) {
         try {
           await savePrizes(id, prizes, prizeAwardType, user);

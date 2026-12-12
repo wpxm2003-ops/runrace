@@ -18,12 +18,16 @@ import {
 import { useMemo } from "react";
 import { useNativeBack } from "@/lib/useNativeBack";
 import { Card } from "@/app/_components/ui/Card";
+import { SkeletonLines } from "@/app/_components/ui/Skeleton";
 import { MonthlyRecapCard } from "@/app/records/_components/MonthlyRecapCard";
+import { toDisplayError } from "@/lib/api";
 
 type Props = {
   monthItems: WorkoutListItem[];
   yearItems: WorkoutListItem[];
   prevYearItems: WorkoutListItem[];
+  comparisonLoading: boolean;
+  comparisonError: unknown;
   viewYear: number;
   viewMonth: number;
   today: Date;
@@ -35,6 +39,8 @@ export function RecordsStatsPanel({
   monthItems,
   yearItems,
   prevYearItems,
+  comparisonLoading,
+  comparisonError,
   viewYear,
   viewMonth,
   today,
@@ -154,30 +160,36 @@ export function RecordsStatsPanel({
             <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
               {t.stats_month_compare}
             </p>
-            <div className="grid grid-cols-2 gap-2">
-              <CompareCard
-                label={t.stat_distance}
-                prev={formatDistance(cmp.prevDist, unit)}
-                curr={formatDistance(cmp.thisDist, unit)}
-                prevLabel={prevMonthName}
-                currLabel={monthName}
-                delta={distDelta}
-                pct={distPct}
-                noPrev={noPrevDist}
-                noPrevLabel={t.stats_no_prev}
-              />
-              <CompareCard
-                label={t.stats_count_label}
-                prev={t.stats_count_unit(cmp.prevCount)}
-                curr={t.stats_count_unit(cmp.thisCount)}
-                prevLabel={prevMonthName}
-                currLabel={monthName}
-                delta={countDelta}
-                pct={countPct}
-                noPrev={noPrevCount}
-                noPrevLabel={t.stats_no_prev}
-              />
-            </div>
+            {comparisonError ? (
+              <p className="text-sm text-red-600">{toDisplayError(comparisonError)}</p>
+            ) : comparisonLoading ? (
+              <SkeletonLines count={2} />
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <CompareCard
+                  label={t.stat_distance}
+                  prev={formatDistance(cmp.prevDist, unit)}
+                  curr={formatDistance(cmp.thisDist, unit)}
+                  prevLabel={prevMonthName}
+                  currLabel={monthName}
+                  delta={distDelta}
+                  pct={distPct}
+                  noPrev={noPrevDist}
+                  noPrevLabel={t.stats_no_prev}
+                />
+                <CompareCard
+                  label={t.stats_count_label}
+                  prev={t.stats_count_unit(cmp.prevCount)}
+                  curr={t.stats_count_unit(cmp.thisCount)}
+                  prevLabel={prevMonthName}
+                  currLabel={monthName}
+                  delta={countDelta}
+                  pct={countPct}
+                  noPrev={noPrevCount}
+                  noPrevLabel={t.stats_no_prev}
+                />
+              </div>
+            )}
           </Card>
 
           {/* 3. 연속 운동 */}

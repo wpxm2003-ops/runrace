@@ -42,7 +42,12 @@ public final class WorkoutEvents {
    * userId를 라이벌로 등록한 모든 사용자에게 AFTER_COMMIT으로 발송한다.
    * 같은 라이벌 알림은 리스너가 하루 1회로 제한한다.
    */
-  public record WorkoutSavedEvent(UUID userId, String nickname, int distanceM) {}
+  public record WorkoutSavedEvent(UUID userId, String nickname, int distanceM, List<Long> gpsRaceIds) {
+    /** 실내런은 기존대로 저장 시 참여 중인 레이스에 알린다. GPS는 실제 반영된 레이스만 넘긴다. */
+    public WorkoutSavedEvent(UUID userId, String nickname, int distanceM) {
+      this(userId, nickname, distanceM, null);
+    }
+  }
 
   /**
    * 운동 삭제 시 S3 이미지 정리용 이벤트.

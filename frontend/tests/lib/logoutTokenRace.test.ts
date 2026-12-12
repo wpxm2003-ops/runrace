@@ -19,12 +19,14 @@ import { StaleAuthError } from "@/lib/api/apiError";
 import { apiFetch, exchangeFirebaseTokenForJwt, publicFetch, uploadMultipart } from "@/lib/api/client";
 import { reportClientError } from "@/lib/api/errors";
 import { fetchPrizeImageObjectUrl } from "@/lib/api/prizes";
-import { fetchChallengeWorkouts } from "@/lib/api/challenges";
+import { registerDeviceToken } from "@/lib/api/push";
+import { fetchChallengeWorkoutPage, fetchChallengeWorkouts } from "@/lib/api/challenges";
 import { fetchWorkoutShare } from "@/lib/api/workouts";
 import { logout } from "@/lib/auth";
 import {
   currentRegisteredPushToken,
   forgetRegisteredPushToken,
+  queuePushWrite,
   rememberRegisteredPushToken,
 } from "@/lib/pushPermission";
 
@@ -197,13 +199,19 @@ describe("공개 조회는 항상 익명", () => {
   it("저장 JWT(만료 포함)가 있고 Firebase가 실패해도 공개 GPS 공유와 레이스 목록을 토큰 없이 받는다", async () => {
     storeAccessToken("expired-jwt", "user-a");
     state.firebaseAuth.currentUser = { uid: "user-a" };
-    const fetchMock = vi.fn(async (url: string) =>
-      String(url).includes("/share") ? okJson({ workoutType: "GPS" }) : okJson([{ workoutType: "GPS" }]),
-    );
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes("/share")) return okJson({ workoutType: "GPS" });
+      const items = [{ workoutType: "GPS" }];
+      return String(url).includes("size=5") ? okJson({ items, nextCursor: null }) : okJson(items);
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(fetchWorkoutShare(7)).resolves.toEqual({ workoutType: "GPS" });
     await expect(fetchChallengeWorkouts(5)).resolves.toEqual([{ workoutType: "GPS" }]);
+    await expect(fetchChallengeWorkoutPage(5, "prev+position")).resolves.toEqual({
+      items: [{ workoutType: "GPS" }], nextCursor: null,
+    });
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toContain("/workouts?size=5&cursor=prev%2Bposition");
 
     for (const call of fetchMock.mock.calls as unknown as [string, RequestInit][]) {
       expect((call[1].headers as Record<string, string>).Authorization).toBeUndefined();
@@ -344,7 +352,7 @@ describe("로그아웃 시 푸시 토큰 해제", () => {
     storeAccessToken("jwt-a", "user-a");
     state.firebaseAuth.currentUser = userA as unknown as { uid: string };
     state.signOut.mockResolvedValue(undefined);
-    rememberRegisteredPushToken("fcm-1", "android");
+    rememberRegisteredPushToken("fcm-1", "android", userA.uid);
     const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -361,11 +369,36 @@ describe("로그아웃 시 푸시 토큰 해제", () => {
     expect(getAccessToken()).toBeNull();
   });
 
+  it("등록 요청이 진행 중이면 응답 뒤 해제하고 로그아웃한다", async () => {
+    storeAccessToken("jwt-a", "user-a");
+    state.firebaseAuth.currentUser = userA;
+    state.signOut.mockResolvedValue(undefined);
+    const response = deferred<Response>();
+    const fetchMock = vi.fn((_url: string, init: RequestInit) =>
+      init.method === "POST" ? response.promise : Promise.resolve(new Response(null, { status: 204 })),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const post = queuePushWrite(() => registerDeviceToken(userA, "fcm-in-flight", "android"));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const signingOut = logout();
+    expect(state.signOut).not.toHaveBeenCalled();
+    response.resolve(new Response(null, { status: 204 }));
+    await post;
+    await expect(signingOut).resolves.toBe("done");
+    expect(fetchMock.mock.calls.map(([, init]) => init.method)).toEqual(["POST", "DELETE"]);
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1].body))).toEqual({
+      fcmToken: "fcm-in-flight",
+      platform: "android",
+    });
+    expect(currentRegisteredPushToken()).toBeNull();
+  });
+
   it("해제가 실패해도 로그아웃은 끝난다", async () => {
     storeAccessToken("jwt-a", "user-a");
     state.firebaseAuth.currentUser = userA as unknown as { uid: string };
     state.signOut.mockResolvedValue(undefined);
-    rememberRegisteredPushToken("fcm-1", "android");
+    rememberRegisteredPushToken("fcm-1", "android", userA.uid);
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("network down"); }));
 
     await expect(logout()).resolves.toBe("done");

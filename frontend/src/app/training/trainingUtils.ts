@@ -61,13 +61,18 @@ export function volumeBandLabel(band: NsmVolumeBand, t: Translations): string {
 export function sessionLabel(
   session: NsmSession,
   t: Translations,
-): { title: string; sub: string; tag: string } {
-  if (session.kind === "EASY") return { title: t.nsm_easy_title, sub: t.nsm_easy_sub, tag: "EASY" };
-  if (session.kind === "LONGRUN") return { title: t.nsm_longrun_title, sub: t.nsm_longrun_sub, tag: "LONG RUN" };
-  const name = session.kind === "SHORT" ? "Short" : session.kind === "MEDIUM" ? "Medium" : "Long";
-  const title = `${name} — ${session.reps} × ${session.repAmount}${session.repUnit}`;
+  locale: string,
+): { title: string; sub: string } {
+  if (session.kind === "EASY") return { title: t.nsm_easy_title, sub: t.nsm_easy_sub };
+  if (session.kind === "LONGRUN") return { title: t.nsm_longrun_title, sub: t.nsm_longrun_sub };
+  const name = session.kind === "SHORT"
+    ? t.nsm_interval_short
+    : session.kind === "MEDIUM" ? t.nsm_interval_medium : t.nsm_interval_long;
+  const title = session.reps != null && session.repAmount != null && session.repUnit
+    ? `${name} · ${session.reps} × ${t.nsm_rep_amount(session.repAmount, session.repUnit, locale)}`
+    : name;
   const sub = session.targetPaceSec
     ? t.nsm_session_sub(formatPaceSec(session.targetPaceSec), session.restSec ?? 0)
     : "";
-  return { title, sub, tag: "sub-T" };
+  return { title, sub };
 }

@@ -46,22 +46,22 @@ class WorkoutServiceVoteTest {
 
   @Test
   void 대기중인_승인이_없으면_예외() {
-    when(challengeWorkoutRepository.findAllByWorkoutSessionIdForUpdate(WORKOUT_ID))
-        .thenReturn(List.of());
-    assertThrows(ApiException.class, () -> service.vote(principal, WORKOUT_ID, true));
+    assertEquals("no_pending_approval",
+        assertThrows(ApiException.class, () -> service.vote(principal, WORKOUT_ID, true)).code());
   }
 
   @Test
   void 투표권이_없으면_예외() {
-    when(challengeWorkoutRepository.findAllByWorkoutSessionIdForUpdate(WORKOUT_ID))
-        .thenReturn(List.of(pendingCw()));
-    when(indoorRunApprovalRepository.findByChallengeWorkoutIdAndVoterId(1L, principal.userId()))
-        .thenReturn(Optional.empty());
-    assertThrows(ApiException.class, () -> service.vote(principal, WORKOUT_ID, true));
+    when(challengeWorkoutRepository.existsByWorkoutSessionIdAndApprovalStatus(WORKOUT_ID, ApprovalStatus.PENDING))
+        .thenReturn(true);
+    assertEquals("not_a_voter",
+        assertThrows(ApiException.class, () -> service.vote(principal, WORKOUT_ID, true)).code());
+    verify(challengeWorkoutRepository, never()).findAllByWorkoutSessionIdForUpdate(WORKOUT_ID);
   }
 
   @Test
   void 이미_투표했으면_예외() {
+    allowVoting();
     when(challengeWorkoutRepository.findAllByWorkoutSessionIdForUpdate(WORKOUT_ID))
         .thenReturn(List.of(pendingCw()));
     when(indoorRunApprovalRepository.findByChallengeWorkoutIdAndVoterId(1L, principal.userId()))
@@ -71,6 +71,7 @@ class WorkoutServiceVoteTest {
 
   @Test
   void 거부하면_REJECTED_전이_거리반영_없음() {
+    allowVoting();
     ChallengeWorkout cw = pendingCw();
     IndoorRunApproval vote = myVote(null);
     when(challengeWorkoutRepository.findAllByWorkoutSessionIdForUpdate(WORKOUT_ID))
@@ -89,6 +90,7 @@ class WorkoutServiceVoteTest {
 
   @Test
   void 승인했지만_전원승인_아니면_반영_없음() {
+    allowVoting();
     ChallengeWorkout cw = pendingCw();
     when(challengeWorkoutRepository.findAllByWorkoutSessionIdForUpdate(WORKOUT_ID))
         .thenReturn(List.of(cw));
@@ -103,6 +105,7 @@ class WorkoutServiceVoteTest {
 
   @Test
   void 전원승인_충족시_거리반영_위임() {
+    allowVoting();
     ChallengeWorkout cw = pendingCw();
     when(challengeWorkoutRepository.findAllByWorkoutSessionIdForUpdate(WORKOUT_ID))
         .thenReturn(List.of(cw));
@@ -117,6 +120,7 @@ class WorkoutServiceVoteTest {
 
   @Test
   void 조회는_잠금_버전을_쓴다() {
+    allowVoting();
     ChallengeWorkout cw = pendingCw();
     when(challengeWorkoutRepository.findAllByWorkoutSessionIdForUpdate(WORKOUT_ID))
         .thenReturn(List.of(cw));
@@ -126,6 +130,12 @@ class WorkoutServiceVoteTest {
 
     service.vote(principal, WORKOUT_ID, true);
 
-    verify(challengeWorkoutRepository).findAllByWorkoutSessionIdForUpdate(WORKOUT_ID);
+    var ordered = org.mockito.Mockito.inOrder(indoorApprovalService, challengeWorkoutRepository);
+    ordered.verify(indoorApprovalService).lockRacesForVote(principal.userId(), WORKOUT_ID);
+    ordered.verify(challengeWorkoutRepository).findAllByWorkoutSessionIdForUpdate(WORKOUT_ID);
+  }
+
+  private void allowVoting() {
+    when(indoorApprovalService.lockRacesForVote(principal.userId(), WORKOUT_ID)).thenReturn(true);
   }
 }

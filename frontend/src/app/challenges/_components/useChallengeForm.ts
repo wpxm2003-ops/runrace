@@ -7,11 +7,9 @@ import {
   defaultEndAtAfterStart,
   minStartAtLocal,
   plusDaysLocal,
+  prepareChallengeForm,
   sanitizeStake,
   sanitizeTitle,
-  toChallengeFormPayload,
-  validateChallengeForm,
-  type ChallengeFormPayload,
   type ChallengeFormValidationMessages,
   type ChallengeFormValues,
   type ValidateChallengeFormOptions,
@@ -153,13 +151,9 @@ export function useChallengeForm({
     [hints.noSpecial, hints.stakeMax, clearErrors],
   );
 
-  const validate = useCallback((): string | null => {
-    return validateChallengeForm(values, validationMsgs, { ...validateOptions, unit });
+  const prepare = useCallback(() => {
+    return prepareChallengeForm(values, validationMsgs, { ...validateOptions, unit });
   }, [values, validationMsgs, validateOptions, unit]);
-
-  const getPayload = useCallback((): ChallengeFormPayload => {
-    return toChallengeFormPayload(values, unit);
-  }, [values, unit]);
 
   return {
     values,
@@ -174,8 +168,7 @@ export function useChallengeForm({
     onStartAtChange,
     onEndAtChange,
     onStakeChange,
-    validate,
-    getPayload,
+    prepare,
   };
 }
 

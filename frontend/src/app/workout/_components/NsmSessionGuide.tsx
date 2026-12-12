@@ -47,7 +47,7 @@ export function NsmSessionGuide({
   distanceM: number;
   elapsedSec: number;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const reps = session.reps ?? 1;
   const targetM = repTargetMeters(session);
   const targetSec = repTargetSeconds(session);
@@ -137,8 +137,10 @@ export function NsmSessionGuide({
       <div className="mb-3 rounded-xl border border-zinc-900 bg-zinc-900 p-3 text-white">
         <div className="text-xs text-zinc-400">{t.nsm_guide_label}</div>
         <div className="mt-0.5 text-sm font-semibold">
-          {t.nsm_guide_reps(reps)} {session.repAmount}
-          {session.repUnit} × {t.nsm_session_sub(formatPaceSec(targetPace), restSec)}
+          {session.repAmount != null && session.repUnit
+            ? `${t.nsm_guide_reps(reps)} ${t.nsm_rep_amount(session.repAmount, session.repUnit, locale)} · `
+            : null}
+          {t.nsm_session_sub(formatPaceSec(targetPace), restSec)}
         </div>
         <button
           type="button"

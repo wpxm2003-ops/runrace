@@ -1,4 +1,5 @@
 import { Capacitor } from "@capacitor/core";
+import { isLoggingOut } from "./accessToken";
 
 /**
  * 화면이 판단에 쓰는 알림 권한 상태.
@@ -19,10 +20,11 @@ export type NotificationPermissionState = "granted" | "prompt" | "denied" | "uns
  */
 export function normalizeNotificationPermission(
   receive: string | null | undefined,
-): Exclude<NotificationPermissionState, "unsupported" | "unknown"> {
+): Exclude<NotificationPermissionState, "unsupported"> {
   if (receive === "granted") return "granted";
   if (receive === "denied") return "denied";
-  return "prompt";
+  if (receive === "prompt" || receive === "prompt-with-rationale") return "prompt";
+  return "unknown";
 }
 
 /**
@@ -39,27 +41,35 @@ function messagingModule() {
 function permissionFromResult(
   result: { receive?: string | null } | null | undefined,
 ): Exclude<NotificationPermissionState, "unsupported"> {
-  if (!result?.receive) return "unknown";
-  return normalizeNotificationPermission(result.receive);
+  return normalizeNotificationPermission(result?.receive);
 }
 
 /** 현재 알림 권한 상태를 조회한다. OS 팝업을 띄우지 않는다. */
 export async function checkNotificationPermission(): Promise<NotificationPermissionState> {
   if (!Capacitor.isNativePlatform()) return "unsupported";
-  const { FirebaseMessaging } = await messagingModule();
-  return permissionFromResult(await FirebaseMessaging.checkPermissions());
+  try {
+    const { FirebaseMessaging } = await messagingModule();
+    return permissionFromResult(await FirebaseMessaging.checkPermissions());
+  } catch {
+    return "unknown";
+  }
 }
 
 /**
  * OS 알림 권한 팝업을 띄운다. 사용자가 "알림 받기"·토글을 누른 직후에만 호출한다.
  * 거부하면 OS가 다시 물을 수 있는지에 따라 prompt 또는 denied를 돌려준다.
- * 권한을 읽지 못하는 빌드(unknown)에서는 요청이 영원히 멈추므로 요청하지 않고 unknown을 돌려준다.
+ * 현재 권한을 확인해 OS가 물어볼 수 있을 때만 요청한다.
  */
-export async function requestNotificationPermission(): Promise<NotificationPermissionState> {
-  if (!Capacitor.isNativePlatform()) return "unsupported";
-  const { FirebaseMessaging } = await messagingModule();
-  if (permissionFromResult(await FirebaseMessaging.checkPermissions()) === "unknown") return "unknown";
-  return permissionFromResult(await FirebaseMessaging.requestPermissions());
+export async function requestNotificationPermission(
+  permission: NotificationPermissionState,
+): Promise<NotificationPermissionState> {
+  if (permission !== "prompt") return permission;
+  try {
+    const { FirebaseMessaging } = await messagingModule();
+    return permissionFromResult(await FirebaseMessaging.requestPermissions());
+  } catch {
+    return "unknown";
+  }
 }
 
 /** 토큰을 등록해도 되는 상태 — FCM 토큰은 알림 권한 없이도 받을 수 있다. */
@@ -67,40 +77,61 @@ export function canRegisterPushToken(state: NotificationPermissionState): boolea
   return state === "granted" || state === "unknown";
 }
 
-/** push_permission_result 이벤트 값 — OS 팝업 결과를 허용/거부 둘로 나눈다. */
-export function permissionResultLabel(state: NotificationPermissionState): "granted" | "denied" {
-  return state === "granted" ? "granted" : "denied";
+/** OS 응답을 기록한다. 확인 불가는 사용자 거부와 구분한다. */
+export function permissionResultLabel(
+  state: NotificationPermissionState,
+): "granted" | "denied" | "unknown" {
+  if (state === "granted") return "granted";
+  return state === "unsupported" || state === "unknown" ? "unknown" : "denied";
 }
 
-// ── FCM 토큰 동기화 연결 ──────────────────────────────────────────
-// 토큰 취득·서버 등록·tokenReceived 리스너는 FcmBootstrap 한곳이 맡는다(기존 경로).
-// 권한을 막 허용한 화면은 이 연결로 FcmBootstrap에 동기화를 요청하고, 등록이 끝나면 알림을 받는다.
+export type PushTokenSyncResult = "registered" | "inactive" | "token_failed" | "network_failed";
 
-type TokenSyncHandler = (enableNotifications: boolean) => Promise<boolean>;
+type TokenSyncHandler = (enableNotifications: boolean) => Promise<PushTokenSyncResult>;
 
-let tokenSyncHandler: TokenSyncHandler | null = null;
+let activeSync: { uid: string; handler: TokenSyncHandler } | null = null;
+let syncPaused = false;
 const tokenRegisteredListeners = new Set<() => void>();
 
-/** FcmBootstrap이 로그인 중에 토큰 동기화 함수를 건다. 반환값으로 해제한다. */
-export function setPushTokenSyncHandler(handler: TokenSyncHandler): () => void {
-  tokenSyncHandler = handler;
+/** FcmBootstrap이 로그인 계정마다 토큰 동기화 함수를 등록한다. */
+export function setPushTokenSyncHandler(uid: string, handler: TokenSyncHandler): () => void {
+  const registration = { uid, handler };
+  activeSync = registration;
   return () => {
-    if (tokenSyncHandler === handler) tokenSyncHandler = null;
+    if (activeSync === registration) activeSync = null;
   };
 }
 
-/**
- * 토큰을 지금 등록하도록 요청한다. 등록(또는 이미 등록됨)이면 true,
- * 로그아웃 상태·권한 없음·FCM 실패면 false.
- */
-export async function requestPushTokenSync({ enableNotifications = false } = {}): Promise<boolean> {
-  const handler = tokenSyncHandler;
-  if (!handler) return false;
-  try {
-    return await handler(enableNotifications);
-  } catch {
-    return false;
-  }
+export function pushSyncIsCurrent(uid: string): boolean {
+  return !syncPaused && !isLoggingOut() && activeSync?.uid === uid;
+}
+
+export async function requestPushTokenSync(
+  uid: string,
+  permission: "granted" | "unknown",
+  enableNotifications = false,
+): Promise<PushTokenSyncResult> {
+  const sync = activeSync;
+  if (!sync || !pushSyncIsCurrent(uid)) return "inactive";
+  const result = await sync.handler(permission === "granted" && enableNotifications);
+  return activeSync === sync && pushSyncIsCurrent(uid) ? result : "inactive";
+}
+
+/** 계정 변경 시 이전 등록 응답을 기다린 뒤 새 계정의 토큰 소유권을 저장한다. */
+let pendingWrite: Promise<unknown> | null = null;
+
+export function queuePushWrite<T>(write: () => Promise<T>): Promise<T> {
+  const result = pendingWrite ? pendingWrite.catch(() => {}).then(write) : write();
+  const queued = result.finally(() => {
+    if (pendingWrite === queued) pendingWrite = null;
+  });
+  pendingWrite = queued;
+  return queued;
+}
+
+export function pausePushTokenSync(): { pending: Promise<unknown> | null; resume: () => void } {
+  syncPaused = true;
+  return { pending: pendingWrite, resume: () => { syncPaused = false; } };
 }
 
 /** 서버에 토큰이 등록될 때마다 호출된다(알림 설정 화면 새로고침용). 반환값으로 해제한다. */
@@ -122,14 +153,15 @@ export function notifyPushTokenRegistered(): void {
 }
 
 /** 이 기기에서 마지막으로 서버에 등록한 푸시 토큰. 로그아웃 때 등록을 해제하는 데 쓴다(메모리 전용). */
-export type RegisteredPushToken = { token: string; platform: string };
+export type RegisteredPushToken = { token: string; platform: string; uid: string };
 let registeredPushToken: RegisteredPushToken | null = null;
 
-export function rememberRegisteredPushToken(token: string, platform: string): void {
-  registeredPushToken = { token, platform };
+export function rememberRegisteredPushToken(token: string, platform: string, uid: string): void {
+  registeredPushToken = { token, platform, uid };
 }
 
-export function currentRegisteredPushToken(): RegisteredPushToken | null {
+export function currentRegisteredPushToken(uid?: string): RegisteredPushToken | null {
+  if (uid && registeredPushToken?.uid !== uid) return null;
   return registeredPushToken;
 }
 

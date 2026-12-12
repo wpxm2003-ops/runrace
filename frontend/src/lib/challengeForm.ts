@@ -17,11 +17,6 @@ export function minStartAtLocal(): string {
   return formatLocalDateTime(d);
 }
 
-/** datetime-local → ISO (API 전송용) */
-export function localDatetimeToIso(local: string): string {
-  return new Date(local).toISOString();
-}
-
 /** datetime-local 문자열에 일수를 더한다(음수 가능). 입력칸 min/max 계산용. */
 export function plusDaysLocal(local: string, days: number): string {
   const d = new Date(local);
@@ -186,78 +181,46 @@ export type DateWindowMessages = {
   durationTooLong: string;
 };
 
-/**
- * "지금 시작"으로 채워진 시작 시각이 폼을 작성하는 사이 과거가 되는 것을 허용하는 폭.
- *
- * <p>추천 레이스 카드는 시작 시각을 선택 순간의 분으로 채운다. 제목을 고치는 동안 분이
- * 넘어가면 그 값이 곧바로 "과거 시작"이 돼 생성이 거부됐다 — 평균적으로 절반은 걸린다.
- * 이 폭 안의 시작 시각은 "지금"으로 보고 {@link toChallengeFormPayload}에서 현재 분으로
- * 당겨 보낸다(백엔드 RaceRules도 과거 시작을 거부하므로 값 자체를 바로잡아야 한다).
- * 사용자가 의도적으로 과거를 고른 경우는 이 폭을 넘으므로 그대로 오류가 난다.
- */
+/** 폼을 작성하는 사이 과거가 된 시작 시각을 보정하는 유예 범위. */
 export const START_AT_GRACE_MS = 5 * 60_000;
 
-/**
- * 이미 지난(또는 지금인) 시작 시각을 다음 분으로 민다. 미래 값은 그대로 둔다.
- *
- * <p>현재 분으로 당기는 것으로는 부족하다 — `12:34:59`에 보낸 `12:34`가 서버에
- * `12:35:00`에 닿으면 RaceRules가 다시 과거로 판정해 `invalid_start_at`을 낸다.
- * 같은 이유로 사용자가 "지금"을 그대로 고른 경우도 분 경계에서 깨진다. 다음 분으로
- * 밀면 왕복에 60초의 여유가 생겨 양쪽 경계가 모두 닫힌다.
- *
- * <p>유예 폭 판정은 {@link validateDateWindow}가 맡는다 — 여기서 다시 폭을 보면
- * 검증 통과 후 폭을 넘긴 찰나에 원본이 그대로 전송되는 구간이 생긴다. 이 함수는
- * 검증을 통과한 값에만 쓰이므로 조건 없이 민다.
- *
- * <p>시작된 레이스는 백엔드 `ensureNotStarted`가 수정을 막으므로, 편집 경로의
- * 시작 시각은 항상 미래다 — 이 밀기가 진행 중인 레이스를 건드리지 않는다.
- */
-function ensureStartAtNotPast(startAt: string): string {
-  const startMs = new Date(startAt).getTime();
-  if (!Number.isFinite(startMs)) return startAt;
-  const nowFloor = new Date();
-  nowFloor.setSeconds(0, 0);
-  nowFloor.setMilliseconds(0);
-  if (startMs > nowFloor.getTime()) return startAt;
-  nowFloor.setMinutes(nowFloor.getMinutes() + 1);
-  return formatLocalDateTime(nowFloor);
-}
+type FormResult<T> = { ok: true; payload: T } | { ok: false; error: string };
 
 /**
- * 시작/종료일시(datetime-local 문자열) 검증 — 레이스 등록·크루 대항전이 공유한다.
- * 과거 시작 금지(분 단위 절삭 비교, {@link START_AT_GRACE_MS} 폭은 허용),
- * 종료는 시작 이후, 최대 기간 이내(백엔드 RaceRules와 동일 규칙).
+ * 일반·크루 레이스에 전송할 날짜 범위. 같은 시각으로 보정하고 보정된 값으로 기간을 검증한다.
  */
-export function validateDateWindow(
+export function prepareRaceWindow(
   startAt: string,
   endAt: string,
   msgs: DateWindowMessages,
-): string | null {
-  if (!startAt) return msgs.startRequired;
-  if (!endAt) return msgs.endRequired;
-
+  nowMs = Date.now(),
+): FormResult<{ startAt: string; endAt: string }> {
+  if (!startAt) return { ok: false, error: msgs.startRequired };
+  if (!endAt) return { ok: false, error: msgs.endRequired };
   const startMs = new Date(startAt).getTime();
   const endMs = new Date(endAt).getTime();
-  const nowFloor = new Date();
-  nowFloor.setSeconds(0, 0);
-  nowFloor.setMilliseconds(0);
+  if (!Number.isFinite(startMs)) return { ok: false, error: msgs.startRequired };
+  if (!Number.isFinite(endMs)) return { ok: false, error: msgs.endRequired };
 
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) {
-    return msgs.startRequired;
+  const nowMinute = Math.floor(nowMs / 60_000) * 60_000;
+  if (nowMinute - startMs > START_AT_GRACE_MS) {
+    return { ok: false, error: msgs.startTooSoon };
   }
-  if (nowFloor.getTime() - startMs > START_AT_GRACE_MS) {
-    return msgs.startTooSoon;
-  }
-  // 범위 검사는 실제로 전송될 시작 시각으로 해야 한다 — 당겨진 값과 검증이 갈리면
-  // 화면은 통과했는데 백엔드가 invalid_date_range로 거부하는 구멍이 생긴다.
-  const effectiveStartMs = new Date(ensureStartAtNotPast(startAt)).getTime();
+  // 지난 시작 시각은 다음 분으로 넘겨 전송 중 분 경계가 지나도 서버에서 유효하게 한다.
+  const effectiveStartMs = startMs <= nowMs ? nowMinute + 60_000 : startMs;
   if (endMs <= effectiveStartMs) {
-    return msgs.endAfterStart;
+    return { ok: false, error: msgs.endAfterStart };
   }
   if (endMs - effectiveStartMs > MAX_RACE_DURATION_MS) {
-    return msgs.durationTooLong;
+    return { ok: false, error: msgs.durationTooLong };
   }
-  return null;
+  return {
+    ok: true,
+    payload: {
+      startAt: new Date(effectiveStartMs).toISOString(),
+      endAt: new Date(endMs).toISOString(),
+    },
+  };
 }
 
 export type ValidateChallengeFormOptions = {
@@ -266,41 +229,6 @@ export type ValidateChallengeFormOptions = {
   /** 목표 입력 단위(목표를 km로 환산해 범위 검증) */
   unit?: DistanceUnit;
 };
-
-export function validateChallengeForm(
-  form: ChallengeFormValues,
-  msgs: ChallengeFormValidationMessages,
-  options?: ValidateChallengeFormOptions,
-): string | null {
-  const minMembers = options?.minMembers ?? 1;
-  const title = form.title.trim();
-  if (!title) return msgs.titleRequired;
-  if (!isTitleAllowed(title)) return msgs.titleSpecial;
-  if (utf8ByteLength(title) > TITLE_MAX_BYTES) return msgs.titleMax;
-
-  if (!form.goalKm.trim()) return msgs.goalRequired;
-  const goalKm = goalKmFromInput(form.goalKm, options?.unit ?? "km");
-  if (!Number.isFinite(goalKm) || goalKm <= 0 || goalKm > MAX_GOAL_KM) {
-    return msgs.goalRange;
-  }
-
-  if (!form.maxMembers.trim()) return msgs.membersRequired;
-  const max = parseInt(form.maxMembers, 10);
-  if (!Number.isFinite(max) || max < minMembers || max > MAX_MEMBERS) {
-    return msgs.membersRange;
-  }
-
-  const dateError = validateDateWindow(form.startAt, form.endAt, msgs);
-  if (dateError) return dateError;
-
-  if (form.stake.trim()) {
-    const stake = form.stake.trim();
-    if (!isStakeAllowed(stake)) return msgs.stakeSpecial;
-    if (stake.length > STAKE_MAX_CHARS) return msgs.stakeTooLong;
-  }
-
-  return null;
-}
 
 export type ChallengeFormPayload = {
   title: string;
@@ -311,18 +239,38 @@ export type ChallengeFormPayload = {
   stake: string;
 };
 
-export function toChallengeFormPayload(
+export function prepareChallengeForm(
   form: ChallengeFormValues,
-  unit: DistanceUnit,
-): ChallengeFormPayload {
+  msgs: ChallengeFormValidationMessages,
+  options?: ValidateChallengeFormOptions,
+  nowMs = Date.now(),
+): FormResult<ChallengeFormPayload> {
+  const minMembers = options?.minMembers ?? 1;
+  const title = form.title.trim();
+  if (!title) return { ok: false, error: msgs.titleRequired };
+  if (!isTitleAllowed(title)) return { ok: false, error: msgs.titleSpecial };
+  if (utf8ByteLength(title) > TITLE_MAX_BYTES) return { ok: false, error: msgs.titleMax };
+
+  if (!form.goalKm.trim()) return { ok: false, error: msgs.goalRequired };
+  const goalKm = goalKmFromInput(form.goalKm, options?.unit ?? "km");
+  if (!Number.isFinite(goalKm) || goalKm <= 0 || goalKm > MAX_GOAL_KM) {
+    return { ok: false, error: msgs.goalRange };
+  }
+
+  if (!form.maxMembers.trim()) return { ok: false, error: msgs.membersRequired };
+  const max = parseInt(form.maxMembers, 10);
+  if (!Number.isFinite(max) || max < minMembers || max > MAX_MEMBERS) {
+    return { ok: false, error: msgs.membersRange };
+  }
+
+  const window = prepareRaceWindow(form.startAt, form.endAt, msgs, nowMs);
+  if (!window.ok) return window;
+
+  const stake = form.stake.trim();
+  if (!isStakeAllowed(stake)) return { ok: false, error: msgs.stakeSpecial };
+  if (stake.length > STAKE_MAX_CHARS) return { ok: false, error: msgs.stakeTooLong };
   return {
-    title: form.title.trim(),
-    goalKm: goalKmFromInput(form.goalKm, unit),
-    maxMembers: parseInt(form.maxMembers, 10),
-    // 방금 과거가 된 "지금 시작"은 현재 분으로 당겨 보낸다 — 백엔드 RaceRules도
-    // 과거 시작을 거부하므로 검증만 완화하면 실패 지점이 서버로 옮겨갈 뿐이다.
-    startAt: localDatetimeToIso(ensureStartAtNotPast(form.startAt)),
-    endAt: localDatetimeToIso(form.endAt),
-    stake: form.stake.trim(),
+    ok: true,
+    payload: { title, goalKm, maxMembers: max, ...window.payload, stake },
   };
 }

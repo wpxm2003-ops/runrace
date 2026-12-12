@@ -11,11 +11,12 @@ import com.runrace.backend.common.Distance;
 import com.runrace.backend.event.ChallengeEvents.MilestoneReachedEvent;
 import com.runrace.backend.event.ChallengeEvents.RankOvertakeEvent;
 import com.runrace.backend.user.domain.AppUser;
-import com.runrace.backend.user.repository.AppUserRepository;
-import com.runrace.backend.workout.repository.WorkoutSessionRepository;
+import com.runrace.backend.workout.domain.WorkoutSession;
+import com.runrace.backend.workout.domain.WorkoutType;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -23,6 +24,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -40,11 +42,9 @@ public class ChallengeProgressService {
   /** 달성률 마일스톤 알림 임계값(%). */
   private static final int[] MILESTONE_PERCENTS = {50};
 
-  private final AppUserRepository appUserRepository;
   private final ChallengeRepository challengeRepository;
   private final ChallengeMemberRepository challengeMemberRepository;
   private final ChallengeWorkoutRepository challengeWorkoutRepository;
-  private final WorkoutSessionRepository workoutSessionRepository;
   private final ApplicationEventPublisher eventPublisher;
   private final ChallengeLifecycleService challengeLifecycleService;
   private final RaceFinalizationService raceFinalization;
@@ -68,20 +68,49 @@ public class ChallengeProgressService {
   }
 
   /**
-   * 운동 기록 저장 시 호출. 사용자가 현재 참여 중인 진행 레이스의 total_km을 distanceM만큼 증가시킨다.
-   * - 레이스 기간(startAt ~ endAt) 안에 있고 아직 승자가 없는 레이스만 대상으로 한다.
-   * - 목표 달성 시 완주 처리 및 승자 확정까지 함께 수행한다.
+   * 운동 종료 시각 기준으로 GPS 거리를 반영한다. 마감 직후에는 기존 생명주기 배치 주기 안에
+   * 도착했고 아직 결과가 확정되지 않은 레이스만 받는다. 완료 순서는 기존대로 서버 반영 순서다.
+   * 반환값은 실제 반영된 레이스 ID이며 운동 저장 푸시가 다른 회차로 가는 것을 막는 데 쓴다.
    */
   @Transactional
-  public void applyWorkoutDistance(UUID userId, long workoutSessionId, int distanceM) {
-    if (distanceM <= 0) return;
-    BigDecimal distanceKm = Distance.toKm(distanceM);
-    OffsetDateTime now = OffsetDateTime.now();
+  public List<Long> applyGpsWorkout(WorkoutSession session) {
+    int distanceM = session.getDistanceM();
+    if (distanceM <= 0) return List.of();
+    UUID userId = session.getUser().getId();
+    OffsetDateTime startedAt = session.getStartedAt();
+    OffsetDateTime endedAt = session.getEndedAt();
+    OffsetDateTime receivedAt = session.getCreatedAt();
+    OffsetDateTime earliestPendingEndAt =
+        receivedAt.minus(ChallengeScheduler.LIFECYCLE_SWEEP_INTERVAL_MS, ChronoUnit.MILLIS);
+    List<Long> challengeIds = challengeMemberRepository.findGpsScoringChallengeIds(
+        userId, startedAt, endedAt, receivedAt, earliestPendingEndAt);
+    if (challengeIds.isEmpty()) return List.of();
 
-    forEachActiveChallengeMember(userId, now, (member, allMembers) -> {
-      applyDistanceToMemberWithContext(member, distanceKm, now, allMembers);
-      recordWorkoutLink(member.getChallenge(), workoutSessionId, userId, distanceM, now);
-    });
+    // 종료 확정·경품 조회와 동일한 레이스 잠금을 먼저 잡고, 잠금 대기 중 끝난 레이스를 다시 거른다.
+    challengeRepository.findAllByIdsForUpdate(challengeIds);
+    List<ChallengeMember> eligible = challengeMemberRepository.findGpsScoringMembers(
+        userId, startedAt, endedAt, receivedAt, earliestPendingEndAt, challengeIds);
+    OffsetDateTime appliedAt = OffsetDateTime.now();
+    BigDecimal distanceKm = Distance.toKm(distanceM);
+    List<Long> appliedIds = new ArrayList<>();
+    for (ActiveMembership race : loadRosters(eligible, challengeIds, appliedAt)) {
+      ChallengeMember member = race.member();
+      Challenge challenge = member.getChallenge();
+      if (challengeWorkoutRepository.existsByChallengeIdAndWorkoutSessionId(
+          challenge.getId(), session.getId())) continue;
+
+      applyDistanceToMemberWithContext(
+          member, distanceKm, appliedAt, race.allMembers(), !ChallengeService.isEnded(challenge, appliedAt));
+      challengeWorkoutRepository.save(ChallengeWorkout.builder()
+          .challenge(challenge)
+          .workoutSession(session)
+          .user(member.getUser())
+          .appliedDistanceM(distanceM)
+          .createdAt(receivedAt)
+          .build());
+      appliedIds.add(challenge.getId());
+    }
+    return List.copyOf(appliedIds);
   }
 
   /**
@@ -89,8 +118,7 @@ public class ChallengeProgressService {
    * - 관련 레이스의 전체 멤버를 단일 쿼리로 사전 로드해 루프 내 N+1을 방지하고, {@code body}에 함께 넘긴다.
    * - 페이서 없이 방장 혼자인 레이스는 삭제({@link ChallengeLifecycleService#deleteIfSolo})하고 건너뛴다.
    *   페이서가 붙은 1인 레이스는 그대로 진행한다.
-   * GPS 운동 반영·실내러닝 승인 생성이 공통으로 사용한다(헬스 동기화 경로는 현재 휴면 —
-   * FitnessController가 비활성이라 도달하지 않는다).
+   * 실내러닝·가져온 운동의 승인 생성에서 사용한다.
    * 호출 측의 (읽기 전용이 아닌) 트랜잭션 안에서 실행되는 것을 전제로 한다.
    */
   public void forEachActiveChallengeMember(
@@ -126,6 +154,11 @@ public class ChallengeProgressService {
     // 이 활성 조회가 자연스럽게 걸러낸다.
     List<ChallengeMember> activeMembers =
         challengeMemberRepository.findAllActiveForUser(userId, now);
+    return loadRosters(activeMembers, challengeIds, now);
+  }
+
+  private List<ActiveMembership> loadRosters(
+      List<ChallengeMember> activeMembers, List<Long> challengeIds, OffsetDateTime now) {
     if (activeMembers.isEmpty()) return List.of();
 
     // N+1 방지: 관련 챌린지 전체 멤버를 단일 쿼리로 사전 로드
@@ -142,6 +175,17 @@ public class ChallengeProgressService {
           member, membersByChallenge.getOrDefault(challenge.getId(), List.of())));
     }
     return out;
+  }
+
+  /** 가져오기에서 먼저 잠글 전체 집합. 완주가 풀린 레이스와 마감 후 추가된 GPS 링크도 포함한다. */
+  public void lockRacesForImportReplacement(UUID userId, List<Long> workoutIds) {
+    List<Long> raceIds = Stream.concat(
+        challengeMemberRepository.findUnfinalizedRaceIdsForUser(userId).stream(),
+        challengeWorkoutRepository.findRaceIdsForOwnedWorkouts(userId, workoutIds).stream())
+        .distinct()
+        .sorted()
+        .toList();
+    if (!raceIds.isEmpty()) challengeRepository.findAllByIdsForUpdate(raceIds);
   }
 
   /**
@@ -170,6 +214,12 @@ public class ChallengeProgressService {
   public void applyDistanceToMemberWithContext(
       ChallengeMember member, BigDecimal deltaKm, OffsetDateTime now,
       List<ChallengeMember> allChallengeMembers) {
+    applyDistanceToMemberWithContext(member, deltaKm, now, allChallengeMembers, true);
+  }
+
+  private void applyDistanceToMemberWithContext(
+      ChallengeMember member, BigDecimal deltaKm, OffsetDateTime now,
+      List<ChallengeMember> allChallengeMembers, boolean publishProgress) {
     Challenge challenge = member.getChallenge();
     BigDecimal prevKm = member.getTotalKm();
     BigDecimal next = prevKm.add(deltaKm);
@@ -183,8 +233,10 @@ public class ChallengeProgressService {
     // 그 쿼리 주석 참조(@DynamicUpdate가 SET에서 빼버리는 경우가 있다).
     challengeMemberRepository.clearLiveOnConfirm(member.getId());
 
-    publishMilestoneEvents(member, prevKm, next, goal, allChallengeMembers);
-    publishOvertakeEvent(member, prevKm, next, allChallengeMembers);
+    if (publishProgress) {
+      publishMilestoneEvents(member, prevKm, next, goal, allChallengeMembers);
+      publishOvertakeEvent(member, prevKm, next, allChallengeMembers);
+    }
   }
 
   /**
@@ -192,7 +244,7 @@ public class ChallengeProgressService {
    * 시에는 같은 승자를 유지한 채 레이스를 종료한다.
    *
    * <p>호출자는 레이스 행을 잠근 뒤 멤버 엔티티를 로드해야 한다. GPS 경로는
-   * {@link #forEachActiveChallengeMember}, 실내런은 {@link #applyDistanceToMember}가 이 순서를
+   * {@link #applyGpsWorkout}, 실내런은 {@link #applyDistanceToMember}가 이 순서를
    * 보장하므로 동시 완주도 커밋 순서대로 직렬화되고, 아래 finishedAt 목록도 최신 상태다.
    *
    * <p>사전 로드된 멤버 목록을 받아 findAllForChallenge 중복 조회를 방지하며,
@@ -230,12 +282,15 @@ public class ChallengeProgressService {
    * - 완주 처리된 멤버가 목표 이하로 내려가면 finishedAt을 초기화한다.
    * - 해당 멤버가 레이스 승자였으면 winner도 초기화한다.
    *
-   * <p>링크는 challenge를 fetch join하지 않고 잠가서 읽고, 차감 전에 레이스 행을 id 순으로 잠근다
-   * (투표 승인·완주 확정과 같은 잠금 순서). 선적재된 Challenge는 잠금 재조회로도 갱신되지 않아,
-   * 잠금 대기 중 다른 트랜잭션이 끝낸 레이스를 진행 중으로 보고 확정 결과를 건드릴 수 있다.
+   * <p>레이스를 id 순으로 잠근 뒤 링크를 잠근다. 종료 확정도 레이스를 잠근 뒤 승인 대기 링크를
+   * 닫으므로 이 순서를 공유한다. 호출자는 사용자 행을 잠가 그 운동의 추가 링크가 생기지 않게 한다.
    */
   @Transactional
   public void reverseWorkoutDistance(long workoutSessionId) {
+    List<Long> raceIds = challengeWorkoutRepository.findRaceIdsForWorkout(workoutSessionId).stream()
+        .sorted()
+        .toList();
+    if (!raceIds.isEmpty()) challengeRepository.findAllByIdsForUpdate(raceIds);
     List<ChallengeWorkout> links =
         challengeWorkoutRepository.findAllByWorkoutSessionIdForUpdate(workoutSessionId);
     List<ChallengeWorkout> applied = links.stream()
@@ -245,9 +300,8 @@ public class ChallengeProgressService {
         .toList();
     for (ChallengeWorkout link : applied) {
       Challenge challenge = challengeRepository.getRequiredForUpdate(link.getChallenge().getId());
-      // 종료 확정 또는 종료 시각 경과 후에는 거리·우승자·순위·경품 결과를 고정한다.
-      // 운동 원본은 삭제할 수 있지만 레이스에 반영된 스냅샷은 되돌리지 않는다.
-      if (isResultLocked(challenge)) {
+      // 마감 당시 집계값은 고정한다. 마감 뒤에 추가된 GPS는 결과 확정 전까지만 되돌릴 수 있다.
+      if (isResultLocked(challenge, link)) {
         continue;
       }
       subtractAppliedDistance(challenge, link);
@@ -282,7 +336,7 @@ public class ChallengeProgressService {
   /**
    * 완주와(그 멤버가 승자였다면) 승자를 되돌린다 — 차감으로 목표에 미달하게 된 멤버용.
    *
-   * <p>여기 오는 레이스는 {@link #isResultLocked}를 통과한, 아직 종료되지 않은 레이스뿐이다.
+   * <p>여기 오는 레이스는 {@link #isResultLocked}를 통과한, 아직 결과가 확정되지 않은 레이스뿐이다.
    * 전원 완주로 끝났든 기간 만료로 끝났든 종료된 레이스의 결과(종료 상태·우승자·확정 순위)는
    * 되돌리지 않으므로 종료 해제나 final_rank 초기화는 필요 없다.
    */
@@ -294,10 +348,13 @@ public class ChallengeProgressService {
     }
   }
 
-  /** 종료 확정 또는 종료 시각 경과 후라 거리·순위·경품 결과가 불변이어야 하는 경우. */
-  private static boolean isResultLocked(Challenge challenge) {
-    return challenge.isEnded()
-        || (challenge.getEndAt() != null && OffsetDateTime.now().isAfter(challenge.getEndAt()));
+  private static boolean isResultLocked(Challenge challenge, ChallengeWorkout link) {
+    if (challenge.isEnded()) return true;
+    OffsetDateTime endAt = challenge.getEndAt();
+    if (endAt == null || !OffsetDateTime.now().isAfter(endAt)) return false;
+    return link.getCreatedAt() == null
+        || !link.getCreatedAt().isAfter(endAt)
+        || link.getWorkoutSession().getWorkoutType() != WorkoutType.GPS;
   }
 
   private void publishMilestoneEvents(
@@ -348,19 +405,4 @@ public class ChallengeProgressService {
     }
   }
 
-  private void recordWorkoutLink(
-      Challenge challenge, long workoutSessionId, UUID userId, int appliedDistanceM, OffsetDateTime now) {
-    Long challengeId = challenge.getId();
-    if (challengeWorkoutRepository.existsByChallengeIdAndWorkoutSessionId(challengeId, workoutSessionId)) {
-      return;
-    }
-    ChallengeWorkout link = ChallengeWorkout.builder()
-        .challenge(challenge)
-        .workoutSession(workoutSessionRepository.getReferenceById(workoutSessionId))
-        .user(appUserRepository.getReferenceById(userId))
-        .appliedDistanceM(appliedDistanceM)
-        .createdAt(now)
-        .build();
-    challengeWorkoutRepository.save(link);
-  }
 }

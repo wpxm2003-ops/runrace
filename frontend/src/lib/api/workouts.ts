@@ -1,6 +1,7 @@
 import type { User } from "firebase/auth";
 import { clearBannerRowsCache } from "@/lib/healthConnectBannerCache";
 import { anonymousFetch, apiFetch, uploadMultipart } from "./client";
+import { invalidateSavedWorkouts } from "./workoutCache";
 import type {
   CreateWorkoutResponse,
   IndoorRunCreateBody,
@@ -30,6 +31,11 @@ export function fetchWorkoutsByYear(user: User, year: number) {
   return apiFetch<WorkoutListItem[]>(`/api/workouts?year=${year}`, { user });
 }
 
+export function fetchWorkoutsByDateRange(user: User, from: string, to: string) {
+  const params = new URLSearchParams({ from, to });
+  return apiFetch<WorkoutListItem[]>(`/api/workouts/range?${params}`, { user });
+}
+
 export function fetchWorkout(id: number, user: User) {
   return apiFetch<WorkoutDetail>(`/api/workouts/${id}`, { user });
 }
@@ -39,12 +45,26 @@ export function fetchWorkout(id: number, user: User) {
  * 배너의 "새 기록·이미 있음·충돌" 분류가 서버의 내 기록에 달려 있어서다. 실패해도 비우는 건
  * 서버는 저장했는데 응답만 끊긴 경우가 있어서다.
  */
-function changingWorkouts<T>(request: Promise<T>): Promise<T> {
-  return request.finally(clearBannerRowsCache);
+async function changingWorkouts<T>(
+  request: Promise<T>,
+  uid: string,
+  removedOnSuccess: (result: T) => readonly number[] | null = () => [],
+): Promise<T> {
+  try {
+    const result = await request;
+    const removed = removedOnSuccess(result);
+    if (removed) invalidateSavedWorkouts(uid, removed);
+    return result;
+  } finally {
+    clearBannerRowsCache();
+  }
 }
 
 export function createWorkout(body: WorkoutCreateBody, user: User, signal?: AbortSignal) {
-  return changingWorkouts(apiFetch<CreateWorkoutResponse>("/api/workouts", { method: "POST", user, body, signal }));
+  return changingWorkouts(
+    apiFetch<CreateWorkoutResponse>("/api/workouts", { method: "POST", user, body, signal }),
+    user.uid,
+  );
 }
 
 /** GPS 운동 시작 버튼을 누른 시점을 활동 이력에 기록한다. */
@@ -54,12 +74,12 @@ export function recordWorkoutStart(user: User) {
 
 /** 정적 export 환경에서 DELETE가 막히는 경우가 있어 POST .../delete 를 사용한다. */
 export function deleteWorkout(id: number, user: User) {
-  return changingWorkouts(apiFetch<void>(`/api/workouts/${id}/delete`, { method: "POST", user }));
+  return changingWorkouts(apiFetch<void>(`/api/workouts/${id}/delete`, { method: "POST", user }), user.uid, () => [id]);
 }
 
 /** 실내러닝 등록. GPS와 마찬가지로 성과를 함께 돌려준다(PB는 GPS 전용이라 항상 null). */
 export function createIndoorRun(body: IndoorRunCreateBody, user: User) {
-  return changingWorkouts(apiFetch<CreateWorkoutResponse>("/api/workouts/indoor", { method: "POST", user, body }));
+  return changingWorkouts(apiFetch<CreateWorkoutResponse>("/api/workouts/indoor", { method: "POST", user, body }), user.uid);
 }
 
 /** Health Connect 가져오기 미리보기 — 저장하지 않고 항목별 분류만 받는다. */
@@ -79,6 +99,19 @@ export function importWorkouts(items: WorkoutImportItem[], user: User) {
       user,
       body: { items },
     }),
+    user.uid,
+    ({ imported, skipped }) => {
+      // A duplicate can be a retry of a committed import whose response was lost.
+      const saved = [...imported, ...skipped.filter((row) => row.reason === "DUPLICATE_EXTERNAL")];
+      if (saved.length === 0) return null;
+      const removed = new Set<number>();
+      for (const item of items) {
+        if (saved.some((row) => row.externalApp === item.externalApp && row.externalId === item.externalId)) {
+          for (const id of item.replaceWorkoutIds ?? []) removed.add(id);
+        }
+      }
+      return [...removed];
+    },
   );
 }
 

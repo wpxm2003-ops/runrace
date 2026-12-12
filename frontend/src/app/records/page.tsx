@@ -8,9 +8,9 @@ import { WorkoutCalendar } from "@/app/records/_components/WorkoutCalendar";
 import { Alert } from "@/app/_components/ui/Alert";
 import { pageLoading } from "@/app/_components/pageLoading";
 import { SkeletonLines } from "@/app/_components/ui/Skeleton";
-import { useWorkoutListByYear, toDisplayError } from "@/lib/api";
+import { useWorkoutListByDateRange, useWorkoutListByYear, toDisplayError } from "@/lib/api";
 import { track } from "@/lib/analytics";
-import { weekdayLabels } from "@/lib/format";
+import { weekdayLabels, ymd } from "@/lib/format";
 import { useLocale } from "@/lib/i18n";
 import { nativeNavigate } from "@/lib/nativeNav";
 import { recordsDayHref } from "@/lib/recordsRoute";
@@ -58,9 +58,10 @@ export default function RecordsPage() {
     user,
     viewYear,
   );
-  const { data: prevYearRecords = [] } = useWorkoutListByYear(
-    viewMonth === 0 ? user : null,
-    viewYear - 1,
+  const previousDecember = useWorkoutListByDateRange(
+    statsOpen && viewMonth === 0 ? user : null,
+    ymd(viewYear - 1, 12, 1),
+    ymd(viewYear, 1, 1),
   );
 
   usePageScrollRestore(STORE_KEY, yearRecords.length);
@@ -180,7 +181,9 @@ export default function RecordsPage() {
         <RecordsStatsPanel
           monthItems={monthItems}
           yearItems={yearRecords}
-          prevYearItems={prevYearRecords}
+          prevYearItems={previousDecember.data ?? []}
+          comparisonLoading={isLoading || previousDecember.isLoading}
+          comparisonError={error || previousDecember.error}
           viewYear={viewYear}
           viewMonth={viewMonth}
           today={today}

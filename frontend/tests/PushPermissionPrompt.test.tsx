@@ -63,7 +63,7 @@ afterEach(() => {
 
 describe("PushPermissionPrompt", () => {
   it("stays hidden until a meaningful moment happens", async () => {
-    render(<PushPermissionPrompt />);
+    render(<PushPermissionPrompt userUid="runner" />);
     await flush(5000);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(mocks.checkPermissions).not.toHaveBeenCalled();
@@ -71,7 +71,7 @@ describe("PushPermissionPrompt", () => {
   });
 
   it("shows a short explanation after joining a race, without asking the OS yet", async () => {
-    render(<PushPermissionPrompt />);
+    render(<PushPermissionPrompt userUid="runner" />);
     act(() => triggerPushPrompt("race_joined"));
     await flush();
     expect(screen.getByRole("dialog")).toBeTruthy();
@@ -82,7 +82,7 @@ describe("PushPermissionPrompt", () => {
 
   it.each(["granted", "denied"])("does not show when the permission is already %s", async (receive) => {
     mocks.checkPermissions.mockResolvedValue({ receive });
-    render(<PushPermissionPrompt />);
+    render(<PushPermissionPrompt userUid="runner" />);
     act(() => triggerPushPrompt("race_created"));
     await flush();
     expect(mocks.checkPermissions).toHaveBeenCalled();
@@ -92,14 +92,14 @@ describe("PushPermissionPrompt", () => {
 
   it("asks again after one OS denial (rationale state)", async () => {
     mocks.checkPermissions.mockResolvedValue({ receive: "prompt-with-rationale" });
-    render(<PushPermissionPrompt />);
+    render(<PushPermissionPrompt userUid="runner" />);
     act(() => triggerPushPrompt("race_created"));
     await flush();
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
   it("'later' hides it for 7 days", async () => {
-    render(<PushPermissionPrompt />);
+    render(<PushPermissionPrompt userUid="runner" />);
     act(() => triggerPushPrompt("race_joined"));
     await flush();
     fireEvent.click(screen.getByRole("button", { name: ko.push_prompt_later }));
@@ -116,14 +116,14 @@ describe("PushPermissionPrompt", () => {
 
   it("shows again at the next moment once the 7 days are over", async () => {
     snoozePushPrompt(Date.now() - 7 * DAY);
-    render(<PushPermissionPrompt />);
+    render(<PushPermissionPrompt userUid="runner" />);
     act(() => triggerPushPrompt("race_joined"));
     await flush();
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
   it("treats tapping outside as 'later'", async () => {
-    render(<PushPermissionPrompt />);
+    render(<PushPermissionPrompt userUid="runner" />);
     act(() => triggerPushPrompt("race_joined"));
     await flush();
     fireEvent.click(screen.getByRole("presentation"));
@@ -133,10 +133,10 @@ describe("PushPermissionPrompt", () => {
   });
 
   it("asks the OS on 'turn on' and registers the token through the existing path", async () => {
-    const sync = vi.fn(async () => true);
-    const release = setPushTokenSyncHandler(sync);
+    const sync = vi.fn(async () => "registered" as const);
+    const release = setPushTokenSyncHandler("runner", sync);
     mocks.requestPermissions.mockResolvedValue({ receive: "granted" });
-    render(<PushPermissionPrompt />);
+    render(<PushPermissionPrompt userUid="runner" />);
     act(() => triggerPushPrompt("race_joined"));
     await flush();
     fireEvent.click(screen.getByRole("button", { name: ko.push_prompt_accept }));
@@ -156,10 +156,10 @@ describe("PushPermissionPrompt", () => {
   });
 
   it("records a denial and does not auto-ask again", async () => {
-    const sync = vi.fn(async () => true);
-    const release = setPushTokenSyncHandler(sync);
+    const sync = vi.fn(async () => "registered" as const);
+    const release = setPushTokenSyncHandler("runner", sync);
     mocks.requestPermissions.mockResolvedValue({ receive: "prompt-with-rationale" });
-    render(<PushPermissionPrompt />);
+    render(<PushPermissionPrompt userUid="runner" />);
     act(() => triggerPushPrompt("race_created"));
     await flush();
     fireEvent.click(screen.getByRole("button", { name: ko.push_prompt_accept }));
@@ -179,20 +179,20 @@ describe("PushPermissionPrompt", () => {
 
   it("waits until the first-workout celebration leaves the recording screen", async () => {
     mocks.pathname = "/workout";
-    const { rerender } = render(<PushPermissionPrompt />);
+    const { rerender } = render(<PushPermissionPrompt userUid="runner" />);
     act(() => triggerPushPrompt("first_workout"));
     await flush(3000);
     expect(screen.queryByRole("dialog")).toBeNull();
 
     mocks.pathname = "/workouts/42";
-    rerender(<PushPermissionPrompt />);
+    rerender(<PushPermissionPrompt userUid="runner" />);
     await flush();
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(mocks.track).toHaveBeenCalledWith("push_prompt_shown", { trigger: "first_workout" });
   });
 
   it("uses only the first moment when several arrive together", async () => {
-    render(<PushPermissionPrompt />);
+    render(<PushPermissionPrompt userUid="runner" />);
     act(() => {
       triggerPushPrompt("race_created");
       triggerPushPrompt("race_joined");

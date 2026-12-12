@@ -34,3 +34,17 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Mobile layout regression test
+
+From `frontend/`, build the static export with the normal Firebase web configuration,
+then run the five-language checks at 320, 360, and 412 CSS pixels.
+
+```sh
+npm run build
+npx playwright install chromium
+npm run test:mobile-layout
+```
+
+Set `RUNRACE_LAYOUT_BROWSER_CHANNEL=chrome` to use an installed Google Chrome.
+The browser serves the local export and simulated authentication and API responses.

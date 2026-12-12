@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import type { PluginListenerHandle } from "@capacitor/core";
 import { Capacitor } from "@capacitor/core";
-import type { User } from "firebase/auth";
 import { useAuth } from "@/lib/AuthProvider";
 import { registerDeviceToken, setNotificationSetting } from "@/lib/api/push";
 import { markNativePermissionsReady } from "@/lib/nativePermissions";
@@ -15,7 +14,10 @@ import {
   canRegisterPushToken,
   checkNotificationPermission,
   notifyPushTokenRegistered,
+  pushSyncIsCurrent,
+  queuePushWrite,
   setPushTokenSyncHandler,
+  type PushTokenSyncResult,
 } from "@/lib/pushPermission";
 import { PushPermissionPrompt } from "./PushPermissionPrompt";
 
@@ -46,7 +48,6 @@ function requestLocationPermission(): Promise<void> {
 
 export function FcmBootstrap() {
   const { user } = useAuth();
-  const registeredRef = useRef<string | null>(null);
 
   // 네이티브: 첫 실행 때는 GPS 권한만 요청한다.
   // 알림 권한은 레이스 참가·생성, 첫 운동 저장처럼 알림이 의미 있는 순간에 사전 설명을 거쳐
@@ -69,107 +70,119 @@ export function FcmBootstrap() {
   useEffect(() => {
     if (!user || !Capacitor.isNativePlatform()) return;
 
-    // 계정이 바뀌면 같은 기기 토큰이라도 새 계정으로 다시 등록해야 한다.
-    registeredRef.current = null;
+    const account = user;
     let cancelled = false;
     let resumeTimer: ReturnType<typeof setTimeout> | undefined;
-    // 등록된 플러그인 리스너. 등록(비동기)이 정리보다 늦게 끝나면 그 자리에서 해제한다.
     const listeners: PluginListenerHandle[] = [];
+    let registeredToken: string | null = null;
+    let latestToken: string | null = null;
+    let tokenInFlight: Promise<PushTokenSyncResult> | null = null;
+    let enableInFlight: Promise<PushTokenSyncResult> | null = null;
     let tokenListenerAdded = false;
+    const isCurrent = () => !cancelled && pushSyncIsCurrent(account.uid);
 
     async function fetchFcmTokenWithRetry(): Promise<string | null> {
       const { FirebaseMessaging } = await import("@capacitor-firebase/messaging");
       let lastError: unknown;
       for (let attempt = 0; attempt < TOKEN_MAX_ATTEMPTS; attempt++) {
-        if (cancelled) return null;
         if (attempt > 0) await sleep(TOKEN_RETRY_DELAY_MS);
+        if (!isCurrent()) return null;
         try {
           const { token } = await FirebaseMessaging.getToken();
           if (token) return token;
         } catch (e) {
           lastError = e;
-          console.warn("FCM getToken retry", attempt + 1, e);
         }
       }
-      // 재시도 모두 실패 → 호출부(syncToken)에서 한 번에 기록하도록 throw
       if (lastError !== undefined) throw lastError;
       return null;
     }
 
-    /** 토큰이 서버에 등록돼 있으면(이번에 등록했거나 이미 등록됨) true. */
-    async function syncTokenNow(): Promise<boolean> {
-      if (cancelled) return false;
-
-      // FCM 토큰 취득 — Play Services 오류는 별도 집계
-      let token: string | null = null;
-      try {
-        // 권한은 확인만 한다. 요청은 사전 설명 시트·설정 토글이 사용자 동작 직후에 한다.
-        // 권한을 읽지 못하는 빌드(unknown)도 등록한다 — 휴대폰 설정에서 켠 사용자는 그래야 알림을 받는다.
-        const permission = await checkNotificationPermission();
-        if (cancelled || !canRegisterPushToken(permission)) return false;
-
-        token = await fetchFcmTokenWithRetry();
-        if (cancelled || !token) return false;
-        if (token === registeredRef.current) return true;
-      } catch (e) {
-        if (cancelled) return false;
-        // Play Services/FCM 초기화 실패 — 빈도·대상 유저 집계용으로 기록
-        void reportClientError({
-          message: e instanceof Error ? e.message : String(e),
-          stack: e instanceof Error ? e.stack : undefined,
-          kind: "fcm_play_services",
-        });
-        return false;
-      }
-
-      // 서버 토큰 등록 — 일시적 네트워크 오류는 다음 앱 복귀 시 자동 재시도됨
-      try {
-        await registerDeviceToken(user as User, token, Capacitor.getPlatform());
-        registeredRef.current = token;
-        notifyPushTokenRegistered();
-
+    function ensureTokenListener() {
+      if (tokenListenerAdded || !isCurrent()) return;
+      tokenListenerAdded = true;
+      void (async () => {
         const { FirebaseMessaging } = await import("@capacitor-firebase/messaging");
-        if (!tokenListenerAdded && !cancelled) {
-          tokenListenerAdded = true;
-          const handle = await FirebaseMessaging.addListener("tokenReceived", async ({ token: newToken }) => {
-            if (!newToken || newToken === registeredRef.current) return;
-            await registerDeviceToken(user as User, newToken, Capacitor.getPlatform());
-            registeredRef.current = newToken;
+        if (!isCurrent()) return;
+        const handle = await FirebaseMessaging.addListener("tokenReceived", ({ token }) => {
+          if (!isCurrent() || !token) return;
+          latestToken = token;
+          void autoSync();
+        });
+        if (cancelled) void handle.remove();
+        else listeners.push(handle);
+      })().catch(() => { tokenListenerAdded = false; });
+    }
+
+    async function syncTokenNow(): Promise<PushTokenSyncResult> {
+      if (!isCurrent()) return "inactive";
+      if (!latestToken) {
+        try {
+          latestToken = await fetchFcmTokenWithRetry();
+        } catch (e) {
+          if (!isCurrent()) return "inactive";
+          void reportClientError({
+            message: e instanceof Error ? e.message : String(e),
+            stack: e instanceof Error ? e.stack : undefined,
+            kind: "fcm_play_services",
           });
-          // 등록이 끝나기 전에 정리됐으면 바로 해제한다(이전 계정으로 토큰이 등록되지 않게).
-          if (cancelled) void handle.remove();
-          else listeners.push(handle);
         }
-        return true;
-      } catch {
-        // 네트워크 오류 등 일시적 실패 — registeredRef가 null로 남으므로 복귀 시 재시도됨
-        return registeredRef.current === token;
       }
+      if (!isCurrent()) return "inactive";
+      if (!latestToken) return "token_failed";
+      // 등록 중 갱신 이벤트가 오면 마지막 토큰까지 동기화하고 호출자에게 완료를 알린다.
+      while (isCurrent() && latestToken !== registeredToken) {
+        const token: string = latestToken;
+        try {
+          await queuePushWrite(async () => {
+            if (!isCurrent()) return;
+            await registerDeviceToken(account, token, Capacitor.getPlatform());
+            if (!isCurrent()) return;
+            registeredToken = token;
+            notifyPushTokenRegistered();
+          });
+        } catch {
+          return isCurrent() ? "network_failed" : "inactive";
+        }
+      }
+      if (!isCurrent()) return "inactive";
+      ensureTokenListener();
+      return "registered";
     }
 
-    // 콜드스타트·복귀·권한 허용 직후 요청이 겹쳐도 등록은 한 번만 돈다.
-    let inflight: Promise<boolean> | null = null;
-    function syncToken(): Promise<boolean> {
-      inflight ??= syncTokenNow().finally(() => {
-        inflight = null;
-      });
-      return inflight;
+    function syncToken(): Promise<PushTokenSyncResult> {
+      tokenInFlight ??= syncTokenNow().finally(() => { tokenInFlight = null; });
+      return tokenInFlight;
     }
 
-    void sleep(COLD_START_TOKEN_DELAY_MS).then(() => syncToken());
+    async function autoSync() {
+      if (!isCurrent()) return;
+      const permission = await checkNotificationPermission();
+      if (!canRegisterPushToken(permission) || !isCurrent()) return;
+      await syncToken();
+    }
 
-    // 사전 설명 시트·설정 토글에서 권한을 막 허용했을 때 — 진행 중인 동기화(허용 전 권한 확인일 수
-    // 있음)가 끝나길 기다린 뒤 새로 확인한다.
-    const releaseSyncHandler = setPushTokenSyncHandler(async (enableNotifications) => {
-      if (inflight) await inflight;
-      const registered = await syncToken();
-      if (!registered || cancelled) return false;
-      if (enableNotifications) {
-        await setNotificationSetting(user, true);
-        if (!cancelled) notifyPushTokenRegistered();
-      }
-      return !cancelled;
+    const releaseSyncHandler = setPushTokenSyncHandler(account.uid, (enableNotifications) => {
+      if (!enableNotifications) return syncToken();
+      enableInFlight ??= (async (): Promise<PushTokenSyncResult> => {
+        const result = await syncToken();
+        if (result !== "registered") return result;
+        try {
+          return await queuePushWrite(async () => {
+            if (!isCurrent()) return "inactive";
+            await setNotificationSetting(account, true, false);
+            if (!isCurrent()) return "inactive";
+            notifyPushTokenRegistered();
+            return "registered";
+          });
+        } catch {
+          return isCurrent() ? "network_failed" : "inactive";
+        }
+      })().finally(() => { enableInFlight = null; });
+      return enableInFlight;
     });
+
+    const startTimer = setTimeout(() => void autoSync(), COLD_START_TOKEN_DELAY_MS);
 
     // 알림 탭 시 분석 이벤트 — 푸시 효과/복귀 측정
     void import("@capacitor-firebase/messaging").then(async ({ FirebaseMessaging }) => {
@@ -192,10 +205,8 @@ export function FcmBootstrap() {
         if (!isActive || cancelled) return;
         clearTimeout(resumeTimer);
         resumeTimer = setTimeout(() => {
-          // 이미 토큰이 등록됐으면 복귀 시 재요청하지 않는다 — Play Services 팝업 유발 방지(완화 ②)
-          // 휴대폰 설정에서 알림을 켜고 돌아온 경우는 여기서 토큰이 등록된다.
-          if (registeredRef.current) return;
-          void syncToken();
+          if (registeredToken === latestToken && registeredToken && tokenListenerAdded) return;
+          void autoSync();
         }, RESUME_TOKEN_DELAY_MS);
       });
       if (cancelled) void handle.remove();
@@ -205,6 +216,7 @@ export function FcmBootstrap() {
     return () => {
       cancelled = true;
       releaseSyncHandler();
+      clearTimeout(startTimer);
       clearTimeout(resumeTimer);
       for (const handle of listeners.splice(0)) void handle.remove();
     };
@@ -212,5 +224,5 @@ export function FcmBootstrap() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.uid]);
 
-  return <PushPermissionPrompt />;
+  return user ? <PushPermissionPrompt key={user.uid} userUid={user.uid} /> : null;
 }

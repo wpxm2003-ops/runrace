@@ -9,7 +9,7 @@ import { appMutate } from "./swrMutate";
 import { LOCALE_PARAM, localeEntryConfig, resolveEntryLocale } from "./i18n/localeEntry";
 // apiError는 errorTexts만 의존한다 — client.ts(→ auth.ts) 순환을 만들지 않도록 index가 아닌 파일에서 직접 가져온다.
 import { ApiError } from "./api/apiError";
-import { currentRegisteredPushToken, type RegisteredPushToken } from "./pushPermission";
+import { currentRegisteredPushToken, pausePushTokenSync } from "./pushPermission";
 
 function loginRedirectUrl(returnTo?: string) {
   const { pathname, search, hash } = window.location;
@@ -52,12 +52,22 @@ let unregisteringPush = false;
  * 이 기기의 푸시 토큰 등록을 서버에서 해제한다(best-effort). 인증 토큰을 지우기 전에 불러야 한다.
  * 실패·시간 초과는 무시한다 — 로그아웃을 막지 않는다.
  */
-async function unregisterPushTokenBestEffort(registered: RegisteredPushToken): Promise<void> {
+async function unregisterPushTokenBestEffort(pending: Promise<unknown> | null): Promise<void> {
   const user = auth.currentUser;
   if (!user) return;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PUSH_UNREGISTER_TIMEOUT_MS);
   try {
+    if (pending) {
+      await Promise.race([
+        pending.catch(() => {}),
+        new Promise<void>((resolve) => {
+          controller.signal.addEventListener("abort", () => resolve(), { once: true });
+        }),
+      ]);
+    }
+    const registered = currentRegisteredPushToken(user.uid);
+    if (!registered || controller.signal.aborted) return;
     // 동적 import: api/push → client → auth 정적 순환을 피한다.
     const { unregisterDeviceToken } = await import("./api/push");
     await unregisterDeviceToken(user, registered, controller.signal);
@@ -74,20 +84,18 @@ async function unregisterPushTokenBestEffort(registered: RegisteredPushToken): P
  */
 export async function logout(opts: { redirectTo?: string } = {}): Promise<LogoutResult> {
   if (isLoggingOut() || unregisteringPush) return "busy";
-  // 등록한 푸시 토큰이 있으면 인증 토큰을 지우기 전에 서버 등록부터 해제한다(없으면 동기 경로 그대로).
-  const pushToken = currentRegisteredPushToken();
-  if (pushToken) {
-    unregisteringPush = true;
-    try {
-      await unregisterPushTokenBestEffort(pushToken);
-    } finally {
-      unregisteringPush = false;
+  const pushSync = pausePushTokenSync();
+  unregisteringPush = true;
+  try {
+    if (pushSync.pending || currentRegisteredPushToken(auth.currentUser?.uid)) {
+      await unregisterPushTokenBestEffort(pushSync.pending);
     }
-    if (isLoggingOut()) return "busy";
+    // 토큰을 해제한 뒤 바로 인증 세대를 올려 이전 계정의 쓰기를 막는다.
+    beginLogout();
+  } finally {
+    pushSync.resume();
+    unregisteringPush = false;
   }
-  // 동기로 '로그아웃 중'을 켠다: 세대를 올리고 토큰을 지우며, 사용자 상태를 즉시 null로 내린다.
-  // 이 동안에는 새 토큰 교환·저장 JWT 사용·토큰 저장·진행 중 요청의 전송이 모두 막힌다.
-  beginLogout();
   let succeeded = false;
   try {
     if (typeof window !== "undefined") {

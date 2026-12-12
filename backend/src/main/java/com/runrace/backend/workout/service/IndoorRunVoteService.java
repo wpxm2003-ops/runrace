@@ -24,6 +24,12 @@ public class IndoorRunVoteService {
 
   @Transactional
   public void vote(AuthPrincipal principal, Long workoutId, boolean approved) {
+    if (!indoorApprovalService.lockRacesForVote(principal.userId(), workoutId)) {
+      if (challengeWorkoutRepository.existsByWorkoutSessionIdAndApprovalStatus(workoutId, ApprovalStatus.PENDING)) {
+        throw ApiException.forbidden("not_a_voter");
+      }
+      throw ApiException.notFound("no_pending_approval");
+    }
     List<ChallengeWorkout> pending = challengeWorkoutRepository
         .findAllByWorkoutSessionIdForUpdate(workoutId)
         .stream()

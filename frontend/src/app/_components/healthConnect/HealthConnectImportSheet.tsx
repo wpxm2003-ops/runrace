@@ -9,7 +9,6 @@ import { Button } from "@/app/_components/ui/Button";
 import { SheetHeader } from "@/app/_components/ui/SheetHeader";
 import { importWorkouts } from "@/lib/api";
 import type { WorkoutImportConflictWith, WorkoutImportItem, WorkoutImportResponse } from "@/lib/api/types";
-import { invalidateWorkoutLists } from "@/lib/api/workoutHooks";
 import { formatDateTimeMinute } from "@/lib/format";
 import {
   IMPORT_BATCH_SIZE,
@@ -30,13 +29,6 @@ import { loadImportRows } from "./loadImportRows";
 import { SamsungHealthGuide } from "./SamsungHealthGuide";
 
 type ConflictChoice = "replace" | "keep";
-
-/** 최근 30일 기록이라 연초에는 작년 목록에도 들어간다 — 두 해 모두 다시 불러온다. */
-function invalidateImportedYears(uid: string) {
-  const year = new Date().getFullYear();
-  invalidateWorkoutLists(uid, year);
-  invalidateWorkoutLists(uid, year - 1);
-}
 
 /**
  * Health Connect 가져오기 목록(설계 5.2 A·C·D).
@@ -170,7 +162,6 @@ export function HealthConnectImportSheet({
     });
     addDismissed(user.uid, dismissed);
     const count = merged.imported.length;
-    if (count > 0) invalidateImportedYears(user.uid);
     if (count > 0) toast.success(t.hc_import_done(count));
     if (rejected.length > 0) toast.error(t.hc_import_rejected(rejected.length));
     setProgress(null);

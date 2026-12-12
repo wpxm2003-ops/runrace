@@ -11,8 +11,6 @@ import {
   fetchErrorMessage,
   toDisplayError,
   useWorkoutDetail,
-  invalidateWorkoutDetail,
-  invalidateWorkoutLists,
 } from "@/lib/api";
 import { WorkoutTimeRange } from "@/app/_components/WorkoutTimeRange";
 import { WorkoutComparisonCard } from "@/app/_components/WorkoutComparisonCard";
@@ -178,8 +176,6 @@ export default function WorkoutDetailContent() {
       await deleteWorkout(id, user);
       toast.success(t.toast_workout_deleted);
       nativeNavigate("/records", { replace: true });
-      invalidateWorkoutDetail(id, user.uid);
-      invalidateWorkoutLists(user.uid);
     } catch (e) {
       setDeleteError(toDisplayError(e));
       setDeleting(false);

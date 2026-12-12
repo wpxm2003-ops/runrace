@@ -6,6 +6,7 @@ import type {
   ChallengeFormBody,
   ChallengeListPage,
   ChallengeWorkoutListItem,
+  ChallengeWorkoutPage,
   CreatedId,
   HeadToHeadRow,
   LiveProgressResponse,
@@ -108,6 +109,12 @@ export function leaveChallenge(id: number, user: User, returnTo?: string) {
  */
 export function fetchChallengeWorkouts(challengeId: number) {
   return anonymousFetch<ChallengeWorkoutListItem[]>(`/api/challenges/${challengeId}/workouts`);
+}
+
+export function fetchChallengeWorkoutPage(challengeId: number, cursor: string | null) {
+  const params = new URLSearchParams({ size: "5" });
+  if (cursor) params.set("cursor", cursor);
+  return anonymousFetch<ChallengeWorkoutPage>(`/api/challenges/${challengeId}/workouts?${params}`);
 }
 
 /** 레이스 — 승인 대기 중인 실내러닝 목록 */

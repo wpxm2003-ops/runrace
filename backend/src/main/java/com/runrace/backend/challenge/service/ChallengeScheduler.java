@@ -32,6 +32,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class ChallengeScheduler {
   private static final Logger log = LoggerFactory.getLogger(ChallengeScheduler.class);
+  static final long LIFECYCLE_SWEEP_INTERVAL_MS = 10 * 60 * 1000;
 
   private static final ZoneId KST = KstTime.ZONE;
   /** 온램프 레이스 정원 — 상한과 동일하게 넉넉히(초과 시 validateRoomInput이 400을 던져 자동 보충이 실패한다). */
@@ -54,7 +55,7 @@ public class ChallengeScheduler {
   private final ErrorLogService errorLogService;
 
   /** 10분마다 실행. 종료 전환은 급하지 않아 여유 주기로 충분하다. */
-  @Scheduled(fixedDelay = 10 * 60 * 1000)
+  @Scheduled(fixedDelay = LIFECYCLE_SWEEP_INTERVAL_MS)
   public void sweepRaceLifecycle() {
     OffsetDateTime now = OffsetDateTime.now();
     // 레이스별 독립 트랜잭션 — 한 건이 실패해도 나머지는 정상 처리되도록 격리한다.

@@ -25,10 +25,11 @@ import {
   useMyChallengeListInfinite,
   useRivals,
   useWeeklyGoal,
-  useWorkoutListByYear,
+  useWorkoutListByDateRange,
 } from "@/lib/api";
 import { challengeDetailHref } from "@/lib/challengeRoute";
 import { isCrewAvailable } from "@/lib/crewAccess";
+import { nextDateKey } from "@/lib/format";
 import {
   buildHomeRaceComparison,
   buildWeeklyActivity,
@@ -47,14 +48,12 @@ export default function HomeContent() {
   // /en 같은 언어별 홈에서는 공개 페이지 링크도 같은 언어 사본으로(크롤러가 한국어 페이지로 빠지지 않게).
   const seoHref = useSeoHref();
   const today = useMemo(() => new Date(), []);
-  const currentYear = today.getFullYear();
   const homeWeekKeys = useMemo(() => weekDateKeys(today), [today]);
-  const needsPreviousYear = Number(homeWeekKeys[0].slice(0, 4)) < currentYear;
 
-  const { data: yearRecords = [], isLoading: recordsLoading } = useWorkoutListByYear(user, currentYear);
-  const { data: previousYearRecords = [], isLoading: previousRecordsLoading } = useWorkoutListByYear(
-    needsPreviousYear ? user : null,
-    currentYear - 1,
+  const { data: weekRecords = [], isLoading: recordsLoading } = useWorkoutListByDateRange(
+    user,
+    homeWeekKeys[0],
+    nextDateKey(homeWeekKeys[6]),
   );
   const { data: me } = useMe(user);
   const myRaces = useMyChallengeListInfinite(user, "in_progress");
@@ -64,13 +63,9 @@ export default function HomeContent() {
   const weeklyGoal = useWeeklyGoal(user);
   const [goalSheetOpen, setGoalSheetOpen] = useState(false);
 
-  const allRelevantRecords = useMemo(
-    () => needsPreviousYear ? [...previousYearRecords, ...yearRecords] : yearRecords,
-    [needsPreviousYear, previousYearRecords, yearRecords],
-  );
   const weekly = useMemo(
-    () => buildWeeklyActivity(allRelevantRecords, today),
-    [allRelevantRecords, today],
+    () => buildWeeklyActivity(weekRecords, today),
+    [weekRecords, today],
   );
   const raceComparison = useMemo(
     () => buildHomeRaceComparison(activeRaceDetail),
@@ -82,7 +77,7 @@ export default function HomeContent() {
   }, [locale, weekly.dayKeys]);
 
   const authRestoring = authLoading && Boolean(hint);
-  const statsLoading = authRestoring || recordsLoading || (needsPreviousYear && previousRecordsLoading);
+  const statsLoading = authRestoring || recordsLoading;
   const displayName = me?.nickname ?? user?.displayName ?? t.home_runner;
   const firstRival = rivals[0] ?? null;
   const rivalTotal = firstRival ? firstRival.wins + firstRival.losses : 0;
