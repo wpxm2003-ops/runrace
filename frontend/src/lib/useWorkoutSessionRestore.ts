@@ -1,11 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
-import { createClientWorkoutId } from "./workoutRequestId";
 import { loadWorkoutForOwner, saveWorkout } from "./workoutPersistence";
-import { computeWorkoutElapsedSec } from "./workoutSessionMath";
 import type { WorkoutRuntimeRef } from "./workoutSessionRuntime";
-import { buildPersistedWorkout, inferIdlePauseAt } from "./workoutSessionTransitions";
+import { buildPersistedWorkout, inferIdlePauseAt, syncWorkoutNsm } from "./workoutSessionTransitions";
 import {
   creditedPathDistanceMeters,
   type LatLng,
@@ -50,6 +48,7 @@ export function useWorkoutSessionRestore(options: RestoreOptions) {
         rt.autoPaused = inferred != null;
         rt.status = "paused";
       }
+      syncWorkoutNsm(rt, now);
       saveWorkout(buildPersistedWorkout(ownerUid, "paused", rt.runStarted, rt));
     }
     clearWatch();
@@ -77,7 +76,8 @@ export function useWorkoutSessionRestore(options: RestoreOptions) {
     const saved = loadWorkoutForOwner(ownerUid);
     if (!saved) return;
     rt.sessionOwnerUid = ownerUid;
-    rt.clientWorkoutId = saved.clientWorkoutId ?? createClientWorkoutId();
+    rt.clientWorkoutId = saved.clientWorkoutId;
+    rt.nsmWorkout = saved.nsmWorkout ?? null;
     rt.runStarted = saved.runStartedAt;
     rt.pausedAccum = saved.pausedAccumMs;
     rt.path = saved.path;
@@ -113,16 +113,14 @@ export function useWorkoutSessionRestore(options: RestoreOptions) {
         rt.pauseStarted = idlePausedAt;
         rt.autoPaused = true;
         setAutoPaused(true);
-        setElapsedSec(computeWorkoutElapsedSec(
-          saved.runStartedAt, saved.pausedAccumMs, idlePausedAt,
-        ));
+        setElapsedSec(syncWorkoutNsm(rt));
         setStatus("paused");
         rt.status = "paused";
       } else {
         rt.pauseStarted = null;
         rt.autoPaused = false;
         setAutoPaused(false);
-        setElapsedSec(computeWorkoutElapsedSec(saved.runStartedAt, saved.pausedAccumMs, null));
+        setElapsedSec(syncWorkoutNsm(rt));
         setStatus("running");
         rt.status = "running";
         startWatch();
@@ -131,9 +129,7 @@ export function useWorkoutSessionRestore(options: RestoreOptions) {
       rt.autoPaused = saved.autoPaused === true;
       setAutoPaused(saved.autoPaused === true);
       rt.pauseStarted = saved.pauseStartedAt;
-      setElapsedSec(computeWorkoutElapsedSec(
-        saved.runStartedAt, saved.pausedAccumMs, saved.pauseStartedAt,
-      ));
+      setElapsedSec(syncWorkoutNsm(rt));
       setStatus("paused");
       rt.status = "paused";
     }

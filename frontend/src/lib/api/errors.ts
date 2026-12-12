@@ -2,6 +2,7 @@ import { currentAuthGeneration, isAuthStale, isLoggingOut } from "@/lib/accessTo
 import { auth } from "@/lib/firebase";
 import { apiUrl } from "./client";
 import { toDisplayError } from "./apiError";
+import { isNsmReportPath } from "@/lib/nsmReportRoute";
 
 export type ClientErrorReport = {
   message: string;
@@ -35,6 +36,9 @@ export async function reportClientError(report: ClientErrorReport): Promise<void
     const message = (report.message || "(no message)").slice(0, MAX_MESSAGE);
     const url =
       report.url ?? (typeof window !== "undefined" ? window.location.href : undefined);
+    if (typeof window !== "undefined"
+        && (isNsmReportPath(window.location.pathname)
+          || (url && isNsmReportPath(new URL(url, window.location.href).pathname)))) return;
 
     const signature = `${report.kind ?? "error"}|${message}|${url ?? ""}`;
     if (reported.has(signature)) return;

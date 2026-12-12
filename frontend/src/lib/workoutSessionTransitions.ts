@@ -1,7 +1,18 @@
 import { idleAutoPauseAt, type IdleAnchor } from "./workoutTrack";
-import { initialVehicleDetectState } from "./workoutSessionMath";
+import { computeWorkoutElapsedSec, initialVehicleDetectState } from "./workoutSessionMath";
+import { reconcileNsmWorkout } from "./nsmSessionProgress";
 import type { PersistedWorkout } from "./workoutPersistence";
 import type { WorkoutRuntime } from "./workoutSessionRuntime";
+
+export function syncWorkoutNsm(runtime: WorkoutRuntime, nowMs = Date.now()): number {
+  const elapsedSec = runtime.runStarted == null ? 0 : computeWorkoutElapsedSec(
+    runtime.runStarted, runtime.pausedAccum, runtime.pauseStarted, nowMs,
+  );
+  if (runtime.nsmWorkout) {
+    runtime.nsmWorkout = reconcileNsmWorkout(runtime.nsmWorkout, elapsedSec, runtime.distanceAccum);
+  }
+  return elapsedSec;
+}
 
 /**
  * 방치 자동 일시정지를 소급할 시각. 앵커가 없거나 아직 방치로 볼 수 없으면 null.
@@ -27,6 +38,7 @@ export function buildPersistedWorkout(
   return {
     ownerUid,
     clientWorkoutId: runtime.clientWorkoutId ?? undefined,
+    ...(runtime.nsmWorkout && { nsmWorkout: runtime.nsmWorkout }),
     status,
     path: runtime.path,
     distanceM: runtime.distanceAccum,

@@ -17,6 +17,7 @@ import com.runrace.backend.training.domain.TrainingPlan;
 import com.runrace.backend.training.dto.TrainingPlanRequest;
 import com.runrace.backend.training.repository.NsmRetestLogRepository;
 import com.runrace.backend.training.repository.TrainingPlanRepository;
+import com.runrace.backend.user.repository.AppUserRepository;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,6 +35,7 @@ class TrainingPlanServiceTest {
 
   @Mock TrainingPlanRepository trainingPlanRepository;
   @Mock NsmRetestLogRepository retestLogRepository;
+  @Mock AppUserRepository appUserRepository;
   @InjectMocks TrainingPlanService service;
 
   private final UUID userId = UUID.randomUUID();
@@ -225,12 +227,13 @@ class TrainingPlanServiceTest {
       when(retestLogRepository.findTopByUserIdOrderByCreatedAtDesc(userId)).thenReturn(Optional.of(last));
 
       // 5K 기록이 1400초 → 1320초로 갱신 — 진짜 재측정.
-      service.save(userId, req(45, 280, OK_DAYS, 5000, 1320));
+      TrainingPlan plan = service.save(userId, req(45, 280, OK_DAYS, 5000, 1320));
 
       ArgumentCaptor<NsmRetestLog> captor = ArgumentCaptor.forClass(NsmRetestLog.class);
       verify(retestLogRepository, times(1)).save(captor.capture());
       assertNotSame(last, captor.getValue());
       assertEquals(1320, captor.getValue().getSourceTimeSec());
+      assertEquals(captor.getValue().getCreatedAt(), plan.getLastAssessmentAt());
     }
 
     @Test void 정정_윈도우_안의_재저장은_직전_로그를_고친다() {
@@ -242,13 +245,14 @@ class TrainingPlanServiceTest {
       when(retestLogRepository.findTopByUserIdAndCreatedAtLessThanOrderByCreatedAtDesc(
           eq(userId), any(OffsetDateTime.class))).thenReturn(Optional.empty());
 
-      service.save(userId, req(45, 280, OK_DAYS, 5000, 1320));
+      TrainingPlan plan = service.save(userId, req(45, 280, OK_DAYS, 5000, 1320));
 
       ArgumentCaptor<NsmRetestLog> captor = ArgumentCaptor.forClass(NsmRetestLog.class);
       verify(retestLogRepository, times(1)).save(captor.capture());
       assertSame(last, captor.getValue()); // 새 행이 아니라 기존 행을 덮어썼다
       assertEquals(1320, last.getSourceTimeSec());
       assertEquals(45, last.getVdot());
+      assertEquals(last.getCreatedAt(), plan.getLastAssessmentAt());
     }
 
     @Test void 정정으로_이전_재측정과_같은_기록으로_되돌리면_행을_지운다() {
@@ -261,10 +265,11 @@ class TrainingPlanServiceTest {
       when(retestLogRepository.findTopByUserIdAndCreatedAtLessThanOrderByCreatedAtDesc(
           eq(userId), any(OffsetDateTime.class))).thenReturn(Optional.of(beforeLast));
 
-      service.save(userId, req(42, 300, OK_DAYS, 5000, 1400));
+      TrainingPlan plan = service.save(userId, req(42, 300, OK_DAYS, 5000, 1400));
 
       verify(retestLogRepository).delete(last);
       verify(retestLogRepository, never()).save(any(NsmRetestLog.class));
+      assertEquals(beforeLast.getCreatedAt(), plan.getLastAssessmentAt());
     }
   }
 }

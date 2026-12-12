@@ -11,6 +11,8 @@ import com.runrace.backend.training.domain.NsmSessionLog;
 import com.runrace.backend.training.dto.NsmBlockReportResponse;
 import com.runrace.backend.training.dto.NsmMyReportResponse;
 import com.runrace.backend.training.repository.NsmRetestLogRepository;
+import com.runrace.backend.training.repository.NsmReportShareRepository;
+import com.runrace.backend.user.repository.AppUserRepository;
 import com.runrace.backend.training.repository.NsmSessionLogRepository;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -29,6 +31,8 @@ class NsmReportServiceTest {
 
   @Mock NsmRetestLogRepository retestLogRepository;
   @Mock NsmSessionLogRepository sessionLogRepository;
+  @Mock NsmReportShareRepository shareRepository;
+  @Mock AppUserRepository appUserRepository;
   @InjectMocks NsmReportService service;
 
   private final UUID userId = UUID.randomUUID();
@@ -86,20 +90,20 @@ class NsmReportServiceTest {
 
   @Nested class BlockReport {
     @Test void 존재하지_않는_재측정id면_retest_not_found() {
-      when(retestLogRepository.findById(999L)).thenReturn(Optional.empty());
+      when(retestLogRepository.findByIdAndUserId(999L, userId)).thenReturn(Optional.empty());
 
-      ApiException ex = assertThrows(ApiException.class, () -> service.blockReport(999L));
+      ApiException ex = assertThrows(ApiException.class, () -> service.blockReport(userId, 999L));
 
       assertEquals("retest_not_found", ex.code());
     }
 
     @Test void 직전_재측정이_없으면_no_previous_retest() {
       NsmRetestLog end = NsmRetestLog.of(userId, 45, 280, 5000, 1320, null);
-      when(retestLogRepository.findById(1L)).thenReturn(Optional.of(end));
+      when(retestLogRepository.findByIdAndUserId(1L, userId)).thenReturn(Optional.of(end));
       when(retestLogRepository.findTopByUserIdAndCreatedAtLessThanOrderByCreatedAtDesc(
           userId, end.getCreatedAt())).thenReturn(Optional.empty());
 
-      ApiException ex = assertThrows(ApiException.class, () -> service.blockReport(1L));
+      ApiException ex = assertThrows(ApiException.class, () -> service.blockReport(userId, 1L));
 
       assertEquals("no_previous_retest", ex.code());
     }
@@ -107,14 +111,14 @@ class NsmReportServiceTest {
     @Test void 시작과_끝_재측정으로_델타와_구간_통계를_계산한다() {
       NsmRetestLog start = NsmRetestLog.of(userId, 42, 300, 5000, 1400, null);
       NsmRetestLog end = NsmRetestLog.of(userId, 45, 280, 5000, 1320, null);
-      when(retestLogRepository.findById(2L)).thenReturn(Optional.of(end));
+      when(retestLogRepository.findByIdAndUserId(2L, userId)).thenReturn(Optional.of(end));
       when(retestLogRepository.findTopByUserIdAndCreatedAtLessThanOrderByCreatedAtDesc(
           userId, end.getCreatedAt())).thenReturn(Optional.of(start));
-      when(sessionLogRepository.findByUserIdAndCompletedIsTrueAndCompletedAtBetween(
+      when(sessionLogRepository.findByUserIdAndCompletedIsTrueAndCompletedAtGreaterThanEqualAndCompletedAtLessThan(
           userId, start.getCreatedAt(), end.getCreatedAt()))
           .thenReturn(List.of(completedLog("MEDIUM", 4)));
 
-      NsmBlockReportResponse block = service.blockReport(2L);
+      NsmBlockReportResponse block = service.blockReport(userId, 2L);
 
       assertEquals(42, block.startVdot());
       assertEquals(45, block.endVdot());
@@ -128,13 +132,13 @@ class NsmReportServiceTest {
       // 내림(toDays)이면 0일이 나와 "0일간의 기록"으로 보인다 — 반올림+최소1 규칙 확인.
       NsmRetestLog start = NsmRetestLog.of(userId, 42, 300, 5000, 1400, null);
       NsmRetestLog end = NsmRetestLog.of(userId, 45, 280, 5000, 1320, null);
-      when(retestLogRepository.findById(4L)).thenReturn(Optional.of(end));
+      when(retestLogRepository.findByIdAndUserId(4L, userId)).thenReturn(Optional.of(end));
       when(retestLogRepository.findTopByUserIdAndCreatedAtLessThanOrderByCreatedAtDesc(
           userId, end.getCreatedAt())).thenReturn(Optional.of(start));
-      when(sessionLogRepository.findByUserIdAndCompletedIsTrueAndCompletedAtBetween(
+      when(sessionLogRepository.findByUserIdAndCompletedIsTrueAndCompletedAtGreaterThanEqualAndCompletedAtLessThan(
           userId, start.getCreatedAt(), end.getCreatedAt())).thenReturn(List.of());
 
-      assertEquals(1, service.blockReport(4L).days());
+      assertEquals(1, service.blockReport(userId, 4L).days());
     }
 
     @Test void 블록_기간은_일_단위_반올림이다() {
@@ -143,13 +147,13 @@ class NsmReportServiceTest {
       // 27일 20시간 전 → 내림이면 27일, 반올림이면 28일. 프론트 대시보드와 같은 값이어야 한다.
       ReflectionTestUtils.setField(
           start, "createdAt", end.getCreatedAt().minusDays(27).minusHours(20));
-      when(retestLogRepository.findById(5L)).thenReturn(Optional.of(end));
+      when(retestLogRepository.findByIdAndUserId(5L, userId)).thenReturn(Optional.of(end));
       when(retestLogRepository.findTopByUserIdAndCreatedAtLessThanOrderByCreatedAtDesc(
           userId, end.getCreatedAt())).thenReturn(Optional.of(start));
-      when(sessionLogRepository.findByUserIdAndCompletedIsTrueAndCompletedAtBetween(
+      when(sessionLogRepository.findByUserIdAndCompletedIsTrueAndCompletedAtGreaterThanEqualAndCompletedAtLessThan(
           userId, start.getCreatedAt(), end.getCreatedAt())).thenReturn(List.of());
 
-      assertEquals(28, service.blockReport(5L).days());
+      assertEquals(28, service.blockReport(userId, 5L).days());
     }
 
     @Test void 미완주_세션은_구간_조회_필터에서_애초에_제외된다() {
@@ -157,14 +161,14 @@ class NsmReportServiceTest {
       // 그 리스트 전체를 집계 대상으로 삼는다 — 필터링을 다시 하지 않는지 확인.
       NsmRetestLog start = NsmRetestLog.of(userId, 42, 300, 5000, 1400, null);
       NsmRetestLog end = NsmRetestLog.of(userId, 45, 280, 5000, 1320, null);
-      when(retestLogRepository.findById(3L)).thenReturn(Optional.of(end));
+      when(retestLogRepository.findByIdAndUserId(3L, userId)).thenReturn(Optional.of(end));
       when(retestLogRepository.findTopByUserIdAndCreatedAtLessThanOrderByCreatedAtDesc(
           userId, end.getCreatedAt())).thenReturn(Optional.of(start));
-      when(sessionLogRepository.findByUserIdAndCompletedIsTrueAndCompletedAtBetween(
+      when(sessionLogRepository.findByUserIdAndCompletedIsTrueAndCompletedAtGreaterThanEqualAndCompletedAtLessThan(
           userId, start.getCreatedAt(), end.getCreatedAt()))
           .thenReturn(List.of());
 
-      NsmBlockReportResponse block = service.blockReport(3L);
+      NsmBlockReportResponse block = service.blockReport(userId, 3L);
 
       assertEquals(0, block.subTCompleted());
       assertEquals(0, block.subTMinutes());

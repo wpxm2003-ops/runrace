@@ -2,6 +2,8 @@ package com.runrace.backend.auth.service;
 
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -25,6 +27,11 @@ import com.runrace.backend.nudge.repository.NudgeRepository;
 import com.runrace.backend.push.repository.DeviceTokenRepository;
 import com.runrace.backend.rival.repository.RivalRepository;
 import com.runrace.backend.support.PostgresJpaTestContext;
+import com.runrace.backend.training.dto.NsmSharedReportResponse;
+import com.runrace.backend.training.repository.NsmReportShareRepository;
+import com.runrace.backend.training.repository.NsmRetestLogRepository;
+import com.runrace.backend.training.repository.NsmSessionLogRepository;
+import com.runrace.backend.training.service.NsmReportService;
 import com.runrace.backend.user.repository.AppUserRepository;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
 import java.time.Duration;
@@ -58,6 +65,7 @@ class AccountWithdrawalPostgresTest {
 
   private static PostgresJpaTestContext db;
   private static AccountWithdrawalTx withdrawal;
+  private static NsmReportService nsmReports;
   private JdbcTemplate jdbc;
 
   @BeforeAll
@@ -75,6 +83,9 @@ class AccountWithdrawalPostgresTest {
         null,
         history);
     NamedParameterJdbcTemplate named = new NamedParameterJdbcTemplate(db.jdbc());
+    NsmReportShareRepository shares = new NsmReportShareRepository(named);
+    nsmReports = new NsmReportService(db.bean(NsmRetestLogRepository.class),
+        db.bean(NsmSessionLogRepository.class), shares, db.bean(AppUserRepository.class));
     withdrawal = new AccountWithdrawalTx(
         db.bean(AppUserRepository.class),
         db.bean(WorkoutSessionRepository.class),
@@ -89,7 +100,8 @@ class AccountWithdrawalPostgresTest {
         crewService,
         db.bean(FeedbackRepository.class),
         history,
-        new WithdrawnAuthUidRepository(named));
+        new WithdrawnAuthUidRepository(named),
+        shares);
   }
 
   @BeforeEach
@@ -97,6 +109,77 @@ class AccountWithdrawalPostgresTest {
     db.truncate("user_activity_history", "feedback", "crew_join_request", "crew_member", "crew",
         "device_token", "workout_session", "users", "withdrawn_auth_uid");
     jdbc = db.jdbc();
+  }
+
+  @Test
+  void privateReportsOnlyShareConfirmedSummaryAndRevokeOnRotationOrWithdrawal() {
+    UUID owner = insertUser("nsm-owner@example.test");
+    UUID other = insertUser("nsm-other@example.test");
+    insertTrainingPlan(owner);
+    insertTrainingPlan(other);
+    insertRetest(owner, 300, 42, T0);
+    long firstBlock = insertRetest(owner, 280, 45, T0.plusDays(7));
+    long secondBlock = insertRetest(owner, 275, 46, T0.plusDays(14));
+    insertRetest(other, 300, 42, T0);
+    long otherBlock = insertRetest(other, 280, 45, T0.plusDays(7));
+    insertCompleted(owner, T0.plusDays(7));
+
+    assertEquals(0, nsmReports.blockReport(owner, firstBlock).subTCompleted());
+    assertEquals(1, nsmReports.blockReport(owner, secondBlock).subTCompleted());
+    assertFalse(nsmReports.blockReport(owner, firstBlock).shared());
+    assertEquals("retest_not_found", assertThrows(ApiException.class,
+        () -> nsmReports.blockReport(other, firstBlock)).code());
+    assertThrows(ApiException.class, () -> db.inTx(s -> nsmReports.issueShare(other, firstBlock,
+        new NsmSharedReportResponse(-20, 30))));
+    assertThrows(ApiException.class, () -> db.inTx(s -> nsmReports.issueShare(owner, firstBlock,
+        new NsmSharedReportResponse(-22, 30))));
+    assertThrows(ApiException.class, () -> nsmReports.sharedReport(Long.toString(firstBlock)));
+
+    var summary = new NsmSharedReportResponse(-20, 30);
+    String original = db.inTx(s -> nsmReports.issueShare(owner, firstBlock, summary));
+    String replacement = db.inTx(s -> nsmReports.issueShare(owner, firstBlock, summary));
+    assertEquals(43, original.length());
+    assertNotEquals(original, replacement);
+    assertThrows(ApiException.class, () -> nsmReports.sharedReport(original));
+    assertEquals(summary, nsmReports.sharedReport(replacement));
+    assertEquals(32, count("select octet_length(token_digest) from nsm_report_share where retest_id = ?", firstBlock));
+    assertThrows(ApiException.class, () -> db.inTxVoid(s -> nsmReports.revokeShare(other, firstBlock)));
+    db.inTxVoid(s -> nsmReports.revokeShare(owner, firstBlock));
+    assertThrows(ApiException.class, () -> nsmReports.sharedReport(replacement));
+
+    String last = db.inTx(s -> nsmReports.issueShare(owner, firstBlock, summary));
+    String retained = db.inTx(s -> nsmReports.issueShare(other, otherBlock, summary));
+    db.inTx(s -> withdrawal.anonymize(owner));
+    assertThrows(ApiException.class, () -> nsmReports.sharedReport(last));
+    assertEquals(summary, nsmReports.sharedReport(retained));
+    assertThrows(ApiException.class, () -> db.inTx(s -> nsmReports.issueShare(owner, firstBlock, summary)));
+    for (String table : List.of("nsm_retest_log", "nsm_session_log", "training_plan")) {
+      assertEquals(0, count("select count(*) from " + table + " where user_id = ?", owner));
+    }
+    assertEquals(1, count("select count(*) from training_plan where user_id = ?", other));
+  }
+
+  @Test
+  void v88ErasesLegacyWithdrawnTrainingAndPreservesActiveRows() {
+    UUID inactive = insertUser(null);
+    UUID active = insertUser("nsm-active@example.test");
+    jdbc.update("update users set withdrawn_at = ? where id = ?", T0, inactive);
+    for (UUID user : List.of(inactive, active)) {
+      insertTrainingPlan(user);
+      insertRetest(user, 300, 42, T0);
+      insertCompleted(user, T0);
+    }
+
+    db.inTxVoid(s -> {
+      jdbc.execute("drop table nsm_report_share");
+      new ResourceDatabasePopulator(new ClassPathResource(
+          "db/migration/V88__private_nsm_reports.sql")).execute(db.bean(DataSource.class));
+    });
+
+    for (String table : List.of("nsm_retest_log", "nsm_session_log", "training_plan")) {
+      assertEquals(0, count("select count(*) from " + table + " where user_id = ?", inactive));
+      assertEquals(1, count("select count(*) from " + table + " where user_id = ?", active));
+    }
   }
 
   @Test
@@ -165,7 +248,8 @@ class AccountWithdrawalPostgresTest {
   @Test
   void activeUserWriteWaitingForWithdrawalIsRejectedAfterCommit() throws Exception {
     UUID me = insertUser("me@x.com");
-    AppUserRepository users = db.bean(AppUserRepository.class);
+    insertRetest(me, 300, 42, T0);
+    long retest = insertRetest(me, 280, 45, T0.plusDays(7));
     CompletableFuture<Integer> waitingPid = new CompletableFuture<>();
 
     try (var executor = Executors.newSingleThreadExecutor()) {
@@ -174,7 +258,7 @@ class AccountWithdrawalPostgresTest {
         Future<ApiException> request = executor.submit(() -> assertThrows(ApiException.class,
             () -> db.inTx(s -> {
               waitingPid.complete(jdbc.queryForObject("select pg_backend_pid()", Integer.class));
-              return users.getRequiredActiveForUpdate(me);
+              return nsmReports.issueShare(me, retest, new NsmSharedReportResponse(-20, 30));
             })));
         int pid = waitingPid.orTimeout(5, TimeUnit.SECONDS).join();
         await().atMost(Duration.ofSeconds(5)).until(() -> Boolean.TRUE.equals(jdbc.queryForObject(
@@ -250,6 +334,30 @@ class AccountWithdrawalPostgresTest {
         values (?, ?, ?, ?, ?, 0)
         """, id, "uid-" + id, email, email == null ? null : "이름", T0);
     return id;
+  }
+
+  private void insertTrainingPlan(UUID user) {
+    jdbc.update("""
+        insert into training_plan (user_id, vdot, threshold_pace_sec, sessions_per_week,
+          source_distance_m, source_time_sec, sub_t_days, last_assessment_at)
+        values (?, 42, 300, 2, 5000, 1450, '1,3', ?)
+        """, user, T0);
+  }
+
+  private long insertRetest(UUID user, int pace, int vdot, OffsetDateTime created) {
+    return jdbc.queryForObject("""
+        insert into nsm_retest_log (user_id, vdot, threshold_pace_sec, source_distance_m,
+          source_time_sec, created_at)
+        values (?, ?, ?, 5000, 1450, ?) returning id
+        """, Long.class, user, vdot, pace, created);
+  }
+
+  private void insertCompleted(UUID user, OffsetDateTime at) {
+    jdbc.update("""
+        insert into nsm_session_log (user_id, session_day, session_kind, reps_planned,
+          reps_done, completed, completed_at)
+        values (?, 0, 'SHORT', 6, 6, true, ?)
+        """, user, at);
   }
 
   private long insertCrew(String name, String code, UUID leader) {

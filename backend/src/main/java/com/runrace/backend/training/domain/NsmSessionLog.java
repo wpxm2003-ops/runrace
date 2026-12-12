@@ -61,6 +61,14 @@ public class NsmSessionLog {
   public static NsmSessionLog of(
       UUID userId, Long workoutId, int sessionDay, String sessionKind,
       Integer targetPaceSec, Integer repsPlanned, Integer repsDone, boolean completed) {
+    return of(userId, workoutId, sessionDay, sessionKind, targetPaceSec, repsPlanned,
+        repsDone, completed, OffsetDateTime.now());
+  }
+
+  public static NsmSessionLog of(
+      UUID userId, Long workoutId, int sessionDay, String sessionKind,
+      Integer targetPaceSec, Integer repsPlanned, Integer repsDone, boolean completed,
+      OffsetDateTime completedAt) {
     NsmSessionLog log = new NsmSessionLog();
     log.userId = userId;
     log.workoutId = workoutId;
@@ -70,7 +78,7 @@ public class NsmSessionLog {
     log.repsPlanned = repsPlanned;
     log.repsDone = repsDone;
     log.completed = completed;
-    log.completedAt = OffsetDateTime.now();
+    log.completedAt = completedAt;
     return log;
   }
 }

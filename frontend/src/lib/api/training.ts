@@ -1,6 +1,6 @@
 import type { User } from "firebase/auth";
-import { apiFetch, publicFetch } from "./client";
-import type { NsmBlockReport, NsmMyReport, NsmSessionLogBody, NsmWeeklyProgress, TrainingPlan } from "./types";
+import { apiFetch, publicPost } from "./client";
+import type { NsmBlockReport, NsmMyReport, NsmSessionLogBody, NsmSharedReport, NsmWeeklyProgress, TrainingPlan } from "./types";
 
 /** 내 활성 NSM 플랜. 없으면 null. */
 export function fetchTrainingPlan(user: User) {
@@ -32,7 +32,18 @@ export function fetchNsmMyReport(user: User) {
   return apiFetch<NsmMyReport>("/api/training-plan/report", { user });
 }
 
-/** NSM 블록 공개 리포트 — 인증 불필요(공유 링크로 누구나 조회). */
-export function fetchNsmBlockReport(id: number) {
-  return publicFetch<NsmBlockReport>(`/api/training-plan/report/${id}`);
+export function fetchNsmBlockReport(id: number, user: User) {
+  return apiFetch<NsmBlockReport>(`/api/training-plan/report/block?id=${id}`, { user });
+}
+
+export function issueNsmReportShare(id: number, user: User, body: NsmSharedReport) {
+  return apiFetch<{ token: string }>(`/api/training-plan/report/share?id=${id}`, { user, method: "POST", body });
+}
+
+export function revokeNsmReportShare(id: number, user: User) {
+  return apiFetch<void>(`/api/training-plan/report/revoke?id=${id}`, { user, method: "POST" });
+}
+
+export function fetchNsmReportShare(token: string) {
+  return publicPost<NsmSharedReport>("/api/training-plan/report/shared", { token });
 }

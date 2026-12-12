@@ -1,5 +1,13 @@
 import type { IdleAnchor, LatLng, VehicleDetectState, WorkoutStatus } from "./workoutTrack";
 import { initialVehicleDetectState } from "./workoutSessionMath";
+import type { NsmWorkout } from "./nsmSessionProgress";
+
+export type WorkoutPaceWindow = {
+  baseSec: number;
+  baseDist: number;
+  fixAt: number;
+  fixElapsedSec: number;
+};
 
 type Ref<T> = { current: T };
 
@@ -19,6 +27,8 @@ export type WorkoutRuntime = {
   sessionOwnerUid: string | null;
   /** 시작부터 라이브 핑·최종 저장까지 유지하는 런 식별자. */
   clientWorkoutId: string | null;
+  nsmWorkout: NsmWorkout | null;
+  paceWindow: WorkoutPaceWindow | null;
   runStarted: number | null;
   pausedAccum: number;
   pauseStarted: number | null;
@@ -58,6 +68,8 @@ export function createWorkoutRuntime(): WorkoutRuntime {
     path: [],
     sessionOwnerUid: null,
     clientWorkoutId: null,
+    nsmWorkout: null,
+    paceWindow: null,
     runStarted: null,
     pausedAccum: 0,
     pauseStarted: null,
@@ -92,6 +104,7 @@ export function clearWorkoutWatch(watch: {
 }) {
   watch.watchSeq.current++;
   watch.runtimeRef.current.watchStartedAt = null;
+  watch.runtimeRef.current.paceWindow = null;
   watch.stopWatch.current?.();
   watch.stopWatch.current = null;
 }

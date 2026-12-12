@@ -16,7 +16,6 @@ import {
   foregroundGapLooksLikeMovement,
   type WorkoutStatus,
 } from "./workoutTrack";
-import { computeWorkoutElapsedSec } from "./workoutSessionMath";
 import { useWorkoutPersistenceFlush } from "./useWorkoutPersistenceFlush";
 import { useUnit } from "./UnitContext";
 import { formatPace } from "./units";
@@ -38,7 +37,7 @@ import {
 import { startWorkoutGpsWatch } from "./workoutGpsWatch";
 import { createWorkoutPositionTracker } from "./useWorkoutPositionTracking";
 import { useWorkoutSessionControls } from "./useWorkoutSessionControls";
-import { inferIdlePauseAt } from "./workoutSessionTransitions";
+import { inferIdlePauseAt, syncWorkoutNsm } from "./workoutSessionTransitions";
 
 // ── 퍼시스턴스 ────────────────────────────────────────────────────────────────
 const GPS_RESTART_DEBOUNCE_MS = 2_000;
@@ -204,9 +203,7 @@ export function useWorkoutSession(
     // 이 사람이 계속 "러닝 중"으로 보인다 — 가장 오래 남는 경우라 여기서 반드시 해제한다.
     const ownerUid = rt.sessionOwnerUid;
     if (ownerUid != null) pauseLiveRun(ownerUid);
-    if (rt.runStarted != null) {
-      setElapsedSec(computeWorkoutElapsedSec(rt.runStarted, rt.pausedAccum, pausedAt));
-    }
+    setElapsedSec(syncWorkoutNsm(rt, nowMs));
     void track("running_auto_pause");
     return true;
   }, [clearWatch, clampIdlePauseAt, isCurrentSessionOwner, pauseLiveRun]);
@@ -378,7 +375,12 @@ export function useWorkoutSession(
     setStatus,
   });
 
-  const { start, pause, resume, stop } = useWorkoutSessionControls({
+  const geoStartBlocked = geoErrorState != null && (
+    "pendingPermission" in geoErrorState || ("code" in geoErrorState
+      && (geoErrorState.code === "permission" || geoErrorState.code === "unavailable"
+        || geoErrorState.code === "insecure"))
+  );
+  const { start, pause, resume, stop, bindNsmPlan, controlNsmRep } = useWorkoutSessionControls({
     authLoadingRef,
     currentUidRef,
     runtimeRef,
@@ -386,6 +388,7 @@ export function useWorkoutSession(
     warmupFixesRef,
     watchSeqRef,
     currentPosition: position,
+    geoStartBlocked,
     isCurrentSessionOwner,
     autoPauseIfIdle,
     clampIdlePauseAt,
@@ -423,6 +426,10 @@ export function useWorkoutSession(
 
   return {
     status: visibleStatus,
+    clientWorkoutId: sessionVisible ? runtimeRef.current.clientWorkoutId : null,
+    nsmWorkout: sessionVisible ? runtimeRef.current.nsmWorkout : null,
+    paceWindow: visibleStatus === "running" && !geoErrorState ? runtimeRef.current.paceWindow : null,
+    geoStartBlocked: sessionVisible && geoStartBlocked,
     path: visiblePath,
     position: visiblePosition,
     elapsedSec: visibleElapsedSec,
@@ -438,6 +445,8 @@ export function useWorkoutSession(
     pause,
     resume,
     stop,
+    bindNsmPlan,
+    controlNsmRep,
     discardLiveRun,
   };
 }

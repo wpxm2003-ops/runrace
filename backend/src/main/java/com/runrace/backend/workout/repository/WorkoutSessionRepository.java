@@ -3,6 +3,7 @@ package com.runrace.backend.workout.repository;
 import com.runrace.backend.common.ApiException;
 import com.runrace.backend.workout.domain.WorkoutSession;
 import com.runrace.backend.workout.domain.WorkoutType;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -53,8 +55,42 @@ public interface WorkoutSessionRepository extends JpaRepository<WorkoutSession, 
         .orElseThrow(() -> ApiException.notFound("workout_not_found"));
   }
 
-  /** 이 운동 기록이 사용자 소유인지 — 엔티티를 읽지 않는 소유 확인용. */
-  boolean existsByIdAndUserId(Long id, UUID userId);
+  interface NsmWorkoutSource {
+    Instant getEndedAt();
+    int getDurationSec();
+  }
+
+  @Query(value = """
+      select ended_at as "endedAt", duration_sec as "durationSec"
+      from workout_session
+      where id = :id and user_id = :userId and workout_type = 'GPS'
+      union all
+      select ended_at, duration_sec
+      from workout_nsm_replacement
+      where original_workout_id = :id and user_id = :userId
+      """, nativeQuery = true)
+  Optional<NsmWorkoutSource> findNsmWorkoutSource(@Param("id") long id, @Param("userId") UUID userId);
+
+  @Modifying(flushAutomatically = true)
+  @Query(value = """
+      insert into workout_nsm_replacement
+        (original_workout_id, replacement_workout_id, user_id, ended_at, duration_sec)
+      select id, :replacementId, user_id, ended_at, duration_sec
+      from workout_session workout
+      where id = :id and user_id = :userId and workout_type = 'GPS'
+        and not exists (select 1 from nsm_session_log log where log.workout_id = workout.id)
+      """, nativeQuery = true)
+  void preserveNsmWorkoutSource(
+      @Param("userId") UUID userId, @Param("id") long id, @Param("replacementId") long replacementId);
+
+  @Modifying(flushAutomatically = true)
+  @Query(value = """
+      update workout_nsm_replacement
+      set replacement_workout_id = :replacementId
+      where replacement_workout_id = :id and user_id = :userId
+      """, nativeQuery = true)
+  void moveNsmWorkoutSources(
+      @Param("userId") UUID userId, @Param("id") long id, @Param("replacementId") long replacementId);
 
   Optional<WorkoutSession> findByUserIdAndClientWorkoutId(UUID userId, UUID clientWorkoutId);
 

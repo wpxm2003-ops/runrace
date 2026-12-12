@@ -12,7 +12,8 @@ public record TrainingPlanResponse(
     int sourceDistanceM,
     int sourceTimeSec,
     Integer weeklyBand,
-    OffsetDateTime updatedAt) {
+    OffsetDateTime updatedAt,
+    OffsetDateTime lastAssessmentAt) {
 
   public static TrainingPlanResponse from(TrainingPlan p) {
     // 관용 파싱 — 정상 쓰기 경로(normalizeSubTDays)로는 항상 유효 CSV지만, 수동 DB 편집·배치 등으로
@@ -27,6 +28,6 @@ public record TrainingPlanResponse(
     return new TrainingPlanResponse(
         p.getVdot(), p.getThresholdPaceSec(), days,
         p.getSourceDistanceM(), p.getSourceTimeSec(),
-        p.getWeeklyBand(), p.getUpdatedAt());
+        p.getWeeklyBand(), p.getUpdatedAt(), p.getLastAssessmentAt());
   }
 }

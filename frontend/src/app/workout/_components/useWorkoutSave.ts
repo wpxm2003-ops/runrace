@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import type { User } from "firebase/auth";
+import { toast } from "sonner";
 import { createWorkout } from "@/lib/api/workouts";
 import { logNsmSession } from "@/lib/api/training";
 import type { Achievement, PersonalBest } from "@/lib/api/types";
@@ -42,7 +43,7 @@ type Props = {
 /** 운동 저장 요청을 서버가 거부한 응답 — 같은 기록을 다시 보내도 결과가 같다(검증 실패·요청 ID 재사용·너무 큰 경로). */
 const REJECTED_WORKOUT_STATUSES = [400, 409, 413, 422];
 /** NSM 기록 요청을 서버가 거부한 응답 — 그 사이 운동을 지웠으면 404. */
-const REJECTED_NSM_STATUSES = [400, 404, 409, 422];
+const REJECTED_NSM_STATUSES = [400, 403, 404, 409, 413, 422];
 
 /** 요청 자체가 거부됐는지. 401·5xx·네트워크 오류는 다시 시도하면 될 수 있어 여기에 넣지 않는다. */
 function isRejected(err: unknown, statuses: readonly number[]): boolean {
@@ -111,6 +112,7 @@ export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError,
           }
         }
         const { id, personalBest, achievements = [] } = savedWorkout;
+        let workoutRemoved = false;
         if (nsmLog) {
           if (currentUserUidRef.current !== ownerUid) return;
           try {
@@ -118,6 +120,10 @@ export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError,
           } catch (e) {
             // 운동은 이미 저장됐다 — 거부된 NSM 기록 때문에 대기열을 영구히 붙잡지 않는다.
             if (!isRejected(e, REJECTED_NSM_STATUSES)) throw e;
+            workoutRemoved = apiErrorCode(e) === "workout_not_found";
+            if (mountedRef.current && currentUserUidRef.current === ownerUid) {
+              toast.error(t.workout_nsm_save_rejected);
+            }
           }
         }
         clearPendingWorkoutSave(ownerUid, snapshot.clientWorkoutId);
@@ -131,7 +137,9 @@ export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError,
             ghostResult,
             ghostLabel,
           });
-          if (show) {
+          if (workoutRemoved) {
+            nativeNavigate("/records");
+          } else if (show) {
             setCelebration({
               recordId: id,
               personalBest,

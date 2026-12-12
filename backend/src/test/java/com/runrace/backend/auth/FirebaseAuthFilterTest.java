@@ -153,7 +153,11 @@ class FirebaseAuthFilterTest {
 
     @Test
     void shareRoutesAreOpenOnGetOnly() {
-      assertTrue(skipsAuth("GET", "/api/training-plan/report/7"));
+      assertFalse(skipsAuth("GET", "/api/training-plan/report/7"));
+      assertFalse(skipsAuth("GET", "/api/training-plan/report/block"));
+      assertFalse(skipsAuth("POST", "/api/training-plan/report/share"));
+      assertFalse(skipsAuth("POST", "/api/training-plan/report/revoke"));
+      assertTrue(skipsAuth("POST", "/api/training-plan/report/shared"));
       assertTrue(skipsAuth("GET", "/api/share/challenges/3"));
 
       assertFalse(skipsAuth("POST", "/api/workouts/12/share"));

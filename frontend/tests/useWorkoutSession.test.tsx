@@ -8,6 +8,7 @@ import { useWorkoutSession } from "@/lib/useWorkoutSession";
 
 const mocks = vi.hoisted(() => ({
   native: true,
+  warmupEnabled: false,
   startWatch: vi.fn(),
   stopWatch: vi.fn(),
   addListener: vi.fn(),
@@ -26,7 +27,15 @@ vi.mock("@capacitor/app", () => ({ App: { addListener: mocks.addListener } }));
 vi.mock("@/lib/nativePermissions", () => ({ waitForNativePermissions: () => Promise.resolve() }));
 vi.mock("@/lib/backgroundGeo", () => ({ startBackgroundWatch: mocks.startWatch }));
 vi.mock("@/lib/useWorkoutLiveProgress", () => ({ useWorkoutLiveProgress: () => mocks.live }));
-vi.mock("@/lib/useWorkoutGpsWarmup", () => ({ useWorkoutGpsWarmup: () => mocks.warmup }));
+vi.mock("@/lib/useWorkoutGpsWarmup", async (importOriginal) => {
+  const { useWorkoutGpsWarmup } = await importOriginal<typeof import("@/lib/useWorkoutGpsWarmup")>();
+  return {
+    useWorkoutGpsWarmup: (input: Parameters<typeof useWorkoutGpsWarmup>[0]) => {
+      const warmup = useWorkoutGpsWarmup({ ...input, pathname: mocks.warmupEnabled ? "/workout" : "/other" });
+      return mocks.warmupEnabled ? warmup : mocks.warmup;
+    },
+  };
+});
 vi.mock("@/lib/useWorkoutPersistenceFlush", () => ({ useWorkoutPersistenceFlush: () => {} }));
 
 const user = { uid: "runner" } as User;
@@ -63,6 +72,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-10-08T00:00:00Z"));
   vi.clearAllMocks();
   mocks.native = true;
+  mocks.warmupEnabled = false;
   localStorage.clear();
   vi.stubGlobal("isSecureContext", true);
   Object.defineProperty(navigator, "geolocation", {
@@ -131,6 +141,76 @@ describe("workout session runtime", () => {
 });
 
 describe("web foreground recovery", () => {
+  it("blocks a denied GPS start and allows a new attempt after a good warmup fix", async () => {
+    mocks.native = false;
+    mocks.warmupEnabled = true;
+    const watchPosition = vi.fn().mockReturnValue(1);
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true, value: { watchPosition, clearWatch: vi.fn(), getCurrentPosition: vi.fn() },
+    });
+    const { result } = renderSession();
+    const [onPosition, onError] = watchPosition.mock.lastCall!;
+    act(() => onError({ code: 1 }));
+    expect(result.current.geoStartBlocked).toBe(true);
+    expect(result.current.start(user.uid)).toBe(false);
+    expect(result.current.status).toBe("idle");
+    expect(mocks.startWatch).not.toHaveBeenCalled();
+    act(() => onPosition({
+      timestamp: Date.now(), coords: { latitude: 37.5, longitude: 127, accuracy: 5 },
+    }));
+    expect(result.current.geoStartBlocked).toBe(false);
+    await act(async () => { expect(result.current.start(user.uid)).toBe(true); });
+    expect(result.current.status).toBe("running");
+  });
+
+  it("blocks the countdown start while a browser permission prompt is unresolved", async () => {
+    mocks.native = false;
+    mocks.warmupEnabled = true;
+    const permission = Object.assign(new EventTarget(), { state: "prompt" });
+    const originalPermissions = Object.getOwnPropertyDescriptor(navigator, "permissions");
+    Object.defineProperty(navigator, "permissions", {
+      configurable: true, value: { query: vi.fn().mockResolvedValue(permission) },
+    });
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true, value: { watchPosition: vi.fn(), clearWatch: vi.fn(), getCurrentPosition: vi.fn() },
+    });
+    try {
+      const { result } = renderSession();
+      await act(async () => {});
+      expect(result.current.geoStartBlocked).toBe(true);
+      expect(result.current.start(user.uid)).toBe(false);
+      act(() => {
+        permission.state = "granted";
+        permission.dispatchEvent(new Event("change"));
+      });
+      expect(result.current.geoStartBlocked).toBe(false);
+    } finally {
+      if (originalPermissions) {
+        Object.defineProperty(navigator, "permissions", originalPermissions);
+      } else {
+        Reflect.deleteProperty(navigator, "permissions");
+      }
+    }
+  });
+
+  it("invalidates pace on poor fixes and starts a new valid movement window on recovery", async () => {
+    const { result } = renderSession();
+    await act(async () => { result.current.start(user.uid); });
+    const onPosition = latestPositionListener();
+    const startedAt = Date.now();
+    vi.setSystemTime(startedAt + 5_000);
+    act(() => onPosition(fix(37.5001, 127)));
+    expect(result.current.paceWindow?.fixElapsedSec).toBe(5);
+    vi.setSystemTime(startedAt + 6_000);
+    act(() => onPosition({ ...fix(37.5002, 127), accuracy: 150 }));
+    expect(result.current.paceWindow).toBeNull();
+    vi.setSystemTime(startedAt + 27_000);
+    act(() => onPosition(fix(37.5002, 127)));
+    vi.setSystemTime(startedAt + 30_000);
+    act(() => onPosition(fix(37.5003, 127)));
+    expect(result.current.paceWindow?.baseSec).toBeGreaterThanOrEqual(27);
+  });
+
   it("does not join the pre-lock point to the first fix after a screen lock", async () => {
     mocks.native = false;
     const { result } = renderSession();

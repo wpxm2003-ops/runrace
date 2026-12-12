@@ -6,18 +6,27 @@ import com.runrace.backend.training.domain.NsmSessionLog;
 import com.runrace.backend.training.dto.NsmBlockReportResponse;
 import com.runrace.backend.training.dto.NsmMyReportResponse;
 import com.runrace.backend.training.dto.NsmRetestPointDto;
+import com.runrace.backend.training.dto.NsmSharedReportResponse;
+import com.runrace.backend.training.repository.NsmReportShareRepository;
 import com.runrace.backend.training.repository.NsmRetestLogRepository;
 import com.runrace.backend.training.repository.NsmSessionLogRepository;
+import com.runrace.backend.user.repository.AppUserRepository;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * NSM 성장 리포트 — 마이 리포트(역치 추이 + 누적, 인증)와 블록 리포트(직전 재측정 대비, 공개)를 계산한다.
+ * NSM 성장 리포트 — 소유자 조회와 명시적으로 공유한 블록 요약을 제공한다.
  * training_plan은 upsert라 과거 값이 없으므로 전부 nsm_retest_log/nsm_session_log에서 재구성한다.
  */
 @Service
@@ -34,9 +43,13 @@ public class NsmReportService {
 
   /** 마이 리포트에 담을 최대 재측정 개수(그래프 폭 방어) — 4주 주기 기준 약 4년치. */
   private static final int MAX_RETEST_POINTS = 52;
+  private static final SecureRandom RANDOM = new SecureRandom();
+  private static final Pattern SHARE_TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
 
   private final NsmRetestLogRepository retestLogRepository;
   private final NsmSessionLogRepository sessionLogRepository;
+  private final NsmReportShareRepository shareRepository;
+  private final AppUserRepository appUserRepository;
 
   private static long totalMinutes(List<NsmSessionLog> logs) {
     long minutes = 0;
@@ -68,20 +81,15 @@ public class NsmReportService {
         latestBlockRetestId);
   }
 
-  /**
-   * 블록(직전 재측정 → 이 재측정) 공개 리포트. 직전 재측정이 없으면(첫 재측정) 아직 비교할
-   * 블록이 없다는 뜻이라 404.
-   */
+  /** The full block and sharing status are visible only to the owner. */
   @Transactional(readOnly = true)
-  public NsmBlockReportResponse blockReport(Long retestId) {
-    NsmRetestLog end = retestLogRepository.findById(retestId)
-        .orElseThrow(() -> ApiException.notFound("retest_not_found"));
-    NsmRetestLog start = retestLogRepository
-        .findTopByUserIdAndCreatedAtLessThanOrderByCreatedAtDesc(end.getUserId(), end.getCreatedAt())
-        .orElseThrow(() -> ApiException.notFound("no_previous_retest"));
+  public NsmBlockReportResponse blockReport(UUID userId, long retestId) {
+    NsmRetestLog end = ownedRetest(userId, retestId);
+    NsmRetestLog start = previousRetest(end);
 
-    List<NsmSessionLog> inBlock = sessionLogRepository.findByUserIdAndCompletedIsTrueAndCompletedAtBetween(
-        end.getUserId(), start.getCreatedAt(), end.getCreatedAt());
+    List<NsmSessionLog> inBlock = sessionLogRepository
+        .findByUserIdAndCompletedIsTrueAndCompletedAtGreaterThanEqualAndCompletedAtLessThan(
+            userId, start.getCreatedAt(), end.getCreatedAt());
 
     // 대시보드(BlocksList)의 계산과 동일한 규칙: 일 단위 반올림, 최소 1일.
     // toDays()는 내림이라 같은 날 재측정이 "0일간의 기록"으로 보인다.
@@ -95,6 +103,60 @@ public class NsmReportService {
         start.getSourceDistanceM(), start.getSourceTimeSec(),
         end.getSourceDistanceM(), end.getSourceTimeSec(),
         inBlock.size(),
-        totalMinutes(inBlock));
+        totalMinutes(inBlock),
+        shareRepository.exists(retestId));
+  }
+
+  @Transactional
+  public String issueShare(UUID userId, long retestId, NsmSharedReportResponse confirmed) {
+    appUserRepository.getRequiredActiveForUpdate(userId);
+    NsmRetestLog end = ownedRetest(userId, retestId);
+    NsmRetestLog start = previousRetest(end);
+    var summary = new NsmSharedReportResponse(
+        end.getThresholdPaceSec() - start.getThresholdPaceSec(),
+        (int) Math.round((end.getVdot() - start.getVdot()) * 10));
+    if (!summary.equals(confirmed)) {
+      throw ApiException.conflict("report_changed");
+    }
+    byte[] random = new byte[32];
+    RANDOM.nextBytes(random);
+    String token = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
+    shareRepository.issue(retestId, digest(token), summary);
+    return token;
+  }
+
+  @Transactional
+  public void revokeShare(UUID userId, long retestId) {
+    appUserRepository.getRequiredActiveForUpdate(userId);
+    ownedRetest(userId, retestId);
+    shareRepository.revoke(retestId);
+  }
+
+  @Transactional(readOnly = true)
+  public NsmSharedReportResponse sharedReport(String token) {
+    if (token == null || !SHARE_TOKEN.matcher(token).matches()) {
+      throw ApiException.notFound("report_share_not_found");
+    }
+    return shareRepository.findActiveByDigest(digest(token))
+        .orElseThrow(() -> ApiException.notFound("report_share_not_found"));
+  }
+
+  private NsmRetestLog ownedRetest(UUID userId, long retestId) {
+    return retestLogRepository.findByIdAndUserId(retestId, userId)
+        .orElseThrow(() -> ApiException.notFound("retest_not_found"));
+  }
+
+  private NsmRetestLog previousRetest(NsmRetestLog end) {
+    return retestLogRepository
+        .findTopByUserIdAndCreatedAtLessThanOrderByCreatedAtDesc(end.getUserId(), end.getCreatedAt())
+        .orElseThrow(() -> ApiException.notFound("no_previous_retest"));
+  }
+
+  private static byte[] digest(String token) {
+    try {
+      return MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII));
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
   }
 }

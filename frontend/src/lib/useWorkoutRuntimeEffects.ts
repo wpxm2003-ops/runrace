@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { Capacitor } from "@capacitor/core";
-import { computeWorkoutElapsedSec } from "./workoutSessionMath";
+import { syncWorkoutNsm } from "./workoutSessionTransitions";
 import type { WorkoutRuntimeRef } from "./workoutSessionRuntime";
 import { shouldRestartGpsWatch, type WorkoutStatus } from "./workoutTrack";
 
@@ -70,9 +70,10 @@ export function useWorkoutRuntimeEffects({
     if (status !== "running") return;
     const id = window.setInterval(() => {
       const rt = runtimeRef.current;
-      if (!rt.runStarted) return;
-      if (autoPauseIfIdle(Date.now())) return;
-      setElapsedSec(computeWorkoutElapsedSec(rt.runStarted, rt.pausedAccum, rt.pauseStarted));
+      if (rt.runStarted == null || rt.status !== "running") return;
+      const now = Date.now();
+      if (autoPauseIfIdle(now)) return;
+      setElapsedSec(syncWorkoutNsm(rt, now));
     }, 1000);
     return () => clearInterval(id);
   }, [status, runtimeRef, autoPauseIfIdle, setElapsedSec]);

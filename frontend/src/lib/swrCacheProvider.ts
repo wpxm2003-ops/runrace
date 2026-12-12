@@ -16,6 +16,8 @@ const VOLATILE_LIST_PREFIXES = [
  * localStorage에 저장하지 않는다. 예전 버전이 저장해 둔 항목도 불러올 때 이 규칙으로 버려진다.
  */
 const PRIVATE_RESPONSE_PATTERNS = [
+  // Drop legacy numeric block responses and current account-scoped NSM data.
+  /@"(?:nsm-block-report|nsm-my-report|nsm-weekly-progress|training-plan)",/,
   // ["workout-share", id] — useWorkoutShare(api/workoutHooks.ts)
   /@"workout-share",/,
   // ["workouts", "range", uid, from, to] — moving date windows stay in memory.

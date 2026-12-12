@@ -7,7 +7,6 @@ import { Alert } from "@/app/_components/ui/Alert";
 import { useConfirm } from "@/app/_components/ConfirmProvider";
 import { recordWorkoutStart } from "@/lib/api";
 import { NsmSessionGuide } from "@/app/workout/_components/NsmSessionGuide";
-import { clearNsmProgress } from "@/lib/nsmSessionProgress";
 import { useRequireAuth } from "@/lib/useRequireAuth";
 import { useLocale } from "@/lib/i18n";
 import { useUnit } from "@/lib/UnitContext";
@@ -53,17 +52,19 @@ export default function WorkoutPageContent() {
   const { unit } = useUnit();
   const session = useWorkoutSessionContext();
   const [celebration, setCelebration] = useState<CelebrationState | null>(null);
-  const [counting, setCounting] = useState(false);
+  const [countdownOwnerUid, setCountdownOwnerUid] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pendingSaves, setPendingSaves] = useState<PendingWorkoutSave[]>([]);
-  const [locked, setLocked] = useState(false);
+  const [lockedWorkoutId, setLockedWorkoutId] = useState<string | null>(null);
   const [showIosNotice, setShowIosNotice] = useState(false);
   const currentUserUidRef = useRef(user?.uid ?? null);
   currentUserUidRef.current = user?.uid ?? null;
   const ownerUid = user?.uid;
+  const counting = ownerUid != null && countdownOwnerUid === ownerUid;
 
   const active = session.status !== "idle";
+  const locked = session.clientWorkoutId != null && session.clientWorkoutId === lockedWorkoutId;
 
   /**
    * 라이벌 격차 배너 — 라이벌 1명당 한 줄만 남긴다.
@@ -91,15 +92,10 @@ export default function WorkoutPageContent() {
 
   const ghostRace = useWorkoutGhostRace(user ?? null, unit, session);
   const { ghost, elapsedMs: myElapsedMs, finished: ghostFinished, gapM: ghostGapM } = ghostRace;
-  const { trainingPlan, today: nsmToday, isNsmDay } = useWorkoutNsmGuide(user ?? null, active);
+  const { trainingPlan, isNsmDay, planStatus } = useWorkoutNsmGuide(user ?? null, session);
 
   // 러닝 중 화면이 꺼지지 않게 유지(포그라운드 GPS 유지). 미지원 브라우저는 무시.
   useWakeLock(session.status === "running");
-
-  // 런이 끝나면 잠금 자동 해제.
-  useEffect(() => {
-    if (!active && locked) setLocked(false);
-  }, [active, locked]);
 
   // iOS 웹/PWA는 백그라운드 GPS 한계가 있어 1회 안내.
   useEffect(() => {
@@ -155,7 +151,6 @@ export default function WorkoutPageContent() {
     ghost,
     clearGhost: ghostRace.clear,
     trainingPlan,
-    nsmToday,
     saveSnapshot,
     currentUserUidRef,
     setSaveError,
@@ -165,14 +160,27 @@ export default function WorkoutPageContent() {
     return <div className="flex flex-1 items-center justify-center text-sm text-zinc-600">{t.loading}</div>;
   }
 
+  const workoutId = session.clientWorkoutId;
+  const guide = session.nsmWorkout?.session && workoutId ? (
+    <NsmSessionGuide
+      workout={session.nsmWorkout}
+      distanceM={session.distanceM}
+      elapsedSec={session.elapsedSec}
+      paceWindow={session.paceWindow}
+      running={session.status === "running"}
+      onRepAction={locked ? undefined : (action, rep) => session.controlNsmRep(user.uid, workoutId, action, rep)}
+    />
+  ) : null;
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <div inert={locked} className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {locked && active ? (
         <RunLockOverlay
           elapsedLabel={session.elapsedLabel}
           distanceM={session.distanceM}
           paceLabel={session.paceLabel}
-          onUnlock={() => setLocked(false)}
+          onUnlock={() => setLockedWorkoutId(null)}
+          guide={guide}
         />
       ) : null}
 
@@ -210,14 +218,13 @@ export default function WorkoutPageContent() {
         {counting ? (
           <WorkoutCountdown
             onGo={() => {
-              clearNsmProgress(); // 새 런 시작 — 이전 NSM 렙 진행 초기화
               // 실제로 시작된 경우에만 기록한다 — GPS 차단·인증 미확정으로 start가 조기
               // 반환해도 이력만 남으면 운영 화면의 "운동 시작" 건수가 실제와 어긋난다.
-              if (session.start(user.uid)) {
+              if (session.start(user.uid, trainingPlan)) {
                 void recordWorkoutStart(user).catch(() => undefined);
               }
             }}
-            onComplete={() => setCounting(false)}
+            onComplete={() => setCountdownOwnerUid(null)}
           />
         ) : null}
         <div className="absolute left-3 right-3 top-3 z-10 flex flex-col gap-2">
@@ -289,21 +296,20 @@ export default function WorkoutPageContent() {
               </button>
             </div>
           ) : null}
-          {active ? (
+          {active && workoutId ? (
             <button
               type="button"
-              onClick={() => setLocked(true)}
+              onClick={() => setLockedWorkoutId(workoutId)}
               className="mb-3 h-11 w-full rounded-xl border border-zinc-300 bg-white text-sm font-medium text-zinc-700 hover:bg-zinc-50"
             >
               🔒 {t.run_lock_button}
             </button>
           ) : null}
-          {isNsmDay && active ? (
-            <NsmSessionGuide
-              session={nsmToday!}
-              distanceM={session.distanceM}
-              elapsedSec={session.elapsedSec}
-            />
+          {!locked ? guide : null}
+          {planStatus !== "ready" && (!active || session.nsmWorkout?.session === undefined) ? (
+            <p role="status" className="mb-3 text-xs text-zinc-600">
+              {planStatus === "loading" ? t.nsm_guide_plan_loading : t.nsm_guide_plan_unavailable}
+            </p>
           ) : null}
           {isNsmDay && !active ? (
             <div className="mb-3 rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-sm text-zinc-700">
@@ -383,12 +389,12 @@ export default function WorkoutPageContent() {
             paceLabel={session.paceLabel}
             onStart={() => {
               setSaveError(null);
-              setCounting(true);
+              setCountdownOwnerUid(user.uid);
             }}
             onPause={() => session.pause(user.uid)}
             onResume={() => session.resume(user.uid)}
             onStop={handleStop}
-            startDisabled={saving || counting}
+            startDisabled={saving || counting || session.geoStartBlocked}
             stopDisabled={saving}
           />
         </div>

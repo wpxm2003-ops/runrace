@@ -3,12 +3,9 @@ package com.runrace.backend.training.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyShort;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -19,6 +16,7 @@ import com.runrace.backend.training.repository.NsmSessionLogRepository;
 import com.runrace.backend.training.repository.TrainingPlanRepository;
 import com.runrace.backend.user.repository.AppUserRepository;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
+import com.runrace.backend.workout.repository.WorkoutSessionRepository.NsmWorkoutSource;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -56,8 +54,6 @@ class NsmSessionLogServiceTest {
 
   private void verifyNothingWritten() {
     verify(logRepository, never()).save(any(NsmSessionLog.class));
-    verify(logRepository, never()).insertForWorkoutIgnoringDuplicate(
-        any(), anyLong(), anyShort(), anyString(), any(), any(), any(), anyBoolean());
   }
 
   @Nested class Validation {
@@ -97,7 +93,7 @@ class NsmSessionLogServiceTest {
 
     @Test void 상한을_넘는_렙수면_invalid_session_reps() {
       ApiException ex = assertThrows(ApiException.class,
-          () -> service.log(userId, reqWith(280, NsmSessionLogService.MAX_REPS + 1, 0)));
+          () -> service.log(userId, reqWith(280, 11, 0)));
       assertEquals("invalid_session_reps", ex.code());
       verifyNothingWritten();
     }
@@ -113,50 +109,45 @@ class NsmSessionLogServiceTest {
     }
 
     @Test void 남의_운동기록이면_404이고_기록하지_않는다() {
-      when(workoutSessionRepository.existsByIdAndUserId(1L, userId)).thenReturn(false);
+      when(workoutSessionRepository.findNsmWorkoutSource(1L, userId)).thenReturn(Optional.empty());
 
       ApiException ex = assertThrows(ApiException.class,
-          () -> service.log(userId, req(1L, 3, "MEDIUM")));
+          () -> service.log(userId, req(1L, 3, "SHORT")));
 
       assertEquals("workout_not_found", ex.code());
+      verifyNothingWritten();
+    }
+
+    @Test void 완주_여부와_렙_수가_일치해야_한다() {
+      assertEquals("invalid_session_completion", assertThrows(ApiException.class,
+          () -> service.log(userId, reqWith(280, 6, 5))).code());
+      assertEquals("invalid_session_completion", assertThrows(ApiException.class,
+          () -> service.log(userId, reqWith(280, null, null))).code());
+      assertEquals("invalid_session_completion", assertThrows(ApiException.class,
+          () -> service.log(userId, new NsmSessionLogRequest(1L, 1, "SHORT", 280, 6, 6, false))).code());
+      assertEquals("invalid_session_reps", assertThrows(ApiException.class,
+          () -> service.log(userId, reqWith(280, 6, 7))).code());
+      assertEquals("invalid_session_reps", assertThrows(ApiException.class,
+          () -> service.log(userId, reqWith(280, 1, 1))).code());
       verifyNothingWritten();
     }
   }
 
   @Nested class Saving {
-    @Test void 본인_운동이면_on_conflict_insert로_기록한다() {
-      when(workoutSessionRepository.existsByIdAndUserId(1L, userId)).thenReturn(true);
-
-      service.log(userId, req(1L, 3, "MEDIUM"));
-
-      verify(logRepository).insertForWorkoutIgnoringDuplicate(
-          userId, 1L, (short) 3, "MEDIUM", 280, 10, 10, true);
-      verify(logRepository, never()).save(any(NsmSessionLog.class));
+    @Test void workoutId가_없으면_저장하지_않는다() {
+      assertEquals("invalid_workout_id", assertThrows(ApiException.class,
+          () -> service.log(userId, req(null, 5, "LONG"))).code());
+      verifyNothingWritten();
     }
 
-    @Test void 같은_운동으로_재전송돼도_예외없이_끝난다() {
-      // 중복이면 on conflict do nothing이 0행을 반환 — 예외로 트랜잭션을 오염시키지 않는다.
-      when(workoutSessionRepository.existsByIdAndUserId(1L, userId)).thenReturn(true);
-      when(logRepository.insertForWorkoutIgnoringDuplicate(
-          eq(userId), eq(1L), anyShort(), anyString(), any(), any(), any(), anyBoolean()))
-          .thenReturn(0);
+    @Test void 운동_시간이_완료한_렙을_수행하기에_모자라면_저장하지_않는다() {
+      NsmWorkoutSource source = mock(NsmWorkoutSource.class);
+      when(source.getDurationSec()).thenReturn(318);
+      when(workoutSessionRepository.findNsmWorkoutSource(1L, userId)).thenReturn(Optional.of(source));
 
-      service.log(userId, req(1L, 3, "MEDIUM"));
-
-      verify(logRepository, never()).save(any(NsmSessionLog.class));
-    }
-
-    @Test void workoutId가_없으면_소유확인_없이_저장된다() {
-      service.log(userId, req(null, 5, "LONG"));
-
-      verify(logRepository).save(any(NsmSessionLog.class));
-      verify(workoutSessionRepository, never()).existsByIdAndUserId(any(), any());
-    }
-
-    @Test void null_렙수와_페이스는_허용된다() {
-      service.log(userId, new NsmSessionLogRequest(null, 5, "LONG", null, null, null, false));
-
-      verify(logRepository).save(any(NsmSessionLog.class));
+      assertEquals("insufficient_workout_duration", assertThrows(ApiException.class,
+          () -> service.log(userId, reqWith(280, 6, 6))).code());
+      verifyNothingWritten();
     }
   }
 
@@ -172,9 +163,13 @@ class NsmSessionLogServiceTest {
       OffsetDateTime expected = LocalDate.now(la).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
           .atStartOfDay(la).toOffsetDateTime();
       ArgumentCaptor<OffsetDateTime> weekStart = ArgumentCaptor.forClass(OffsetDateTime.class);
-      verify(logRepository).countByUserIdAndCompletedIsTrueAndCompletedAtGreaterThanEqual(
-          eq(userId), weekStart.capture());
+      ArgumentCaptor<OffsetDateTime> weekEnd = ArgumentCaptor.forClass(OffsetDateTime.class);
+      verify(logRepository)
+          .countByUserIdAndCompletedIsTrueAndCompletedAtGreaterThanEqualAndCompletedAtLessThan(
+              eq(userId), weekStart.capture(), weekEnd.capture());
       assertEquals(expected.toInstant(), weekStart.getValue().toInstant());
+      assertEquals(expected.toLocalDate().plusDays(7).atStartOfDay(la).toInstant(),
+          weekEnd.getValue().toInstant());
     }
   }
 }

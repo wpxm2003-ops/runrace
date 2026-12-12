@@ -22,7 +22,7 @@ export function resolveWorkoutGeoError(
   error: GeoErrorState | null,
   messages?: Record<GeoErrorCode, string>,
 ): string | null {
-  if (error == null) return null;
+  if (error == null || "pendingPermission" in error) return null;
   return "code" in error
     ? (messages?.[error.code] ?? FALLBACK_GEO_MESSAGES[error.code])
     : error.text;

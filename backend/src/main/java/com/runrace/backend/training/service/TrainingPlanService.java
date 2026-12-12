@@ -6,6 +6,7 @@ import com.runrace.backend.training.domain.TrainingPlan;
 import com.runrace.backend.training.dto.TrainingPlanRequest;
 import com.runrace.backend.training.repository.NsmRetestLogRepository;
 import com.runrace.backend.training.repository.TrainingPlanRepository;
+import com.runrace.backend.user.repository.AppUserRepository;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
@@ -24,6 +25,7 @@ public class TrainingPlanService {
 
   private final TrainingPlanRepository trainingPlanRepository;
   private final NsmRetestLogRepository retestLogRepository;
+  private final AppUserRepository appUserRepository;
 
   /** 볼륨 밴드별 sub-T 요일 수 제약(최소,최대) — 런갤 NSM 볼륨 티어 표 기준. 미지정 시 레거시 기본(2~3). */
   private static final Map<Integer, int[]> BAND_DAY_LIMITS = Map.of(
@@ -41,6 +43,7 @@ public class TrainingPlanService {
   /** 내 활성 플랜 취소(삭제). 플랜이 없으면 멱등 no-op. */
   @Transactional
   public void cancel(UUID userId) {
+    appUserRepository.getRequiredActiveForUpdate(userId);
     trainingPlanRepository.findByUserId(userId).ifPresent(trainingPlanRepository::delete);
   }
 
@@ -59,17 +62,21 @@ public class TrainingPlanService {
       throw ApiException.badRequest("invalid_source_record");
     }
 
+    appUserRepository.getRequiredActiveForUpdate(userId);
     TrainingPlan plan = trainingPlanRepository.findByUserId(userId).orElse(null);
     if (plan == null) {
       plan = TrainingPlan.of(userId, req.vdot(), req.thresholdPaceSec(), csv,
           req.sourceDistanceM(), req.sourceTimeSec(), req.weeklyBand());
+      plan.recordAssessmentAt(recordRetestIfChanged(userId, req));
     } else {
+      if (plan.getSourceDistanceM() != req.sourceDistanceM()
+          || plan.getSourceTimeSec() != req.sourceTimeSec()) {
+        plan.recordAssessmentAt(recordRetestIfChanged(userId, req));
+      }
       plan.update(req.vdot(), req.thresholdPaceSec(), csv,
           req.sourceDistanceM(), req.sourceTimeSec(), req.weeklyBand());
     }
-    plan = trainingPlanRepository.save(plan);
-    recordRetestIfChanged(userId, req);
-    return plan;
+    return trainingPlanRepository.save(plan);
   }
 
   /** 이 시간 안의 연속 저장은 새 재측정이 아니라 직전 입력의 정정으로 본다(1시간 안에 5K를 두 번 재는 사람은 없다). */
@@ -84,12 +91,12 @@ public class TrainingPlanService {
    * (잘못 넣었다가 되돌린 것) 행 자체를 지워 이력을 원상복구한다.
    * training_plan은 upsert라 이 순간을 놓치면 과거 재측정 이력은 영영 복원할 수 없다.
    */
-  private void recordRetestIfChanged(UUID userId, TrainingPlanRequest req) {
+  private OffsetDateTime recordRetestIfChanged(UUID userId, TrainingPlanRequest req) {
     NsmRetestLog last = retestLogRepository.findTopByUserIdOrderByCreatedAtDesc(userId).orElse(null);
     boolean recordChanged = last == null
         || last.getSourceDistanceM() != req.sourceDistanceM()
         || last.getSourceTimeSec() != req.sourceTimeSec();
-    if (!recordChanged) return;
+    if (!recordChanged) return last.getCreatedAt();
 
     boolean withinCorrectionWindow = last != null
         && last.getCreatedAt().isAfter(OffsetDateTime.now().minus(RETEST_CORRECTION_WINDOW));
@@ -102,17 +109,19 @@ public class TrainingPlanService {
           && beforeLast.getSourceTimeSec() == req.sourceTimeSec();
       if (revertedToPrevious) {
         retestLogRepository.delete(last);
-      } else {
-        last.correctTo(req.vdot(), req.thresholdPaceSec(),
-            req.sourceDistanceM(), req.sourceTimeSec(), req.weeklyBand());
-        retestLogRepository.save(last);
+        return beforeLast.getCreatedAt();
       }
-      return;
+      last.correctTo(req.vdot(), req.thresholdPaceSec(),
+          req.sourceDistanceM(), req.sourceTimeSec(), req.weeklyBand());
+      retestLogRepository.save(last);
+      return last.getCreatedAt();
     }
 
-    retestLogRepository.save(NsmRetestLog.of(
+    NsmRetestLog assessment = NsmRetestLog.of(
         userId, req.vdot(), req.thresholdPaceSec(),
-        req.sourceDistanceM(), req.sourceTimeSec(), req.weeklyBand()));
+        req.sourceDistanceM(), req.sourceTimeSec(), req.weeklyBand());
+    retestLogRepository.save(assessment);
+    return assessment.getCreatedAt();
   }
 
   /** sub-T 요일 검증·정규화 — 볼륨 밴드별 최소/최대(미지정 시 2~3), 0~6 범위, 중복 제거·정렬 후 CSV. */

@@ -94,6 +94,13 @@ public class WorkoutMutationService {
     if (replacementWorkoutId == null) {
       personalBestRepository.deleteAll(bests);
     } else {
+      if (session.getWorkoutType() == WorkoutType.GPS) {
+        workoutSessionRepository.preserveNsmWorkoutSource(
+            principal.userId(), session.getId(), replacementWorkoutId);
+      } else if (session.getWorkoutType() == WorkoutType.IMPORTED) {
+        workoutSessionRepository.moveNsmWorkoutSources(
+            principal.userId(), session.getId(), replacementWorkoutId);
+      }
       // workout_id는 ON DELETE 없는 FK(V33) — 운동 삭제보다 먼저 참조를 옮긴다.
       bests.forEach(pb -> pb.reassignWorkout(replacementWorkoutId));
       personalBestRepository.saveAllAndFlush(bests);

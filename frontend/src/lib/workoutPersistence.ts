@@ -1,7 +1,8 @@
 import type { IdleAnchor, LatLng } from "./workoutTrack";
-import { localJson, sessionJson } from "./safeStorage";
+import { localJson, sessionJson, type JsonStore } from "./safeStorage";
 import { getStoredAuthUid } from "./accessToken";
 import { hasPendingWorkoutSave } from "./workoutPendingSave";
+import type { NsmWorkout } from "./nsmSessionProgress";
 
 export type PersistedWorkout = {
   /** 운동 시작 시점의 Firebase UID. 다른 계정으로는 복원·저장할 수 없다. */
@@ -11,6 +12,7 @@ export type PersistedWorkout = {
    * 이 필드가 생기기 전 저장본은 복원 시 새 식별자를 발급하므로 optional이다.
    */
   clientWorkoutId?: string;
+  nsmWorkout?: NsmWorkout;
   status: "running" | "paused";
   path: LatLng[];
   /**
@@ -31,166 +33,298 @@ export type PersistedWorkout = {
   savedAt: number;         // Date.now() when this snapshot was written
 };
 
-/** 24시간 지난 세션은 버린다. */
+/** Active workout snapshots expire independently after 24 hours without a write. */
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const SNAPSHOT_KEY = "runrace_workout";
+const GHOST_KEY = "runrace_workout_ghost";
+const CLOSED_PREFIX = "runrace_workout_closed:";
+const legacyLocal = localJson<PersistedWorkout>(SNAPSHOT_KEY);
+const legacySession = sessionJson<PersistedWorkout>(SNAPSHOT_KEY);
+type IdentifiedWorkout = PersistedWorkout & { clientWorkoutId: string };
 
-// A locked Android WebView can be reclaimed by the OS. sessionStorage dies with
-// that renderer, while localStorage survives and lets the saved session resume
-// after the app is opened again. Keep a one-time sessionStorage fallback so an
-// in-progress workout from the previous app version is not discarded on update.
-const store = localJson<PersistedWorkout>("runrace_workout");
-const legacySessionStore = sessionJson<PersistedWorkout>("runrace_workout");
+function ownerPrefix(ownerUid: string) {
+  return `${SNAPSHOT_KEY}:${encodeURIComponent(ownerUid)}:`;
+}
 
-/**
- * 다른 런의 스냅샷이 이 시간 안에 갱신됐으면 아직 쓰이는 중으로 본다(저장 주기 10초의 여섯 배).
- *
- * <p>"침묵 = 닫힘"은 아니다 — 브라우저는 백그라운드 탭의 타이머를 분 단위로 늦추므로,
- * 오래 가려져 있던 탭도 침묵한다. 그 경우 새 런이 자리를 가져가고 원래 탭은 이후 저장이
- * 거부된다(라이브 기록은 계속되지만 새로고침 후 복구는 못 한다). 화면에 떠 있는 쪽이
- * 자리를 갖는 편이 낫다고 보고 이 손실을 받아들인다.
- */
-const SNAPSHOT_CLAIM_TTL_MS = 60_000;
+function workoutKey(ownerUid: string, id: string) {
+  return ownerPrefix(ownerUid) + encodeURIComponent(id);
+}
 
-/**
- * 진행 중 스냅샷을 저장한다.
- *
- * <p>키는 하나뿐인데 웹은 탭을 여러 개 열 수 있다(안드로이드 앱은 WebView가 하나라 해당
- * 없음). 그냥 덮어쓰면 두 탭이 각자 운동 중일 때 10초마다 서로의 기록을 밀어내, 둘 다
- * 새로고침 후 복구가 어긋난다. 먼저 자리를 잡은 런이 살아있는 동안에는 다른 런이
- * 덮지 않는다 — 나중 런은 라이브로는 정상 동작하되 복구 대상이 되지 않을 뿐이다.
- *
- * <p>읽기와 쓰기 사이의 경쟁까지 막지는 못한다. localStorage에는 비교·교환이 없어서,
- * 두 탭이 거의 동시에 시작하면 둘 다 "빈 자리"를 읽고 나중 쓰기가 이긴다. 창이 한 틱이라
- * 실사용 영향은 미미하고, 대안은 저장소를 통째로 바꾸는 것뿐이다.
- */
+function preference(ownerUid: string) {
+  // A null ID remembers that this tab finished its workout and must not pick another tab's.
+  return sessionJson<{ id: string | null }>(`${SNAPSHOT_KEY}_preferred:${encodeURIComponent(ownerUid)}`);
+}
+
+function storageKeys(area: "localStorage" | "sessionStorage", prefix: string) {
+  try {
+    const storage = window[area];
+    const keys: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (key?.startsWith(prefix)) keys.push(key);
+    }
+    return keys;
+  } catch {
+    return [];
+  }
+}
+
+function allKeys(prefix: string) {
+  return new Set([...storageKeys("localStorage", prefix), ...storageKeys("sessionStorage", prefix)]);
+}
+
+function closedKey(ownerUid: string, id: string) {
+  return `${CLOSED_PREFIX}${encodeURIComponent(ownerUid)}:${encodeURIComponent(id)}`;
+}
+
+function isClosed(key: string) {
+  const savedAt = Math.max(localJson<number>(key).get() ?? 0, sessionJson<number>(key).get() ?? 0);
+  return savedAt > 0 && Date.now() - savedAt <= MAX_AGE_MS;
+}
+
+function readRecord(store: JsonStore<IdentifiedWorkout>, key: string): IdentifiedWorkout | null {
+  const record = store.get();
+  return record?.ownerUid && record.clientWorkoutId && Array.isArray(record.path)
+    && key === workoutKey(record.ownerUid, record.clientWorkoutId) ? record : null;
+}
+
+function newest(record: IdentifiedWorkout, other: IdentifiedWorkout | null | undefined) {
+  return other && other.savedAt > record.savedAt ? other : record;
+}
+
+function readWorkout(key: string): IdentifiedWorkout | null {
+  const local = readRecord(localJson(key), key);
+  const fallback = readRecord(sessionJson(key), key);
+  return fallback ? newest(fallback, local) : local;
+}
+
+function identified(workout: PersistedWorkout): IdentifiedWorkout {
+  if (workout.clientWorkoutId) return { ...workout, clientWorkoutId: workout.clientWorkoutId };
+  // The old singleton identified a run by its start time. Use a stable UUID so competing
+  // migrations of that same draft cannot create duplicate active workouts.
+  const stamp = workout.runStartedAt.toString(16).slice(-12).padStart(12, "0");
+  return { ...workout, clientWorkoutId: `00000000-0000-8000-8000-${stamp}`, nsmWorkout: undefined };
+}
+
+function isExpired(record: PersistedWorkout) {
+  return !Number.isFinite(record.savedAt) || Date.now() - record.savedAt > MAX_AGE_MS;
+}
+
+function legacyWorkout(store: typeof legacyLocal) {
+  const record = store.get();
+  if (!record) return null;
+  if (isExpired(record)) {
+    store.remove();
+    return null;
+  }
+  return record.ownerUid && Number.isSafeInteger(record.runStartedAt)
+    && record.runStartedAt >= 0 && Array.isArray(record.path) ? identified(record) : null;
+}
+
+function migrateLegacy(store: typeof legacyLocal, record: IdentifiedWorkout) {
+  const key = workoutKey(record.ownerUid, record.clientWorkoutId);
+  const storeInLocal = localJson<IdentifiedWorkout>(key);
+  const existing = readRecord(storeInLocal, key);
+  if (existing && existing.savedAt >= record.savedAt) {
+    store.remove();
+    return existing;
+  }
+  // A blocked write leaves the old same-owner checkpoint available for another attempt.
+  if (storeInLocal.set(record)) store.remove();
+  return record;
+}
+
+function parkPreference(ownerUid: string, id: string) {
+  const store = preference(ownerUid);
+  if (store.get()?.id === id) store.set({ id: null });
+}
+
 export function saveWorkout(data: Omit<PersistedWorkout, "savedAt">): void {
-  const now = Date.now();
-  const existing = store.get();
-  if (
-    existing != null
-    && existing.runStartedAt !== data.runStartedAt
-    && now - existing.savedAt < SNAPSHOT_CLAIM_TTL_MS
-  ) {
+  const record = identified({ ...data, savedAt: Date.now() });
+  const { ownerUid, clientWorkoutId: id } = record;
+  if (isClosed(closedKey(ownerUid, id))) return;
+  if (hasPendingWorkoutSave(ownerUid, id)) {
+    clearWorkout(record.runStartedAt, ownerUid, id);
     return;
   }
-  store.set({ ...data, savedAt: now });
+
+  const tab = preference(ownerUid);
+  const previous = tab.get();
+  if (previous?.id !== id) {
+    const draft = ghostDraft(ownerUid);
+    const selected = draft.get();
+    if (selected != null && ghostRun(ownerUid, id).set(selected)) draft.remove();
+    tab.set({ id });
+  }
+  const key = workoutKey(ownerUid, id);
+  const fallback = sessionJson<IdentifiedWorkout>(key);
+  // Keep a same-tab checkpoint when browser mode or quota prevents a durable write.
+  if (localJson(key).set(record)) fallback.remove();
+  else fallback.set(record);
 }
 
-function loadWorkout(): PersistedWorkout | null {
-  let data = store.get();
-  if (!data) {
-    const legacy = legacySessionStore.get();
-    if (legacy) {
-      // Do not erase the old session if a privacy mode or storage quota blocks
-      // the migration. Returning it still preserves the existing in-memory tab.
-      store.set(legacy);
-      const migrated = store.get();
-      if (migrated) {
-        legacySessionStore.remove();
-        data = migrated;
-      } else {
-        data = legacy;
-      }
+export function purgeExpiredWorkout(): void {
+  for (const key of allKeys(`${SNAPSHOT_KEY}:`)) {
+    const record = readWorkout(key);
+    if (record && isExpired(record)) removeCheckpoint(record.runStartedAt, record.ownerUid, record.clientWorkoutId);
+  }
+  for (const key of allKeys(CLOSED_PREFIX)) {
+    if (!isClosed(key)) {
+      localJson(key).remove();
+      sessionJson(key).remove();
     }
   }
-  if (!data) return null;
-  if (Date.now() - data.savedAt > MAX_AGE_MS) {
-    clearWorkout();
+  legacyWorkout(legacyLocal);
+  legacyWorkout(legacySession);
+}
+
+/** Same-tab affinity wins. A fresh tab can recover the sole eligible draft for its account. */
+export function loadWorkoutForOwner(ownerUid: string): IdentifiedWorkout | null {
+  const tab = preference(ownerUid);
+  const preferred = tab.get();
+  if (preferred?.id === null) return null;
+
+  const legacyById = new Map<string, IdentifiedWorkout>();
+  const local = legacyWorkout(legacyLocal);
+  if (local?.ownerUid === ownerUid) {
+    const migrated = migrateLegacy(legacyLocal, local);
+    legacyById.set(migrated.clientWorkoutId, migrated);
+  }
+  const session = legacyWorkout(legacySession);
+  if (session?.ownerUid === ownerUid) {
+    const migrated = migrateLegacy(legacySession, session);
+    legacyById.set(migrated.clientWorkoutId, newest(migrated, legacyById.get(migrated.clientWorkoutId)));
+  }
+  const preferredId = preferred?.id ?? (session?.ownerUid === ownerUid ? session.clientWorkoutId : undefined);
+
+  function eligible(record: IdentifiedWorkout) {
+    const { runStartedAt, clientWorkoutId } = record;
+    if (isExpired(record) || isClosed(closedKey(ownerUid, clientWorkoutId))) {
+      removeCheckpoint(runStartedAt, ownerUid, clientWorkoutId);
+      return false;
+    }
+    if (hasPendingWorkoutSave(ownerUid, clientWorkoutId)) {
+      clearWorkout(runStartedAt, ownerUid, clientWorkoutId);
+      return false;
+    }
+    return true;
+  }
+
+  if (preferredId) {
+    const stored = readWorkout(workoutKey(ownerUid, preferredId));
+    const legacy = legacyById.get(preferredId);
+    const record = stored ? newest(stored, legacy) : legacy;
+    if (!record || !eligible(record)) {
+      tab.set({ id: null });
+      return null;
+    }
+    tab.set({ id: preferredId });
+    return record;
+  }
+
+  const candidates = new Map(legacyById);
+  for (const key of allKeys(ownerPrefix(ownerUid))) {
+    const record = readWorkout(key);
+    if (record) candidates.set(record.clientWorkoutId, newest(record, candidates.get(record.clientWorkoutId)));
+  }
+  const available = [...candidates.values()].filter(eligible);
+  if (available.length !== 1) return null;
+  const [record] = available;
+  tab.set({ id: record.clientWorkoutId });
+  return record;
+}
+
+/** Remove only the selected owner's workout, including its migration sources and ghost. */
+export function clearWorkout(runStartedAt: number, ownerUid: string, id: string | null): void {
+  if (!id) return;
+  const current = readWorkout(workoutKey(ownerUid, id));
+  if (current && current.runStartedAt !== runStartedAt) return;
+  // Prevent a still-open copy of this draft from writing it again after its queue entry is cleared.
+  const marker = closedKey(ownerUid, id);
+  const now = Date.now();
+  if (!localJson(marker).set(now)) sessionJson(marker).set(now);
+  removeCheckpoint(runStartedAt, ownerUid, id);
+}
+
+function removeCheckpoint(runStartedAt: number, ownerUid: string, id: string) {
+  const key = workoutKey(ownerUid, id);
+  localJson(key).remove();
+  sessionJson(key).remove();
+  for (const store of [legacyLocal, legacySession]) {
+    const record = legacyWorkout(store);
+    if (record?.ownerUid === ownerUid && record.clientWorkoutId === id
+      && record.runStartedAt === runStartedAt) store.remove();
+  }
+  parkPreference(ownerUid, id);
+  ghostRun(ownerUid, id).remove();
+  const ghost = legacyGhost.get();
+  if (ghost?.ownerUid === ownerUid && ghost.clientWorkoutId === id) legacyGhost.remove();
+}
+
+type LegacyGhost = { workoutId: number; ownerUid: string | null; clientWorkoutId?: string };
+const legacyGhost = localJson<LegacyGhost>(GHOST_KEY);
+const legacyGhostSession = sessionJson<{ workoutId: number }>(GHOST_KEY);
+
+function ghostDraft(ownerUid: string) {
+  return sessionJson<number>(`${GHOST_KEY}_draft:${encodeURIComponent(ownerUid)}`);
+}
+
+function ghostRun(ownerUid: string, id: string) {
+  const key = `${GHOST_KEY}:${encodeURIComponent(ownerUid)}:${encodeURIComponent(id)}`;
+  const durable = localJson<number>(key);
+  const fallback = sessionJson<number>(key);
+  return {
+    get: () => fallback.get() ?? durable.get(),
+    set: (value: number) => {
+      if (!durable.set(value)) return fallback.set(value);
+      fallback.remove();
+      return true;
+    },
+    remove: () => {
+      durable.remove();
+      fallback.remove();
+    },
+  };
+}
+
+function ghostOwner(): string | null {
+  try {
+    return getStoredAuthUid();
+  } catch {
     return null;
   }
-  return data;
 }
-
-/**
- * 만료된 스냅샷을 인증과 무관하게 즉시 버린다.
- *
- * <p>만료 검사는 {@link loadWorkout} 안에서만 돌았고, 그 함수는 인증이 확정되고
- * 소유자가 일치할 때만 호출된다. 그래서 로그아웃 상태로 열거나 다른 계정으로 로그인하면
- * 24시간이 지난 정밀 GPS 경로가 계속 남아 있었다 — 문서상 보존 기간과 실제가 달랐다.
- * 앱이 뜰 때 한 번 호출해 소유자와 무관하게 정리한다.
- *
- * <p>앱을 다시 열지 않는 경우까지 막을 수는 없다(브라우저 저장소에는 만료 개념이 없다).
- * 그쪽은 안드로이드 자동 백업 제외(allowBackup=false)로 유출 경로만 끊어 뒀다.
- */
-export function purgeExpiredWorkout(): void {
-  const data = store.get() ?? legacySessionStore.get();
-  if (data == null) return;
-  if (Date.now() - data.savedAt > MAX_AGE_MS) clearWorkout();
-}
-
-/**
- * 저장 시점의 Firebase UID가 현재 인증 사용자와 정확히 일치할 때만 복원한다.
- *
- * 다른 계정 데이터와 ownerUid가 없던 구버전 저장본은 지우지 않고 숨긴다. 소유자를
- * 추측해 현재 계정에 붙이면 이 함수가 막으려는 계정 간 GPS 오귀속을 다시 만들 수 있다.
- */
-export function loadWorkoutForOwner(ownerUid: string): PersistedWorkout | null {
-  const data = loadWorkout();
-  if (data?.ownerUid !== ownerUid) return null;
-  // 종료 대기열 쓰기 직후 앱이 닫혀 진행 중 스냅샷이 남아도 같은 운동을 재개하지 않는다.
-  if (data.clientWorkoutId && hasPendingWorkoutSave(ownerUid, data.clientWorkoutId)) {
-    clearWorkout(data.runStartedAt);
-    return null;
-  }
-  return data;
-}
-
-/**
- * 저장된 세션을 지운다.
- *
- * <p>{@code runStartedAt}을 주면 그 런의 스냅샷일 때만 지운다. localStorage로 옮긴 뒤로는
- * 모든 탭이 키 하나를 공유하므로, 한 탭에서 운동을 끝내며 무조건 지우면 다른 탭에서
- * 진행 중이던 런의 스냅샷까지 함께 날아가 새로고침 후 복구가 불가능해진다.
- * (안드로이드 앱은 WebView가 하나라 해당 없지만 웹은 탭을 여러 개 열 수 있다.)
- */
-export function clearWorkout(runStartedAt?: number): void {
-  if (runStartedAt != null) {
-    const saved = store.get();
-    if (saved != null && saved.runStartedAt !== runStartedAt) return;
-  }
-  store.remove();
-  legacySessionStore.remove();
-  ghostStore.remove();
-  legacyGhostSessionStore.remove();
-}
-
-/**
- * 유령 선택 — 러닝 본체(path 등)와 별개 저장소.
- * 백그라운드 전환으로 WebView가 재구성돼도(런 자체는 위 store가 복원) 고른 유령을 잃지 않게
- * id만 저장해두고, 복귀 시 상세를 다시 조회해 복원한다.
- *
- * <p>런 스냅샷과 같은 이유로 localStorage에 둔다(sessionStorage는 WebView가 회수되면 사라진다).
- * 대신 기기에 오래 남으므로 저장 당시 계정(ownerUid)과, 진행 중 런이 있었다면 그 런 식별자를
- * 함께 적어 다른 계정·다른 런의 선택은 복원하지 않는다. 런 스냅샷을 지울 때 함께 지운다.
- */
-type GhostSelectionRecord = { workoutId: number; ownerUid: string | null; clientWorkoutId?: string };
-const ghostStore = localJson<GhostSelectionRecord>("runrace_workout_ghost");
-/** 예전(sessionStorage) 저장본 — 소유자 정보가 없어 복원하지 않고 지우기만 한다. */
-const legacyGhostSessionStore = sessionJson<{ workoutId: number }>("runrace_workout_ghost");
 
 export function saveGhostSelection(workoutId: number): void {
-  const clientWorkoutId = store.get()?.clientWorkoutId;
-  ghostStore.set({
-    workoutId,
-    ownerUid: getStoredAuthUid(),
-    ...(clientWorkoutId ? { clientWorkoutId } : {}),
-  });
+  const ownerUid = ghostOwner();
+  if (!ownerUid) return;
+  const id = preference(ownerUid).get()?.id;
+  if (id) ghostRun(ownerUid, id).set(workoutId);
+  else ghostDraft(ownerUid).set(workoutId);
 }
 
 export function loadGhostSelection(): number | null {
-  const saved = ghostStore.get();
-  if (!saved) return null;
-  const ownerUid = getStoredAuthUid();
-  if (!saved.ownerUid || saved.ownerUid !== ownerUid) return null;
-  // 런 도중에 고른 유령은 그 런에서만 복원한다(이후 다른 런이 저장돼 있으면 낡은 선택이다).
-  if (saved.clientWorkoutId) {
-    const run = store.get();
-    if (run && run.clientWorkoutId && run.clientWorkoutId !== saved.clientWorkoutId) return null;
+  const ownerUid = ghostOwner();
+  if (!ownerUid) return null;
+  const tab = preference(ownerUid).get();
+  const id = tab ? tab.id : loadWorkoutForOwner(ownerUid)?.clientWorkoutId;
+  const legacy = legacyGhost.get();
+  if (!id) {
+    return ghostDraft(ownerUid).get()
+      ?? (legacy?.ownerUid === ownerUid && !legacy.clientWorkoutId ? legacy.workoutId : null);
   }
-  return saved.workoutId;
+  const saved = ghostRun(ownerUid, id).get();
+  if (saved != null) return saved;
+  return legacy?.ownerUid === ownerUid && legacy.clientWorkoutId === id ? legacy.workoutId : null;
 }
 
 export function clearGhostSelection(): void {
-  ghostStore.remove();
-  legacyGhostSessionStore.remove();
+  legacyGhostSession.remove();
+  const ownerUid = ghostOwner();
+  if (!ownerUid) return;
+  const id = preference(ownerUid).get()?.id;
+  if (id) ghostRun(ownerUid, id).remove();
+  ghostDraft(ownerUid).remove();
+  const saved = legacyGhost.get();
+  if (saved?.ownerUid === ownerUid && saved.clientWorkoutId === (id ?? undefined)) legacyGhost.remove();
 }

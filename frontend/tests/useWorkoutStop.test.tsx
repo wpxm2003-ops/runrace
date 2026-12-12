@@ -12,7 +12,8 @@ import {
   type PendingWorkoutSave,
 } from "@/lib/workoutPendingSave";
 
-vi.mock("@/app/_components/ConfirmProvider", () => ({ useConfirm: () => vi.fn() }));
+const confirm = vi.hoisted(() => vi.fn());
+vi.mock("@/app/_components/ConfirmProvider", () => ({ useConfirm: () => confirm }));
 
 const user = { uid: "runner" } as User;
 const finished: WorkoutFinishSnapshot = {
@@ -27,17 +28,44 @@ const finished: WorkoutFinishSnapshot = {
   path: [{ lat: 37.5, lng: 127, t: 0 }],
 };
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  confirm.mockReset();
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   clearPendingWorkoutSave(user.uid, finished.clientWorkoutId);
 });
 
+it.each([false, true])("prompts to discard an empty route and keeps it on cancel (confirmed=%s)", async (confirmed) => {
+  confirm.mockResolvedValue(confirmed);
+  const stop = vi.fn((_uid: string, prepareFinish: (snapshot: WorkoutFinishSnapshot) => boolean) =>
+    prepareFinish({ ...finished, path: [] }) ? finished : null);
+  const discardLiveRun = vi.fn();
+  const saveSnapshot = vi.fn();
+  const session = {
+    path: [], distanceM: 0, clientWorkoutId: finished.clientWorkoutId, stop, discardLiveRun,
+  } as unknown as WorkoutSessionValue;
+  const { result } = renderHook(() => useWorkoutStop({
+    user, session, t: ko, ghost: null, clearGhost: vi.fn(), trainingPlan: null,
+    saveSnapshot, currentUserUidRef: { current: user.uid }, setSaveError: vi.fn(),
+  }));
+  await act(() => result.current());
+  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({
+    title: ko.workout_discard_no_route_title, confirmLabel: ko.delete,
+  }));
+  expect(saveSnapshot).not.toHaveBeenCalled();
+  expect(stop).toHaveBeenCalledTimes(confirmed ? 1 : 0);
+  expect(discardLiveRun).toHaveBeenCalledTimes(confirmed ? 1 : 0);
+});
+
 it("기기 저장소에 쓰지 못해도 운동을 종료하고 메모리 사본으로 서버 저장을 이어 간다", async () => {
   const stop = vi.fn((_uid: string, prepareFinish?: (s: WorkoutFinishSnapshot) => boolean) =>
     (prepareFinish ? prepareFinish(finished) : true) ? finished : null);
-  const session = { distanceM: 5500, stop, discardLiveRun: vi.fn() } as unknown as WorkoutSessionValue;
+  const session = {
+    distanceM: 5500, path: finished.path, clientWorkoutId: finished.clientWorkoutId, stop, discardLiveRun: vi.fn(),
+  } as unknown as WorkoutSessionValue;
   const saveSnapshot = vi.fn<(pending: PendingWorkoutSave) => Promise<void>>().mockResolvedValue();
   const setSaveError = vi.fn();
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
@@ -49,7 +77,6 @@ it("기기 저장소에 쓰지 못해도 운동을 종료하고 메모리 사본
     ghost: null,
     clearGhost: vi.fn(),
     trainingPlan: null,
-    nsmToday: null,
     saveSnapshot,
     currentUserUidRef: { current: user.uid },
     setSaveError,

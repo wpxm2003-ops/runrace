@@ -1,21 +1,24 @@
-import { segmentIdFromPath, staticIdParam } from "@/lib/routeId";
+const REPORT_PATH = "/training/report";
+const SHARE_PATH = `${REPORT_PATH}/shared`;
 
-/**
- * 정적 export용: 동적 라우트는 단일 템플릿 하나만 생성한다.
- * 실제 id는 클라이언트가 URL(usePathname)에서 읽고, nginx가 /training/report/{숫자}를
- * 이 템플릿으로 라우팅한다 → id 상한 없음. (workoutRoute.ts와 동일 패턴)
- */
-export const NSM_REPORT_ROUTE_TEMPLATE = "view";
-export function nsmReportStaticParamIds(): { id: string }[] {
-  return staticIdParam(NSM_REPORT_ROUTE_TEMPLATE);
+export function parseNsmBlockId(value: string | null): number | null {
+  if (!value || !/^[1-9][0-9]*$/.test(value)) return null;
+  const id = Number(value);
+  return Number.isSafeInteger(id) ? id : null;
 }
 
-/** /training/report/{id} 경로명에서 블록(재측정) id를 파싱한다. */
-export function parseNsmReportIdFromPath(pathname: string | null | undefined): number | null {
-  return segmentIdFromPath(pathname, 3);
-}
-
-/** 블록 리포트 공유 링크(딥링크 대상). */
 export function nsmReportHref(id: number): string {
-  return `/training/report/${id}`;
+  return `${REPORT_PATH}/preview?id=${id}`;
+}
+
+export function nsmReportShareUrl(origin: string, token: string): string {
+  return `${origin}${SHARE_PATH}#${token}`;
+}
+
+export function parseNsmReportShareToken(hash: string): string | null {
+  return /^#[A-Za-z0-9_-]{43}$/.test(hash) ? hash.slice(1) : null;
+}
+
+export function isNsmReportPath(path: string | null): boolean {
+  return path === REPORT_PATH || path === `${REPORT_PATH}.html` || !!path?.startsWith(`${REPORT_PATH}/`);
 }

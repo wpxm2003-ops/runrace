@@ -12,6 +12,8 @@ function busyRuntime(): WorkoutRuntime {
     path: [{ lat: 37.5, lng: 127, t: 0 }],
     sessionOwnerUid: "runner",
     clientWorkoutId: "run-1",
+    nsmWorkout: { startDay: "2026-12-06", reps: [] },
+    paceWindow: { baseSec: 0, baseDist: 0, fixAt: 3_000, fixElapsedSec: 3 },
     runStarted: 1,
     pausedAccum: 2,
     pauseStarted: 3,

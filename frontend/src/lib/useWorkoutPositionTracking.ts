@@ -3,13 +3,16 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { GeoCoords } from "./backgroundGeo";
 import { creditedSegmentMeters, isPathBreak, shouldAppendPoint } from "./workoutPath";
-import { computeWorkoutSpeedMps } from "./workoutSessionMath";
+import { computeWorkoutElapsedSec, computeWorkoutSpeedMps } from "./workoutSessionMath";
+import { syncWorkoutNsm } from "./workoutSessionTransitions";
+import { GPS_PACE_FIX_MAX_AGE_MS } from "./workoutGpsWatchdog";
 import type { WorkoutRuntimeRef } from "./workoutSessionRuntime";
 import {
   evaluateVehicleTier,
   normalizeGpsAccuracyM,
   pushAccuracySample,
   slideIdleAnchor,
+  WORKOUT_START_FIX_MAX_ACCURACY_M,
   type LatLng,
   type VehicleTier,
 } from "./workoutTrack";
@@ -93,9 +96,26 @@ export function createWorkoutPositionTracker({
     rt.lastRawPos = point;
     rt.lastPosTime = now;
     const last = rt.lastPathPoint;
-    if (autoPauseIfIdle(now) || vehicle.blockPathPoints) return;
+    if (autoPauseIfIdle(now)) return;
 
     const reanchor = vehicle.reanchorNextPoint || rt.reanchorNext;
+    const fixAt = coords.fixAtMs ?? now;
+    if (vehicle.blockPathPoints || vehicle.blockDistance
+      || accuracyM == null || accuracyM > WORKOUT_START_FIX_MAX_ACCURACY_M
+      || now - fixAt > GPS_PACE_FIX_MAX_AGE_MS || fixAt > now || !Number.isFinite(fixAt)) {
+      rt.paceWindow = null;
+    } else if (rt.runStarted != null && (rt.paceWindow == null || fixAt > rt.paceWindow.fixAt)) {
+      const fixElapsedSec = computeWorkoutElapsedSec(rt.runStarted, rt.pausedAccum, null, fixAt);
+      const previous = rt.paceWindow;
+      const continuous = previous && !reanchor && fixAt - previous.fixAt <= GPS_PACE_FIX_MAX_AGE_MS;
+      rt.paceWindow = {
+        baseSec: continuous ? previous.baseSec : fixElapsedSec,
+        baseDist: continuous ? previous.baseDist : rt.distanceAccum,
+        fixAt,
+        fixElapsedSec,
+      };
+    }
+    if (vehicle.blockPathPoints) return;
     const elapsedMs = rt.runStarted != null
       ? now - rt.runStarted - rt.pausedAccum
       : undefined;
@@ -114,6 +134,7 @@ export function createWorkoutPositionTracker({
     const pointWithTime: LatLng = breakBefore ? { ...timedPoint, breakBefore: true } : timedPoint;
     const increment = last ? creditedSegmentMeters(last, pointWithTime) : 0;
     rt.distanceAccum += increment;
+    if (rt.nsmWorkout?.session?.repUnit === "km") syncWorkoutNsm(rt, now);
     rt.lastPathPoint = pointWithTime;
     rt.lastAppendWallMs = now;
     rt.reanchorNext = false;

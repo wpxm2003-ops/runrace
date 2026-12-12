@@ -11,6 +11,7 @@ export type GeoCoords = {
   longitude: number;
   accuracy: number;
   speed: number | null;
+  fixAtMs?: number | null;
 };
 
 type PositionCallback = (coords: GeoCoords) => void;
@@ -51,6 +52,7 @@ export async function startBackgroundWatch(
             longitude: position.longitude,
             accuracy: position.accuracy,
             speed: position.speed ?? null,
+            fixAtMs: position.time,
           });
         }
       },
@@ -72,6 +74,7 @@ export async function startBackgroundWatch(
         longitude: pos.coords.longitude,
         accuracy: pos.coords.accuracy,
         speed: pos.coords.speed,
+        fixAtMs: pos.timestamp,
       });
     },
     (err) => onError(geolocationErrorCode(err)),

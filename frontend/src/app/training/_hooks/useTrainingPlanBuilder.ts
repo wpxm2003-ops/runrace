@@ -30,7 +30,7 @@ import {
 import { clearNsmProgress } from "@/lib/nsmSessionProgress";
 import { pbFinishSec } from "@/lib/paceMath";
 import { sessionJson } from "@/lib/safeStorage";
-import { formatTime, parseTime } from "@/app/training/trainingUtils";
+import { formatRecordTime, parseTime } from "@/app/training/trainingUtils";
 
 type NsmDraft = {
   distM: number;
@@ -125,7 +125,7 @@ export function useTrainingPlanBuilder(user: User | null, t: Translations) {
     const savedBand = (savedPlan.weeklyBand ?? undefined) as NsmVolumeBand | undefined;
     setSubTDays(savedPlan.subTDays);
     setDistM(savedPlan.sourceDistanceM);
-    setTimeStr(formatTime(savedPlan.sourceTimeSec));
+    setTimeStr(formatRecordTime(savedPlan.sourceTimeSec));
     setBand(savedBand);
     setResult({
       vdot: savedVdot,
@@ -146,6 +146,7 @@ export function useTrainingPlanBuilder(user: User | null, t: Translations) {
       setResult(null);
       return;
     }
+    setTimeStr(formatRecordTime(seconds));
     compute(distM, seconds, subTDays);
   }
 
@@ -153,7 +154,7 @@ export function useTrainingPlanBuilder(user: User | null, t: Translations) {
     hydratedRef.current = true;
     const seconds = pbFinishSec(pb.bestPaceSec, pb.distanceM);
     setDistM(pb.distanceM);
-    setTimeStr(formatTime(seconds));
+    setTimeStr(formatRecordTime(seconds));
     setError(null);
     compute(pb.distanceM, seconds, subTDays);
   }
@@ -265,12 +266,18 @@ export function useTrainingPlanBuilder(user: User | null, t: Translations) {
     distM,
     setDistM: (next: number) => {
       hydratedRef.current = true;
+      if (next === distM) return;
       setDistM(next);
+      setResult(null);
+      setError(null);
     },
     timeStr,
     setTimeStr: (next: string) => {
       hydratedRef.current = true;
+      if (next === timeStr) return;
       setTimeStr(next);
+      setResult(null);
+      setError(null);
     },
     subTDays,
     band,

@@ -5,6 +5,7 @@ import type { User } from "firebase/auth";
 import type { TrainingPlan } from "@/lib/api/types/training";
 import type { Translations } from "@/lib/i18n/translations";
 import { useTrainingPlanBuilder } from "@/app/training/_hooks/useTrainingPlanBuilder";
+import { saveTrainingPlan } from "@/lib/api";
 
 const server = vi.hoisted(() => ({ plan: undefined as TrainingPlan | null | undefined }));
 vi.mock("@/lib/api", () => ({
@@ -26,7 +27,7 @@ const saved: TrainingPlan = {
   sourceDistanceM: 10000, sourceTimeSec: 2700, weeklyBand: 3,
 };
 type Builder = ReturnType<typeof useTrainingPlanBuilder>;
-beforeEach(() => { server.plan = undefined; sessionStorage.clear(); invalidateByPrefix.mockClear(); });
+beforeEach(() => { server.plan = undefined; sessionStorage.clear(); vi.clearAllMocks(); });
 afterEach(cleanup);
 function renderBuilder() { return renderHook(() => useTrainingPlanBuilder(user, t)); }
 
@@ -38,6 +39,13 @@ describe("training plan hydration", () => {
     rerender();
     expect(result.current.distM).toBe(10000);
     expect(result.current.timeStr).toBe("45:00");
+    expect(result.current.isSaved).toBe(true);
+  });
+
+  it("formats a saved half marathon as hours, minutes, and seconds", () => {
+    server.plan = { ...saved, sourceDistanceM: 21097, sourceTimeSec: 6330 };
+    const { result } = renderBuilder();
+    expect(result.current.timeStr).toBe("1:45:30");
     expect(result.current.isSaved).toBe(true);
   });
 
@@ -78,6 +86,59 @@ describe("training plan hydration", () => {
 });
 
 describe("training plan save", () => {
+  it("requires a fresh calculation after the source time is edited", async () => {
+    const { result } = renderBuilder();
+    act(() => result.current.calculate());
+    expect(result.current.result?.sourceTimeSec).toBe(1320);
+
+    act(() => result.current.setTimeStr("2400"));
+    expect(result.current.result).toBeNull();
+    await act(async () => { await result.current.save(); });
+    expect(saveTrainingPlan).not.toHaveBeenCalled();
+
+    act(() => result.current.calculate());
+    expect(result.current.timeStr).toBe("24:00");
+    await act(async () => { await result.current.save(); });
+    expect(saveTrainingPlan).toHaveBeenCalledWith(
+      expect.objectContaining({ sourceDistanceM: 5000, sourceTimeSec: 1440 }),
+      user,
+    );
+  });
+
+  it("invalidates a saved preview when distance changes and calculates the pasted half time", async () => {
+    server.plan = saved;
+    const { result } = renderBuilder();
+    expect(result.current.isSaved).toBe(true);
+    act(() => result.current.setDistM(21097));
+    expect(result.current.result).toBeNull();
+    expect(result.current.isSaved).toBe(false);
+    await act(async () => { await result.current.save(); });
+    expect(saveTrainingPlan).not.toHaveBeenCalled();
+
+    act(() => result.current.setTimeStr("1:45:30"));
+    act(() => result.current.calculate());
+    expect(result.current.result?.threshold).toBe(292);
+    await act(async () => { await result.current.save(); });
+    expect(saveTrainingPlan).toHaveBeenCalledWith(
+      expect.objectContaining({ sourceDistanceM: 21097, sourceTimeSec: 6330, thresholdPaceSec: 292 }),
+      user,
+    );
+  });
+
+  it("keeps a calculated result when only the weekly volume and schedule change", async () => {
+    server.plan = saved;
+    const { result } = renderBuilder();
+    act(() => result.current.selectBand(0));
+    act(() => result.current.toggleDay(5));
+    expect(result.current.isSaved).toBe(false);
+    expect(result.current.result?.plan[5].reps).toBe(6);
+    await act(async () => { await result.current.save(); });
+    expect(saveTrainingPlan).toHaveBeenCalledWith(
+      expect.objectContaining({ sourceDistanceM: 10000, sourceTimeSec: 2700, weeklyBand: 0, subTDays: [5] }),
+      user,
+    );
+  });
+
   it("invalidates the NSM weekly progress and report caches for the user", async () => {
     server.plan = saved;
     const { result } = renderBuilder();

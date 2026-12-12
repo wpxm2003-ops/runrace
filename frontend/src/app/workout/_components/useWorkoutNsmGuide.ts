@@ -1,37 +1,25 @@
-"use client";
-
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import type { User } from "firebase/auth";
 import { useTrainingPlan } from "@/lib/api";
-import {
-  nsmTodayIndex,
-  weeklyPlan,
-  type NsmSession,
-  type NsmVolumeBand,
-} from "@/lib/nsm";
+import { toWallClockIso } from "@/lib/format";
+import { nsmPrescription } from "@/lib/nsmSessionProgress";
+import type { WorkoutSessionValue } from "@/lib/WorkoutSessionProvider";
 
-export function useWorkoutNsmGuide(user: User | null, active: boolean) {
-  const { data: trainingPlan } = useTrainingPlan(user);
-  const liveToday = trainingPlan
-    ? weeklyPlan(
-        trainingPlan.thresholdPaceSec,
-        trainingPlan.subTDays,
-        (trainingPlan.weeklyBand ?? undefined) as NsmVolumeBand | undefined,
-      )[nsmTodayIndex()]
-    : null;
-  const [frozenToday, setFrozenToday] = useState<NsmSession | null>(null);
+export function useWorkoutNsmGuide(user: User | null, workout: WorkoutSessionValue) {
+  const { data: trainingPlan, error } = useTrainingPlan(user);
+  const { bindNsmPlan, clientWorkoutId, nsmWorkout } = workout;
+  const ownerUid = user?.uid;
 
   useEffect(() => {
-    if (active) setFrozenToday((previous) => previous ?? liveToday);
-    else setFrozenToday(null);
-    // A run keeps the session selected at its start, even across midnight.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active]);
+    if (ownerUid && clientWorkoutId && nsmWorkout && nsmWorkout.session === undefined
+      && trainingPlan !== undefined) {
+      bindNsmPlan(ownerUid, clientWorkoutId, trainingPlan);
+    }
+  }, [bindNsmPlan, clientWorkoutId, nsmWorkout, ownerUid, trainingPlan]);
 
-  const today = active ? frozenToday ?? liveToday : liveToday;
   return {
     trainingPlan,
-    today,
-    isNsmDay: Boolean(today?.isSubT),
+    planStatus: trainingPlan !== undefined ? "ready" : error ? "unavailable" : "loading",
+    isNsmDay: nsmPrescription(trainingPlan ?? null, toWallClockIso(Date.now()).slice(0, 10)) != null,
   };
 }

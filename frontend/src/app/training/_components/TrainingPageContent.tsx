@@ -10,11 +10,13 @@ import { useAuthUser } from "@/lib/useAuthUser";
 import { nativeNavigate } from "@/lib/nativeNav";
 import { usePageScrollRestore } from "@/lib/pageStateStore";
 import { useLocale } from "@/lib/i18n";
+import { useUnit } from "@/lib/UnitContext";
+import { formatPace } from "@/lib/units";
 import {
-  formatPaceSec,
   nsmTodayIndex,
   hasAdjacentSubTDays,
   isOverBandDose,
+  subTDayLimits,
 } from "@/lib/nsm";
 import { weekdayLabels } from "@/lib/format";
 import { pbFinishSec } from "@/lib/paceMath";
@@ -24,8 +26,7 @@ import { useTrainingPlanBuilder } from "@/app/training/_hooks/useTrainingPlanBui
 import {
   DISTANCES,
   PB_LABEL,
-  daysSince,
-  maskTimeInput,
+  isRetestDue,
   sessionLabel,
   volumeBandLabel,
   formatRecordTime,
@@ -33,6 +34,7 @@ import {
 
 function TrainingContent({ user }: { user: User | null }) {
   const { t, locale } = useLocale();
+  const { unit } = useUnit();
   // 다른 화면에 다녀와도 스크롤 유지 (내정보 탭과 동일 동작)
   usePageScrollRestore("page:training");
   const days = weekdayLabels(locale, true);
@@ -42,12 +44,13 @@ function TrainingContent({ user }: { user: User | null }) {
     result, error, saving, canceling, isSaved, todaySession,
     calculate, pickPersonalBest, toggleDay, selectBand, save, cancel, continueToLogin,
   } = plan;
+  const { min, max } = subTDayLimits(band);
 
   return (
     <PageLayout title={t.nsm_title}>
       <NsmIntroCard />
 
-      {savedPlan?.updatedAt && daysSince(savedPlan.updatedAt) >= 28 ? (
+      {isRetestDue(savedPlan?.lastAssessmentAt ?? savedPlan?.updatedAt) ? (
         <Card className="mt-4 border-amber-300 bg-amber-50">
           <p className="text-xs leading-relaxed text-amber-800">{t.nsm_retest_banner}</p>
           <button
@@ -67,7 +70,7 @@ function TrainingContent({ user }: { user: User | null }) {
             {t.nsm_today} ({days[nsmTodayIndex()]}) {t.nsm_session}
           </div>
           {(() => {
-            const { title, sub } = sessionLabel(todaySession, t, locale);
+            const { title, sub } = sessionLabel(todaySession, t, locale, unit);
             return (
               <>
                 <div className="mt-1 text-lg font-bold">{title}</div>
@@ -82,13 +85,11 @@ function TrainingContent({ user }: { user: User | null }) {
           >
             {t.nsm_session_start}
           </button>
-          {!todaySession.isSubT ? (
-            <p className="mt-2 text-[11px] text-zinc-400">{t.nsm_today_easy_note}</p>
-          ) : null}
           {weekly && weekly.planned > 0 ? (
-            <p className="mt-2 text-[11px] text-zinc-400">
-              {t.nsm_week_progress(weekly.completed, weekly.planned)}
-            </p>
+            <div className="mt-2 text-[11px] text-zinc-400">
+              <p>{t.nsm_week_progress(weekly.completed, weekly.planned)}</p>
+              <p>{t.nsm_week_progress_note}</p>
+            </div>
           ) : null}
           <button
             type="button"
@@ -145,13 +146,14 @@ function TrainingContent({ user }: { user: User | null }) {
             <span className="text-xs font-medium text-zinc-600">{t.nsm_record_label}</span>
             <TextInput
               type="text"
-              inputMode="numeric"
               value={timeStr}
-              onChange={(e) => setTimeStr(maskTimeInput(e.target.value))}
+              onChange={(e) => setTimeStr(e.target.value)}
               placeholder="22:00"
+              aria-describedby="nsm-time-hint"
               className="w-32"
             />
           </label>
+          <p id="nsm-time-hint" className="text-xs text-zinc-500">{t.nsm_time_hint}</p>
           {error ? <p className="text-xs text-red-600">{error}</p> : null}
           <button
             type="button"
@@ -184,7 +186,7 @@ function TrainingContent({ user }: { user: User | null }) {
       </Card>
 
       <Card className="mt-4">
-        <div className="text-xs font-medium text-zinc-600">{t.nsm_subt_days_label}</div>
+        <div className="text-xs font-medium text-zinc-600">{t.nsm_subt_days_label(min, max)}</div>
         <div className="mt-2 flex gap-1.5">
           {days.map((label, d) => {
             const on = subTDays.includes(d);
@@ -193,6 +195,7 @@ function TrainingContent({ user }: { user: User | null }) {
                 key={d}
                 type="button"
                 onClick={() => toggleDay(d)}
+                aria-pressed={on}
                 className={`h-10 flex-1 rounded-lg border text-sm font-medium ${
                   on ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-300 bg-white text-zinc-600"
                 }`}
@@ -222,8 +225,8 @@ function TrainingContent({ user }: { user: User | null }) {
               <div>
                 <div className="text-xs text-zinc-500">{t.nsm_threshold_label}</div>
                 <div className="mt-0.5 text-2xl font-bold text-zinc-900">
-                  {formatPaceSec(result.threshold)}
-                  <span className="ml-1 text-base font-medium text-zinc-400">/km</span>
+                  {formatPace(1000, result.threshold, unit)}
+                  <span className="ml-1 text-base font-medium text-zinc-400">/{unit}</span>
                 </div>
               </div>
               <div className="text-right">
@@ -259,7 +262,7 @@ function TrainingContent({ user }: { user: User | null }) {
             <div className="text-base font-semibold">{t.nsm_week_heading}</div>
             <div className="mt-3 flex flex-col gap-2">
               {result.plan.map((s) => {
-                const { title, sub } = sessionLabel(s, t, locale);
+                const { title, sub } = sessionLabel(s, t, locale, unit);
                 const isToday = s.day === nsmTodayIndex();
                 return (
                   <div

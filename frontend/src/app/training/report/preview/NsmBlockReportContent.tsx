@@ -1,18 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import type { User } from "firebase/auth";
 import { toast } from "sonner";
-import { mapErrorMessage, useNsmBlockReport } from "@/lib/api";
-import { parseNsmReportIdFromPath } from "@/lib/nsmReportRoute";
-import { useRouteId } from "@/lib/useRouteId";
-import { formatPaceSec } from "@/lib/nsm";
+import { issueNsmReportShare, mapErrorMessage, revokeNsmReportShare, useNsmBlockReport } from "@/lib/api";
+import { nsmReportShareUrl } from "@/lib/nsmReportRoute";
+import { getAppUrl } from "@/lib/appUrl";
+import { isNativeApp } from "@/lib/nativeNav";
 import { formatHms } from "@/lib/paceMath";
-import { formatDistance } from "@/lib/units";
-import { track } from "@/lib/analytics";
+import { formatDistance, formatPaceSecPerUnit, KM_PER_MI } from "@/lib/units";
 import { useLocale } from "@/lib/i18n";
 import { useUnit } from "@/lib/UnitContext";
 import { captureAndSaveCard } from "@/lib/storyCard";
 import Link from "next/link";
+import ShareSummary from "../ShareSummary";
 
 const COLOR = {
   gray: "#7E828B",
@@ -24,22 +25,14 @@ const COLOR = {
 const FONT =
   'ui-sans-serif, system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
 
-export default function NsmBlockReportContent() {
-  const id = useRouteId(parseNsmReportIdFromPath);
+export default function NsmBlockReportContent({ id, user }: { id: number; user: User }) {
   const { t } = useLocale();
   const { unit } = useUnit();
   const cardRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
-
-  const { data, error } = useNsmBlockReport(id);
-
-  const viewTrackedRef = useRef(false);
-  useEffect(() => {
-    if (data && !viewTrackedRef.current) {
-      viewTrackedRef.current = true;
-      void track("nsm_block_view");
-    }
-  }, [data]);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [link, setLink] = useState("");
+  const { data, error, mutate } = useNsmBlockReport(id, user);
 
   if (error) {
     const message = mapErrorMessage(
@@ -62,16 +55,54 @@ export default function NsmBlockReportContent() {
     );
   }
 
-  const paceDiff = data.endThresholdPaceSec - data.startThresholdPaceSec; // 음수 = 빨라짐
-  const vdotDiff = Math.round((data.endVdot - data.startVdot) * 10) / 10;
+  const summary = {
+    paceChangeSec: data.endThresholdPaceSec - data.startThresholdPaceSec,
+    vdotChangeTenths: Math.round((data.endVdot - data.startVdot) * 10),
+  };
+  const factor = unit === "mi" ? KM_PER_MI : 1;
+  const paceDiff = Math.sign(summary.paceChangeSec) * Math.round(Math.abs(summary.paceChangeSec) * factor);
+  const vdotDiff = summary.vdotChangeTenths / 10;
+  const paceUnit = unit === "mi" ? t.nsm_unit_sec_per_mi : t.nsm_unit_sec_per_km;
+  const startPace = `${formatPaceSecPerUnit(data.startThresholdPaceSec * factor)}/${unit}`;
+  const endPace = `${formatPaceSecPerUnit(data.endThresholdPaceSec * factor)}/${unit}`;
+
+  async function changeShare(revoke: boolean) {
+    if (shareBusy) return;
+    setShareBusy(true);
+    setLink("");
+    try {
+      if (revoke) {
+        await revokeNsmReportShare(id, user);
+      } else {
+        const { token } = await issueNsmReportShare(id, user, summary);
+        const origin = isNativeApp() && window.location.hostname === "localhost"
+          ? new URL(getAppUrl()).origin : window.location.origin;
+        setLink(nsmReportShareUrl(origin, token));
+      }
+      await mutate((current) => current && { ...current, shared: !revoke }, { revalidate: false });
+    } catch {
+      toast.error(t.nsm_share_error);
+      await mutate().catch(() => undefined);
+    } finally {
+      setShareBusy(false);
+    }
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(link);
+      toast.success(t.nsm_share_copied);
+    } catch {
+      toast.error(t.nsm_share_error);
+    }
+  }
 
   async function onSaveImage() {
     const node = cardRef.current;
     if (!node || busy) return;
     setBusy(true);
     try {
-      const result = await captureAndSaveCard(node, "runrace-nsm-report");
-      if (result === "saved") void track("nsm_block_image_saved");
+      await captureAndSaveCard(node, "runrace-nsm-report");
     } catch (e) {
       if ((e as { name?: string })?.name !== "AbortError") {
         toast.error(t.nsm_block_save_error);
@@ -83,7 +114,7 @@ export default function NsmBlockReportContent() {
 
   return (
     <div className="bg-zinc-50">
-      <main className="mx-auto w-full max-w-sm space-y-3 px-4 py-6">
+      <article className="mx-auto w-full max-w-sm space-y-3 px-4 py-6">
         <h1 className="text-lg font-bold text-zinc-900">{t.nsm_block_title}</h1>
         <p className="text-xs text-zinc-500">{t.nsm_block_period(data.days)}</p>
 
@@ -96,16 +127,16 @@ export default function NsmBlockReportContent() {
           </div>
           <div className="mt-1 flex items-baseline gap-2">
             <span className="text-3xl font-semibold text-white line-through opacity-50">
-              {formatPaceSec(data.startThresholdPaceSec)}
+              {startPace}
             </span>
             <span className="text-3xl font-semibold text-white">→</span>
             <span className="text-3xl font-bold" style={{ color: COLOR.green }}>
-              {formatPaceSec(data.endThresholdPaceSec)}
+              {endPace}
             </span>
           </div>
           <div className="mt-1 text-sm font-medium" style={{ color: paceDiff <= 0 ? COLOR.green : COLOR.amber }}>
             {paceDiff <= 0 ? "▼" : "▲"} {Math.abs(paceDiff)}
-            {t.nsm_unit_sec_per_km}
+            {paceUnit}
           </div>
 
           <div className="my-4 h-px" style={{ background: COLOR.divider }} />
@@ -146,6 +177,34 @@ export default function NsmBlockReportContent() {
           </div>
         </div>
 
+        <section className="space-y-3 rounded-2xl border border-zinc-200 bg-white p-4">
+          <h2 className="font-semibold">{t.nsm_share_summary}</h2>
+          <p className="text-sm text-zinc-600">{t.nsm_share_scope}</p>
+          <ShareSummary report={summary} />
+          <p role="status" className="text-sm">{data.shared ? t.nsm_share_active : t.nsm_share_private}</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={shareBusy} onClick={() => void changeShare(false)}
+              className="rounded-xl bg-zinc-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+              {data.shared ? t.nsm_share_rotate : t.nsm_share_create}
+            </button>
+            {data.shared && (
+              <button type="button" disabled={shareBusy} onClick={() => void changeShare(true)}
+                className="rounded-xl border px-3 py-2 text-sm font-semibold disabled:opacity-50">
+                {t.nsm_share_revoke}
+              </button>
+            )}
+          </div>
+          {data.shared && link && (
+            <div className="flex gap-2">
+              <input aria-label={t.nsm_share_link} readOnly value={link} onFocus={(event) => event.currentTarget.select()}
+                className="min-w-0 flex-1 rounded-lg border px-2 text-sm" />
+              <button type="button" onClick={() => void copyLink()} className="text-sm font-semibold">
+                {t.nsm_share_copy}
+              </button>
+            </div>
+          )}
+        </section>
+
         <button
           type="button"
           onClick={() => void onSaveImage()}
@@ -156,13 +215,12 @@ export default function NsmBlockReportContent() {
         </button>
 
         <Link
-          href="/login"
-          onClick={() => void track("nsm_block_cta_click")}
-          className="block rounded-2xl bg-zinc-900 px-4 py-4 text-center text-sm font-semibold text-white shadow-sm hover:bg-zinc-800"
+          href="/training/report"
+          className="block rounded-2xl border border-zinc-200 bg-white py-3 text-center text-sm font-semibold text-zinc-700"
         >
-          {t.nsm_block_cta} →
+          {t.nsm_report_title}
         </Link>
-      </main>
+      </article>
 
       {/* 캡처 전용 오프스크린 카드(1080×1920, 그래픽 스토리 카드와 동일 톤) */}
       <div aria-hidden="true" style={{ position: "fixed", left: "-99999px", top: 0, pointerEvents: "none" }}>
@@ -183,12 +241,12 @@ export default function NsmBlockReportContent() {
           <div style={{ fontSize: 42, color: COLOR.gray, letterSpacing: 1 }}>{t.nsm_block_threshold_label}</div>
           <div style={{ marginTop: 16, display: "flex", alignItems: "baseline", gap: 18 }}>
             <span style={{ fontSize: 70, fontWeight: 600, opacity: 0.45, textDecoration: "line-through" }}>
-              {formatPaceSec(data.startThresholdPaceSec)}
+              {startPace}
             </span>
             <span style={{ fontSize: 70, fontWeight: 600, opacity: 0.6 }}>→</span>
           </div>
           <div style={{ marginTop: 6, fontSize: 148, fontWeight: 800, lineHeight: 1, letterSpacing: -3, color: COLOR.green }}>
-            {formatPaceSec(data.endThresholdPaceSec)}
+              {endPace}
           </div>
           <div
             style={{
@@ -199,7 +257,7 @@ export default function NsmBlockReportContent() {
             }}
           >
             {paceDiff <= 0 ? "▼" : "▲"} {Math.abs(paceDiff)}
-            {t.nsm_unit_sec_per_km}
+            {paceUnit}
           </div>
 
           <div style={{ marginTop: 70, height: 1, background: COLOR.divider }} />

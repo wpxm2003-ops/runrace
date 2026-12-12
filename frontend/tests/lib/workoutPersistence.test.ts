@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { storeAccessToken } from "@/lib/accessToken";
+import { savePendingWorkoutSave, clearPendingWorkoutSave } from "@/lib/workoutPendingSave";
 import {
   clearGhostSelection,
   clearWorkout,
@@ -13,6 +14,14 @@ import {
 
 class MemoryStorage {
   private store = new Map<string, string>();
+
+  get length() {
+    return this.store.size;
+  }
+
+  key(index: number): string | null {
+    return [...this.store.keys()][index] ?? null;
+  }
 
   getItem(key: string): string | null {
     return this.store.get(key) ?? null;
@@ -44,13 +53,23 @@ const baseWorkout: Omit<PersistedWorkout, "savedAt"> = {
   autoPaused: false,
 };
 
+const firstKey = "runrace_workout:user-a:run-a";
+const secondWorkout = { ...baseWorkout, clientWorkoutId: "run-b", distanceM: 200 };
+const secondKey = "runrace_workout:user-a:run-b";
+
+function useTab(storage = new MemoryStorage()) {
+  Object.assign(globalThis, { sessionStorage: storage });
+  return storage;
+}
+
 beforeEach(() => {
   (globalThis as unknown as { window: unknown }).window = globalThis;
   (globalThis as unknown as { localStorage: unknown }).localStorage = new MemoryStorage();
-  (globalThis as unknown as { sessionStorage: unknown }).sessionStorage = new MemoryStorage();
+  useTab();
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   delete (globalThis as { window?: unknown }).window;
   delete (globalThis as { localStorage?: unknown }).localStorage;
@@ -103,7 +122,7 @@ describe("workoutPersistence owner", () => {
 
   it("명시적으로 운동을 지우면 어느 계정에서도 복원되지 않는다", () => {
     saveWorkout(baseWorkout);
-    clearWorkout();
+    clearWorkout(baseWorkout.runStartedAt, baseWorkout.ownerUid, "run-a");
 
     expect(loadWorkoutForOwner("user-a")).toBeNull();
   });
@@ -115,23 +134,57 @@ describe("workoutPersistence owner", () => {
     );
 
     expect(loadWorkoutForOwner("user-a")?.ownerUid).toBe("user-a");
-    expect(localStorage.getItem("runrace_workout")).not.toBeNull();
+    expect(localStorage.getItem(firstKey)).not.toBeNull();
     expect(sessionStorage.getItem("runrace_workout")).toBeNull();
+  });
+
+  it("두 구버전 슬롯이 모두 있으면 이 탭의 세션을 먼저 복원한다", () => {
+    const savedAt = Date.now();
+    localStorage.setItem("runrace_workout", JSON.stringify({ ...baseWorkout, savedAt }));
+    sessionStorage.setItem("runrace_workout", JSON.stringify({ ...secondWorkout, savedAt }));
+    expect(loadWorkoutForOwner("user-a")?.clientWorkoutId).toBe("run-b");
+    expect(localStorage.getItem(firstKey)).not.toBeNull();
+    expect(localStorage.getItem(secondKey)).not.toBeNull();
+    expect(localStorage.getItem("runrace_workout")).toBeNull();
+    expect(sessionStorage.getItem("runrace_workout")).toBeNull();
+  });
+
+  it("이전 저장본을 옮길 수 없으면 원본에 같은 ID로 접근한다", () => {
+    const old = { ...baseWorkout, clientWorkoutId: undefined, savedAt: Date.now() };
+    localStorage.setItem("runrace_workout", JSON.stringify(old));
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    const id = loadWorkoutForOwner("user-a")?.clientWorkoutId;
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(loadWorkoutForOwner("user-a")?.clientWorkoutId).toBe(id);
+    expect(localStorage.getItem("runrace_workout")).not.toBeNull();
   });
 });
 
-/** 웹은 탭을 여러 개 열 수 있는데 저장 키는 하나뿐이다. */
 describe("workoutPersistence 다중 탭", () => {
-  it("살아있는 다른 런의 스냅샷을 덮어쓰지 않는다", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-07-30T00:00:00Z"));
+  it("동일 계정의 동시 운동을 각각 저장하고 자기 탭에서 각각 복원한다", () => {
+    const first = useTab();
     saveWorkout(baseWorkout);
+    const second = useTab();
+    saveWorkout(secondWorkout);
 
-    // 20초 뒤 다른 탭이 자기 런을 저장하려 한다 — 아직 살아있으므로 자리를 뺏지 못한다.
-    vi.setSystemTime(new Date("2026-07-30T00:00:20Z"));
-    saveWorkout({ ...baseWorkout, runStartedAt: baseWorkout.runStartedAt + 1_000 });
+    useTab(first);
+    expect(loadWorkoutForOwner("user-a")?.clientWorkoutId).toBe("run-a");
+    useTab(second);
+    expect(loadWorkoutForOwner("user-a")).toMatchObject({ clientWorkoutId: "run-b", distanceM: 200 });
+    expect(localStorage.getItem(firstKey)).not.toBeNull();
+    expect(localStorage.getItem(secondKey)).not.toBeNull();
+  });
 
-    expect(loadWorkoutForOwner("user-a")?.runStartedAt).toBe(baseWorkout.runStartedAt);
+  it("새 탭에서 후보가 여러 개면 기록을 보관하고 고유한 후보가 되면 복원한다", () => {
+    saveWorkout(baseWorkout);
+    useTab();
+    saveWorkout(secondWorkout);
+    useTab();
+    expect(loadWorkoutForOwner("user-a")).toBeNull();
+    expect(localStorage.getItem(firstKey)).not.toBeNull();
+    expect(localStorage.getItem(secondKey)).not.toBeNull();
+    clearWorkout(baseWorkout.runStartedAt, "user-a", "run-b");
+    expect(loadWorkoutForOwner("user-a")?.clientWorkoutId).toBe("run-a");
   });
 
   it("같은 런은 계속 갱신한다", () => {
@@ -145,17 +198,73 @@ describe("workoutPersistence 다중 탭", () => {
     expect(loadWorkoutForOwner("user-a")?.distanceM).toBe(500);
   });
 
-  it("침묵한 스냅샷은 다른 런이 이어받는다", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-07-30T00:00:00Z"));
+  it("동일한 시작 시각과 ID라도 계정별 선호와 삭제를 분리한다", () => {
     saveWorkout(baseWorkout);
+    saveWorkout({ ...baseWorkout, ownerUid: "user-b", distanceM: 300 });
+    expect(loadWorkoutForOwner("user-b")?.distanceM).toBe(300);
+    expect(loadWorkoutForOwner("user-a")?.distanceM).toBe(0);
+    clearWorkout(baseWorkout.runStartedAt, "user-b", "run-a");
+    expect(loadWorkoutForOwner("user-b")).toBeNull();
+    expect(loadWorkoutForOwner("user-a")?.clientWorkoutId).toBe("run-a");
+  });
 
-    // 저장 주기(10초)를 여섯 번 넘겨 침묵 — 그 탭은 닫힌 것으로 본다.
-    vi.setSystemTime(new Date("2026-07-30T00:01:30Z"));
-    const later = baseWorkout.runStartedAt + 1_000;
-    saveWorkout({ ...baseWorkout, runStartedAt: later });
+  it("완료한 운동을 삭제해도 다른 탭 운동으로 바꿔 붙이지 않는다", () => {
+    const first = useTab();
+    saveWorkout(baseWorkout);
+    useTab();
+    saveWorkout(secondWorkout);
+    useTab(first);
+    clearWorkout(baseWorkout.runStartedAt, "user-a", "run-a");
+    expect(loadWorkoutForOwner("user-a")).toBeNull();
+    expect(localStorage.getItem(secondKey)).not.toBeNull();
+    useTab();
+    expect(loadWorkoutForOwner("user-a")?.clientWorkoutId).toBe("run-b");
+  });
 
-    expect(loadWorkoutForOwner("user-a")?.runStartedAt).toBe(later);
+  it("localStorage 쓰기가 막혀도 같은 탭에서 최신 체크포인트를 복원한다", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(baseWorkout.runStartedAt);
+    saveWorkout(baseWorkout);
+    const write = vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    saveWorkout({ ...baseWorkout, distanceM: 700 });
+    expect(loadWorkoutForOwner("user-a")?.distanceM).toBe(700);
+    expect(sessionStorage.getItem(firstKey)).not.toBeNull();
+    write.mockRestore();
+    saveWorkout({ ...baseWorkout, distanceM: 800 });
+    expect(loadWorkoutForOwner("user-a")?.distanceM).toBe(800);
+    expect(sessionStorage.getItem(firstKey)).toBeNull();
+  });
+
+  it("종료 대기 중인 운동만 복구에서 제외하고 같은 운동의 새 체크포인트도 막는다", () => {
+    const first = useTab();
+    saveWorkout(baseWorkout);
+    useTab();
+    saveWorkout(secondWorkout);
+    const date = new Date(baseWorkout.runStartedAt).toISOString();
+    savePendingWorkoutSave({
+      ownerUid: "user-a",
+      snapshot: {
+        clientWorkoutId: "run-a", startedAt: date, startedAtLocal: date, endedAt: date,
+        durationSec: 1, distanceM: 0, calories: 0, avgPaceSecPerKm: null, path: baseWorkout.path,
+      },
+      ghostWorkoutId: null, ghostResult: null, ghostLabel: null, showNsmCta: false, nsmLog: null,
+    });
+    try {
+      useTab(first);
+      expect(loadWorkoutForOwner("user-a")).toBeNull();
+      saveWorkout(baseWorkout);
+      expect(localStorage.getItem(firstKey)).toBeNull();
+      expect(localStorage.getItem(secondKey)).not.toBeNull();
+      useTab();
+      expect(loadWorkoutForOwner("user-a")?.clientWorkoutId).toBe("run-b");
+    } finally {
+      clearPendingWorkoutSave("user-a", "run-a");
+    }
+    useTab(first);
+    saveWorkout(baseWorkout);
+    expect(loadWorkoutForOwner("user-a")).toBeNull();
+    expect(localStorage.getItem(firstKey)).toBeNull();
+    expect(localStorage.getItem(secondKey)).not.toBeNull();
   });
 });
 
@@ -164,11 +273,15 @@ describe("purgeExpiredWorkout", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-07-30T00:00:00Z"));
     saveWorkout(baseWorkout);
+    saveWorkout({ ...baseWorkout, ownerUid: "user-b" });
 
     vi.setSystemTime(new Date("2026-07-31T00:00:01Z"));
+    saveWorkout(secondWorkout);
     purgeExpiredWorkout();
 
-    expect(localStorage.getItem("runrace_workout")).toBeNull();
+    expect(localStorage.getItem(firstKey)).toBeNull();
+    expect(localStorage.getItem("runrace_workout:user-b:run-a")).toBeNull();
+    expect(loadWorkoutForOwner("user-a")?.clientWorkoutId).toBe("run-b");
   });
 
   it("만료 전이면 건드리지 않는다", () => {
@@ -193,24 +306,27 @@ describe("유령 선택 저장", () => {
     expect(loadGhostSelection()).toBeNull();
   });
 
-  it("런 도중 고른 유령은 다른 런에서 복원하지 않는다", () => {
+  it("두 탭의 유령 선택은 각 운동에서 복원된다", () => {
     storeAccessToken("jwt-a", "user-a");
-    saveWorkout(baseWorkout);
+    const first = useTab();
     saveGhostSelection(7);
+    saveWorkout(baseWorkout);
     expect(loadGhostSelection()).toBe(7);
 
-    localStorage.setItem(
-      "runrace_workout",
-      JSON.stringify({ ...baseWorkout, clientWorkoutId: "run-b", savedAt: Date.now() }),
-    );
-    expect(loadGhostSelection()).toBeNull();
+    useTab();
+    saveWorkout(secondWorkout);
+    saveGhostSelection(8);
+    expect(loadGhostSelection()).toBe(8);
+    clearWorkout(baseWorkout.runStartedAt, "user-a", "run-b");
+    useTab(first);
+    expect(loadGhostSelection()).toBe(7);
   });
 
   it("런 스냅샷을 지우면 유령 선택도 지운다", () => {
     storeAccessToken("jwt-a", "user-a");
     saveWorkout(baseWorkout);
     saveGhostSelection(7);
-    clearWorkout(baseWorkout.runStartedAt);
+    clearWorkout(baseWorkout.runStartedAt, "user-a", "run-a");
     expect(loadGhostSelection()).toBeNull();
   });
 

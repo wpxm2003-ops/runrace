@@ -18,7 +18,7 @@ const WARMUP_FIX_BUFFER_SIZE = 6;
 
 type MutableRef<T> = { current: T };
 
-export type GeoErrorState = { code: GeoErrorCode } | { text: string };
+export type GeoErrorState = { code: GeoErrorCode } | { text: string } | { pendingPermission: true };
 
 type WorkoutGpsWarmupInput = {
   authLoading: boolean;
@@ -50,8 +50,24 @@ export function useWorkoutGpsWarmup({
     }
     let cancelled = false;
     let watchId: number | null = null;
+    let permission: PermissionStatus | undefined;
     const warmupUid = currentUid;
     warmupFixesRef.current = [];
+    const isCurrent = () => !cancelled
+      && currentUidRef.current === warmupUid && runtimeRef.current.status === "idle";
+
+    function onPermissionChange() {
+      if (!isCurrent()) return;
+      if (permission?.state === "denied") {
+        setGeoErrorState({ code: "permission" });
+      } else if (permission?.state === "prompt" && !Capacitor.isNativePlatform()) {
+        setGeoErrorState({ pendingPermission: true });
+      } else {
+        setGeoErrorState((error) => error && (
+          "pendingPermission" in error || ("code" in error && error.code === "permission")
+        ) ? null : error);
+      }
+    }
 
     async function warmUp() {
       const blocked = geolocationBlockedCode();
@@ -62,13 +78,16 @@ export function useWorkoutGpsWarmup({
       if (Capacitor.isNativePlatform()) await waitForNativePermissions();
       if (cancelled || typeof navigator === "undefined" || !navigator.geolocation) return;
 
+      void navigator.permissions?.query({ name: "geolocation" }).then((result) => {
+        if (!isCurrent()) return;
+        permission = result;
+        permission.addEventListener("change", onPermissionChange);
+        onPermissionChange();
+      }).catch(() => {});
+
       watchId = navigator.geolocation.watchPosition(
         (position) => {
-          if (
-            cancelled
-            || currentUidRef.current !== warmupUid
-            || runtimeRef.current.status !== "idle"
-          ) return;
+          if (!isCurrent() || permission?.state === "denied") return;
 
           const receivedAtMs = Date.now();
           warmupFixesRef.current = [
@@ -86,11 +105,7 @@ export function useWorkoutGpsWarmup({
           setGeoErrorState(null);
         },
         (error) => {
-          if (
-            !cancelled
-            && currentUidRef.current === warmupUid
-            && runtimeRef.current.status === "idle"
-          ) setGeoErrorState({ code: geolocationErrorCode(error) });
+          if (isCurrent()) setGeoErrorState({ code: geolocationErrorCode(error) });
         },
         { enableHighAccuracy: true, maximumAge: 1_000, timeout: 30_000 },
       );
@@ -99,6 +114,7 @@ export function useWorkoutGpsWarmup({
     void warmUp();
     return () => {
       cancelled = true;
+      permission?.removeEventListener("change", onPermissionChange);
       warmupFixesRef.current = [];
       if (watchId != null && typeof navigator !== "undefined" && navigator.geolocation) {
         navigator.geolocation.clearWatch(watchId);

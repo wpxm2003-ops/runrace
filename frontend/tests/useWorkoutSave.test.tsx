@@ -17,12 +17,14 @@ const mocks = vi.hoisted(() => ({
   log: vi.fn(),
   navigate: vi.fn(),
   report: vi.fn(),
+  toast: vi.fn(),
 }));
 vi.mock("@/lib/api/workouts", () => ({ createWorkout: mocks.create }));
 vi.mock("@/lib/api/training", () => ({ logNsmSession: mocks.log }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn(), distanceBucket: vi.fn() }));
 vi.mock("@/lib/nativeNav", () => ({ nativeNavigate: mocks.navigate }));
 vi.mock("@/lib/api/errors", () => ({ reportClientError: mocks.report }));
+vi.mock("sonner", () => ({ toast: { error: mocks.toast } }));
 
 const user = { uid: "runner" } as User;
 const pending: PendingWorkoutSave = {
@@ -112,7 +114,21 @@ it("NSM 기록이 거부되면(그 사이 운동 삭제 등) 대기열을 비우
 
   expect(loadPendingWorkoutSaves(user.uid)).toEqual([]);
   expect(setSaveError).not.toHaveBeenCalledWith(ko.workout_nsm_save_failed);
-  expect(mocks.navigate).toHaveBeenCalledWith("/workouts/11");
+  expect(mocks.toast).toHaveBeenCalledWith(ko.workout_nsm_save_rejected);
+  expect(mocks.navigate).toHaveBeenCalledWith("/records");
+});
+
+it("clears a permanent NSM validation rejection and opens the saved workout", async () => {
+  const savedPending = { ...pending, savedWorkout: { id: 12, personalBest: null, achievements: [] } };
+  mocks.log.mockRejectedValue(new ApiError(400, 'API 400: {"error":"invalid_session_completion"}'));
+  savePendingWorkoutSave(savedPending);
+  const hook = renderHook(() => useWorkoutSave(saveProps()));
+  await act(() => hook.result.current(savedPending));
+
+  expect(loadPendingWorkoutSaves(user.uid)).toEqual([]);
+  expect(mocks.create).not.toHaveBeenCalled();
+  expect(mocks.toast).toHaveBeenCalledWith(ko.workout_nsm_save_rejected);
+  expect(mocks.navigate).toHaveBeenCalledWith("/workouts/12");
 });
 
 it("서버 저장도 실패했는데 기기에도 사본이 없으면 앱을 닫기 전에 재시도하라고 알린다", async () => {

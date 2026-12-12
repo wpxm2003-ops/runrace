@@ -13,6 +13,7 @@ export function geolocationBlockedCode(): GeoErrorCode | null {
 }
 
 const GPS_WATCHDOG_TIMEOUT_MS = 15_000;
+export const GPS_PACE_FIX_MAX_AGE_MS = GPS_WATCHDOG_TIMEOUT_MS;
 const GPS_FOREGROUND_RECOVERY_GAP_MS = 30_000;
 
 /** A running foreground watch is stale when neither startup nor the last fix is recent. */
@@ -53,7 +54,7 @@ export function geolocationErrorCode(err: GeolocationPositionError): GeoErrorCod
   const blocked = geolocationBlockedCode();
   if (blocked) return blocked;
   if (/secure origins/i.test(err.message || "")) return "insecure";
-  if (err.code === err.PERMISSION_DENIED) return "permission";
-  if (err.code === err.TIMEOUT) return "timeout";
+  if (err.code === 1) return "permission";
+  if (err.code === 3) return "timeout";
   return "unknown";
 }

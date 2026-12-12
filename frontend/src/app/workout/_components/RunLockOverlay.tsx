@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useLocale } from "@/lib/i18n";
 import { useUnit } from "@/lib/UnitContext";
 import { formatDistance } from "@/lib/units";
@@ -20,17 +21,20 @@ export function RunLockOverlay({
   distanceM,
   paceLabel,
   onUnlock,
+  guide,
 }: {
   elapsedLabel: string;
   distanceM: number;
   paceLabel: string;
   onUnlock: () => void;
+  guide?: ReactNode;
 }) {
   const { t } = useLocale();
   const { unit } = useUnit();
   const [progress, setProgress] = useState(0);
   const rafRef = useRef<number | null>(null);
   const startRef = useRef(0);
+  const unlockRef = useRef<HTMLButtonElement>(null);
 
   const stopHold = useCallback(() => {
     if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
@@ -39,6 +43,7 @@ export function RunLockOverlay({
   }, []);
 
   const beginHold = useCallback(() => {
+    if (rafRef.current != null) return;
     startRef.current = performance.now();
     const loop = () => {
       const p = Math.min(1, (performance.now() - startRef.current) / HOLD_MS);
@@ -54,10 +59,14 @@ export function RunLockOverlay({
   }, [onUnlock, stopHold]);
 
   useEffect(() => stopHold, [stopHold]);
+  useEffect(() => { unlockRef.current?.focus(); }, []);
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-10 bg-zinc-900/95 text-white"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t.run_lock_locked}
+      className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-4 bg-zinc-900/95 px-3 text-white sm:gap-6"
       style={{ touchAction: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" }}
       onContextMenu={(e) => e.preventDefault()}
     >
@@ -77,8 +86,10 @@ export function RunLockOverlay({
           </div>
         </div>
       </div>
+      {guide ? <div className="w-full max-w-sm">{guide}</div> : null}
 
       <button
+        ref={unlockRef}
         type="button"
         aria-label={t.run_lock_hold}
         className="relative flex h-28 w-28 select-none items-center justify-center rounded-full"
@@ -87,6 +98,16 @@ export function RunLockOverlay({
         onPointerUp={stopHold}
         onPointerLeave={stopHold}
         onPointerCancel={stopHold}
+        onBlur={stopHold}
+        onKeyDown={(event) => {
+          if (event.key === " " || event.key === "Enter") {
+            event.preventDefault();
+            beginHold();
+          }
+        }}
+        onKeyUp={(event) => {
+          if (event.key === " " || event.key === "Enter") stopHold();
+        }}
       >
         <svg className="absolute inset-0 h-full w-full" viewBox="0 0 100 100">
           <circle cx="50" cy="50" r={R} fill="none" stroke="white" strokeOpacity="0.2" strokeWidth="4" />
@@ -107,6 +128,7 @@ export function RunLockOverlay({
           {t.run_lock_hold}
         </span>
       </button>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -8,6 +8,9 @@ import type { LatLng, WorkoutStartFix } from "@/lib/workoutTrack";
 import { creditedPathDistanceMeters } from "@/lib/workoutTrack";
 import { useWorkoutSession } from "@/lib/useWorkoutSession";
 import { loadPendingWorkoutSaves, savePendingWorkoutSave } from "@/lib/workoutPendingSave";
+import { buildNsmLog } from "@/app/workout/workoutNsmLog";
+import { nsmPhase } from "@/lib/nsmSessionProgress";
+import type { TrainingPlan } from "@/lib/api/types";
 
 /*
  * 세션 수명주기 특성 테스트 — 저장(주기·숨김), 새로고침 복원, 계정 전환 보관, 종료 스냅샷,
@@ -38,7 +41,7 @@ vi.mock("@/lib/api/challenges", () => ({
   clearLiveProgress: mocks.clearLiveProgress,
 }));
 
-const STORAGE_KEY = "runrace_workout";
+const LEGACY_STORAGE_KEY = "runrace_workout";
 const M_PER_DEG = 111_195;
 const runner = { uid: "runner" } as User;
 const other = { uid: "other" } as User;
@@ -57,12 +60,18 @@ function renderSession(auth: Auth = authFor(runner)) {
     { title: "Workout", message: "Tracking" }, current,
   ), { initialProps: { auth } });
 }
-function stored(): PersistedWorkout | null {
-  const raw = localStorage.getItem(STORAGE_KEY);
+function stored(ownerUid = runner.uid): PersistedWorkout | null {
+  const prefix = `${LEGACY_STORAGE_KEY}:${encodeURIComponent(ownerUid)}:`;
+  const key = Object.keys(localStorage).find((key) => key.startsWith(prefix));
+  const raw = key && localStorage.getItem(key);
   return raw ? JSON.parse(raw) as PersistedWorkout : null;
 }
 function persist(snapshot: PersistedWorkout) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+  const { ownerUid, clientWorkoutId } = snapshot;
+  const key = clientWorkoutId
+    ? `${LEGACY_STORAGE_KEY}:${encodeURIComponent(ownerUid)}:${encodeURIComponent(clientWorkoutId)}`
+    : LEGACY_STORAGE_KEY;
+  localStorage.setItem(key, JSON.stringify(snapshot));
 }
 async function flush() {
   await act(async () => {});
@@ -87,6 +96,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-10-08T00:00:00Z"));
   vi.clearAllMocks();
   localStorage.clear();
+  sessionStorage.clear();
   vi.stubGlobal("isSecureContext", true);
   Object.defineProperty(navigator, "geolocation", {
     configurable: true, value: { getCurrentPosition: vi.fn() },
@@ -102,8 +112,199 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe("workout-owned NSM progress", () => {
+  const plan: TrainingPlan = {
+    vdot: 44, thresholdPaceSec: 280, subTDays: [5], sourceDistanceM: 5000,
+    sourceTimeSec: 1320, weeklyBand: 0,
+  };
+
+  function saturdayStart() {
+    const now = new Date(2026, 11, 12, 23, 58).getTime();
+    vi.setSystemTime(now);
+    seedWarmup();
+    return now;
+  }
+
+  it("restores a legacy GPS workout without importing anonymous legacy rep progress", () => {
+    const now = saturdayStart();
+    persist({
+      ownerUid: runner.uid, clientWorkoutId: "pre-nsm-checkpoint", status: "paused",
+      path: [{ lat: 37.5, lng: 127, t: 0 }], runStartedAt: now - 200_000,
+      pausedAccumMs: 0, pauseStartedAt: now, savedAt: now,
+    });
+    localStorage.setItem("nsm_rep_progress_v1", JSON.stringify({ started: true, phase: "done", repIndex: 5 }));
+    const { result } = renderSession();
+    expect(result.current.status).toBe("paused");
+    expect(result.current.path).toHaveLength(1);
+    expect(result.current.nsmWorkout).toBeNull();
+  });
+
+  it("restores the start-day prescription and progresses past an elapsed rest after midnight", async () => {
+    const startedAt = saturdayStart();
+    const first = renderSession();
+    await act(async () => { first.result.current.start(runner.uid, plan); });
+    const workoutId = first.result.current.clientWorkoutId!;
+    act(() => first.result.current.controlNsmRep(runner.uid, workoutId, "start", 0));
+    vi.setSystemTime(startedAt + 170_000);
+    hidePage();
+    first.unmount();
+
+    vi.setSystemTime(startedAt + 250_000);
+    const second = renderSession();
+    await flush();
+    expect(second.result.current.clientWorkoutId).toBe(workoutId);
+    expect(second.result.current.nsmWorkout).toMatchObject({
+      startDay: "2026-12-12",
+      session: { day: 5, kind: "SHORT", reps: 6 },
+      reps: [
+        { baseSec: 0, end: { elapsedSec: 180, completed: true } },
+        { baseSec: 240 },
+      ],
+    });
+    act(() => second.result.current.bindNsmPlan(runner.uid, workoutId, { ...plan, subTDays: [6] }));
+    expect(second.result.current.nsmWorkout?.session?.day).toBe(5);
+  });
+
+  it("restores each same-account tab's workout ID, GPS path and NSM prescription", async () => {
+    saturdayStart();
+    const actualSessionStorage = window.sessionStorage;
+    const descriptor = Object.getOwnPropertyDescriptor(window, "sessionStorage")!;
+    const values = new Map<string, string>();
+    const otherTabStorage = {
+      get length() { return values.size; },
+      key: (index: number) => [...values.keys()][index] ?? null,
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => { values.set(key, value); },
+      removeItem: (key: string) => { values.delete(key); },
+    };
+    const switchTab = (storage: Storage | typeof otherTabStorage) => {
+      Object.defineProperty(window, "sessionStorage", { configurable: true, value: storage });
+    };
+    const first = renderSession();
+    const second = renderSession();
+    try {
+      await act(async () => { first.result.current.start(runner.uid, plan); });
+      const firstId = first.result.current.clientWorkoutId!;
+      act(() => first.result.current.controlNsmRep(runner.uid, firstId, "start", 0));
+      const firstPath = first.result.current.path;
+      first.unmount();
+
+      switchTab(otherTabStorage);
+      seedWarmup();
+      mocks.warmup.current[0].lat = 38;
+      await act(async () => { second.result.current.start(runner.uid, { ...plan, weeklyBand: 3 }); });
+      const secondId = second.result.current.clientWorkoutId!;
+      const secondPath = second.result.current.path;
+      expect(secondId).not.toBe(firstId);
+      expect(secondPath).not.toEqual(firstPath);
+      second.unmount();
+
+      const restoredSecond = renderSession();
+      expect(restoredSecond.result.current).toMatchObject({
+        clientWorkoutId: secondId, path: secondPath,
+        nsmWorkout: { session: { reps: 9 }, reps: [] },
+      });
+      restoredSecond.unmount();
+
+      switchTab(actualSessionStorage);
+      const restoredFirst = renderSession();
+      expect(restoredFirst.result.current).toMatchObject({
+        clientWorkoutId: firstId, path: firstPath,
+        nsmWorkout: { session: { reps: 6 }, reps: [{ baseSec: 0 }] },
+      });
+    } finally {
+      Object.defineProperty(window, "sessionStorage", descriptor);
+    }
+  });
+
+  it("binds a late plan from the start day once and rejects a plan changed after the run began", async () => {
+    const startedAt = saturdayStart();
+    const first = renderSession();
+    const second = renderSession(authFor(other));
+    await act(async () => {
+      first.result.current.start(runner.uid);
+      second.result.current.start(other.uid);
+    });
+    const id1 = first.result.current.clientWorkoutId!;
+    const id2 = second.result.current.clientWorkoutId!;
+    vi.setSystemTime(startedAt + 180_000);
+    act(() => {
+      first.result.current.bindNsmPlan(runner.uid, id1, { ...plan, updatedAt: new Date(startedAt - 1).toISOString() });
+      second.result.current.bindNsmPlan(other.uid, id2, { ...plan, updatedAt: new Date(startedAt + 1).toISOString() });
+    });
+    expect(first.result.current.nsmWorkout?.session).toMatchObject({ day: 5, kind: "SHORT" });
+    expect(second.result.current.nsmWorkout?.session).toBeNull();
+  });
+
+  it("uses the owning in-memory rep and the final clock even when checkpoint writes fail", async () => {
+    const startedAt = saturdayStart();
+    const first = renderSession();
+    const second = renderSession(authFor(other));
+    await act(async () => {
+      first.result.current.start(runner.uid, plan);
+      second.result.current.start(other.uid, { ...plan, weeklyBand: 3 });
+    });
+    const id1 = first.result.current.clientWorkoutId!;
+    const id2 = second.result.current.clientWorkoutId!;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    act(() => {
+      first.result.current.controlNsmRep(runner.uid, id2, "start", 0);
+      expect(first.result.current.nsmWorkout?.reps).toHaveLength(0);
+      first.result.current.controlNsmRep(runner.uid, id1, "start", 0);
+      second.result.current.controlNsmRep(other.uid, id2, "start", 0);
+      second.result.current.controlNsmRep(other.uid, id2, "skip", 1);
+    });
+    vi.setSystemTime(startedAt + 178_000);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(first.result.current.elapsedSec).toBe(179);
+    vi.setSystemTime(startedAt + 180_000);
+    act(() => { second.result.current.stop(other.uid); });
+    expect(stored()?.clientWorkoutId).toBe(id1);
+    const prepare = vi.fn((snapshot, nsmWorkout) => {
+      expect(snapshot.durationSec).toBe(180);
+      expect(buildNsmLog(nsmWorkout)).toMatchObject({ repsPlanned: 6, repsDone: 1, completed: false });
+      return true;
+    });
+    act(() => { first.result.current.stop(runner.uid, prepare); });
+    expect(prepare).toHaveBeenCalledOnce();
+  });
+
+  it("credits work at rest entry and freezes or rolls it back at the authoritative paused clock", async () => {
+    const startedAt = saturdayStart();
+    const { result } = renderSession();
+    await act(async () => { result.current.start(runner.uid, plan); });
+    const workoutId = result.current.clientWorkoutId!;
+    act(() => result.current.pause(runner.uid));
+    act(() => result.current.controlNsmRep(runner.uid, workoutId, "start", 0));
+    expect(result.current.nsmWorkout?.reps).toHaveLength(0);
+    await act(async () => { result.current.resume(runner.uid); });
+
+    vi.setSystemTime(startedAt + 170_000);
+    act(() => result.current.controlNsmRep(runner.uid, workoutId, "start", 0));
+    act(() => result.current.pause(runner.uid));
+    act(() => result.current.controlNsmRep(runner.uid, workoutId, "skip", 1));
+    expect(result.current.nsmWorkout?.reps[0].end).toBeUndefined();
+    await act(async () => { result.current.resume(runner.uid); });
+
+    vi.setSystemTime(startedAt + 350_000);
+    act(() => result.current.pause(runner.uid));
+    expect(nsmPhase(result.current.nsmWorkout!)).toBe("rest");
+    expect(buildNsmLog(result.current.nsmWorkout)?.repsDone).toBe(1);
+    // Restore a running checkpoint with its original inactivity anchor, as after OS reclamation.
+    persist({ ...stored()!, status: "running", pauseStartedAt: null, idleAnchor: { timeMs: startedAt, distanceM: 0 } });
+    cleanup();
+    vi.setSystemTime(startedAt + 30 * 60_000);
+    const restored = renderSession();
+    expect(restored.result.current.autoPaused).toBe(true);
+    expect(restored.result.current.elapsedSec).toBe(0);
+    expect(nsmPhase(restored.result.current.nsmWorkout!)).toBe("ready");
+    expect(buildNsmLog(restored.result.current.nsmWorkout)?.repsDone).toBe(0);
+  });
 });
 
 describe("workout session lifecycle", () => {
@@ -308,6 +509,10 @@ describe("workout session lifecycle", () => {
     });
     // 다른 계정으로는 시작해도 이전 런과 섞이지 않는다.
     expect(result.current.start(runner.uid)).toBe(false);
+    await act(async () => { result.current.start(other.uid); });
+    const otherId = result.current.clientWorkoutId;
+    expect(otherId).not.toBe(clientWorkoutId);
+    expect(stored(other.uid)?.clientWorkoutId).toBe(otherId);
 
     vi.setSystemTime(Date.now() + 60_000);
     rerender({ auth: authFor(runner) });
@@ -316,6 +521,11 @@ describe("workout session lifecycle", () => {
     expect(result.current.distanceM).toBe(distance);
     expect(result.current.path).toEqual(path);
     expect(result.current.elapsedSec).toBe(2);
+    expect(result.current.clientWorkoutId).toBe(clientWorkoutId);
+    expect(stored(other.uid)).toMatchObject({ clientWorkoutId: otherId, status: "paused" });
+    rerender({ auth: authFor(other) });
+    await flush();
+    expect(result.current).toMatchObject({ clientWorkoutId: otherId, status: "paused", path: [] });
   });
 
   it("stop returns the finish snapshot, clears storage and the live run", async () => {

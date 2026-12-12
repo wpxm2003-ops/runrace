@@ -1,13 +1,15 @@
 "use client";
 
-import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { useCallback, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { track } from "./analytics";
-import { clearWorkout } from "./workoutPersistence";
+import { clearWorkout, saveWorkout } from "./workoutPersistence";
 import { createClientWorkoutId } from "./workoutRequestId";
 import { computeWorkoutElapsedSec, initialVehicleDetectState } from "./workoutSessionMath";
+import { createNsmWorkout, nsmPhase, nsmPrescription, reconcileNsmWorkout, skipNsmRep, startNsmReps, type NsmWorkout } from "./nsmSessionProgress";
+import type { TrainingPlan } from "./api/types";
 import { buildWorkoutFinishSnapshot } from "./workoutSessionPresentation";
 import type { WorkoutRuntimeRef } from "./workoutSessionRuntime";
-import { inferIdlePauseAt, pauseWorkoutRuntime, resumeWorkoutRuntime } from "./workoutSessionTransitions";
+import { buildPersistedWorkout, inferIdlePauseAt, pauseWorkoutRuntime, resumeWorkoutRuntime, syncWorkoutNsm } from "./workoutSessionTransitions";
 import {
   geolocationBlockedCode,
   geolocationErrorCode,
@@ -34,6 +36,7 @@ type Options = {
   warmupFixesRef: Ref<WorkoutStartFix[]>;
   watchSeqRef: Ref<number>;
   currentPosition: LatLng | null;
+  geoStartBlocked: boolean;
   isCurrentSessionOwner: (expectedUid?: string) => boolean;
   autoPauseIfIdle: (nowMs: number) => boolean;
   clampIdlePauseAt: (pausedAt: number) => number;
@@ -57,19 +60,22 @@ type Options = {
 export function useWorkoutSessionControls(options: Options) {
   const {
     authLoadingRef, currentUidRef, runtimeRef, restoreAttemptedUidRef, warmupFixesRef,
-    watchSeqRef, currentPosition, isCurrentSessionOwner, autoPauseIfIdle, clampIdlePauseAt,
+    watchSeqRef, currentPosition, geoStartBlocked, isCurrentSessionOwner, autoPauseIfIdle, clampIdlePauseAt,
     startWatch, clearWatch, sendLivePing, pauseLiveRun, clearLiveRivalGaps, resetRuntime,
     setPath, setPosition, setDistanceM, setElapsedSec, setVehicleTier, setAutoPaused,
     setStatus, setGeoErrorState,
   } = options;
 
-  const start = useCallback((expectedUid: string): boolean => {
+  const [, refreshNsm] = useState(0);
+
+  const start = useCallback((expectedUid: string, plan?: TrainingPlan | null): boolean => {
     const rt = runtimeRef.current;
     if (
       authLoadingRef.current
       || expectedUid !== currentUidRef.current
       || currentUidRef.current == null
       || rt.status !== "idle"
+      || geoStartBlocked
     ) return false;
 
     const blocked = geolocationBlockedCode();
@@ -83,6 +89,7 @@ export function useWorkoutSessionControls(options: Options) {
     const initialPath = startSeed ? [startSeed] : [];
     rt.sessionOwnerUid = expectedUid;
     rt.clientWorkoutId = createClientWorkoutId();
+    rt.nsmWorkout = createNsmWorkout(now, plan);
     restoreAttemptedUidRef.current = expectedUid;
     setPath(initialPath);
     rt.path = initialPath;
@@ -162,7 +169,7 @@ export function useWorkoutSessionControls(options: Options) {
     );
     return true;
   }, [
-    authLoadingRef, currentUidRef, isCurrentSessionOwner, restoreAttemptedUidRef, runtimeRef,
+    authLoadingRef, currentUidRef, geoStartBlocked, isCurrentSessionOwner, restoreAttemptedUidRef, runtimeRef,
     sendLivePing, setAutoPaused, setDistanceM, setElapsedSec, setGeoErrorState, setPath,
     setPosition, setStatus, setVehicleTier, startWatch, warmupFixesRef, watchSeqRef,
   ]);
@@ -178,9 +185,7 @@ export function useWorkoutSessionControls(options: Options) {
     clearWatch();
     pauseLiveRun(expectedUid);
     void track("running_pause");
-    if (rt.runStarted) {
-      setElapsedSec(computeWorkoutElapsedSec(rt.runStarted, rt.pausedAccum, rt.pauseStarted));
-    }
+    setElapsedSec(syncWorkoutNsm(rt, now));
   }, [
     autoPauseIfIdle, clearWatch, isCurrentSessionOwner, pauseLiveRun, runtimeRef,
     setAutoPaused, setElapsedSec, setStatus,
@@ -201,7 +206,7 @@ export function useWorkoutSessionControls(options: Options) {
 
   const stop = useCallback((
     expectedUid: string,
-    prepareFinish?: (snapshot: WorkoutFinishSnapshot) => boolean,
+    prepareFinish?: (snapshot: WorkoutFinishSnapshot, nsmWorkout: NsmWorkout | null) => boolean,
   ): WorkoutFinishSnapshot | null => {
     const rt = runtimeRef.current;
     if (
@@ -228,11 +233,13 @@ export function useWorkoutSessionControls(options: Options) {
     });
 
     // 디스크에 종료본을 보관한 뒤 진행 중 스냅샷과 워처를 정리한다.
-    if (prepareFinish && !prepareFinish(snapshot)) return null;
+    const elapsed = computeWorkoutElapsedSec(rt.runStarted, rt.pausedAccum, pauseStartedAt, endedAt);
+    const nsmWorkout = rt.nsmWorkout && reconcileNsmWorkout(rt.nsmWorkout, elapsed, rt.distanceAccum);
+    if (prepareFinish && !prepareFinish(snapshot, nsmWorkout)) return null;
     clearWatch();
     clearLiveRivalGaps();
     pauseLiveRun(expectedUid);
-    clearWorkout(rt.runStarted ?? undefined);
+    clearWorkout(rt.runStarted, expectedUid, rt.clientWorkoutId);
     restoreAttemptedUidRef.current = expectedUid;
     resetRuntime();
     return snapshot;
@@ -241,5 +248,41 @@ export function useWorkoutSessionControls(options: Options) {
     pauseLiveRun, resetRuntime, restoreAttemptedUidRef, runtimeRef,
   ]);
 
-  return { start, pause, resume, stop };
+  const bindNsmPlan = useCallback((uid: string, id: string, plan: TrainingPlan | null) => {
+    const rt = runtimeRef.current;
+    const workout = rt.nsmWorkout;
+    if (!isCurrentSessionOwner(uid) || rt.clientWorkoutId !== id || !workout
+      || workout.session !== undefined || rt.runStarted == null || rt.status === "idle") return;
+    const updatedAt = Date.parse(plan?.updatedAt ?? "");
+    const existedAtStart = Number.isFinite(updatedAt) && updatedAt <= rt.runStarted;
+    rt.nsmWorkout = { ...workout, session: existedAtStart ? nsmPrescription(plan, workout.startDay) : null };
+    saveWorkout(buildPersistedWorkout(uid, rt.status, rt.runStarted, rt));
+    refreshNsm((revision) => revision + 1);
+  }, [isCurrentSessionOwner, runtimeRef]);
+
+  const controlNsmRep = useCallback((uid: string, id: string, action: "start" | "skip", rep: number) => {
+    const rt = runtimeRef.current;
+    if (!isCurrentSessionOwner(uid) || rt.clientWorkoutId !== id
+      || rt.status !== "running" || rt.runStarted == null) return;
+    const now = Date.now();
+    if (autoPauseIfIdle(now)) return;
+    const elapsedSec = syncWorkoutNsm(rt, now);
+    const workout = rt.nsmWorkout;
+    if (!workout?.session) return;
+    const phase = nsmPhase(workout);
+    if (action === "start" && phase === "ready") {
+      rt.nsmWorkout = startNsmReps(workout, elapsedSec, rt.distanceAccum);
+    } else if (action === "skip" && phase === "work" && workout.reps.length === rep) {
+      rt.nsmWorkout = skipNsmRep(workout, elapsedSec);
+      syncWorkoutNsm(rt, now);
+    } else {
+      setElapsedSec(elapsedSec);
+      return;
+    }
+    setElapsedSec(elapsedSec);
+    saveWorkout(buildPersistedWorkout(uid, rt.status, rt.runStarted, rt));
+    refreshNsm((revision) => revision + 1);
+  }, [autoPauseIfIdle, isCurrentSessionOwner, runtimeRef, setElapsedSec]);
+
+  return { start, pause, resume, stop, bindNsmPlan, controlNsmRep };
 }

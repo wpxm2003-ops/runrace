@@ -16,6 +16,7 @@ import com.runrace.backend.invite.repository.RaceInviteRepository;
 import com.runrace.backend.nudge.repository.NudgeRepository;
 import com.runrace.backend.push.repository.DeviceTokenRepository;
 import com.runrace.backend.rival.repository.RivalRepository;
+import com.runrace.backend.training.repository.NsmReportShareRepository;
 import com.runrace.backend.user.domain.AppUser;
 import com.runrace.backend.user.repository.AppUserRepository;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
@@ -45,6 +46,7 @@ class AccountWithdrawalTxTest {
   @Mock FeedbackRepository feedbackRepository;
   @Mock ActivityHistoryService activityHistoryService;
   @Mock WithdrawnAuthUidRepository withdrawnAuthUidRepository;
+  @Mock NsmReportShareRepository nsmReportShareRepository;
 
   @InjectMocks AccountWithdrawalTx tx;
 
@@ -66,6 +68,7 @@ class AccountWithdrawalTxTest {
     tx.anonymize(userId);
 
     verify(userDailyActiveRepository).deleteAllByUser(userId);
+      verify(nsmReportShareRepository).eraseTrainingData(userId);
     // 대결 초대 기록(두 계정의 관계)도 지운다.
     verify(raceInviteRepository).deleteAllByUser(userId);
     // 같은 흐름의 기존 정리(일별 거리)도 그대로 돈다.

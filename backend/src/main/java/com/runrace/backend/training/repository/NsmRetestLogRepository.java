@@ -9,6 +9,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface NsmRetestLogRepository extends JpaRepository<NsmRetestLog, Long> {
 
+  Optional<NsmRetestLog> findByIdAndUserId(Long id, UUID userId);
+
   /** 가장 최근 재측정 — 새 저장이 "진짜 재측정"인지(원본 기록이 바뀌었는지) 판단하는 기준. */
   Optional<NsmRetestLog> findTopByUserIdOrderByCreatedAtDesc(UUID userId);
 

@@ -55,6 +55,9 @@ public class TrainingPlan {
   @Column(name = "updated_at", nullable = false)
   private OffsetDateTime updatedAt;
 
+  @Column(name = "last_assessment_at", nullable = false)
+  private OffsetDateTime lastAssessmentAt;
+
   public static TrainingPlan of(
       UUID userId, double vdot, int thresholdPaceSec, String subTDays,
       int sourceDistanceM, int sourceTimeSec, Integer weeklyBand) {
@@ -69,7 +72,12 @@ public class TrainingPlan {
     p.weeklyBand = weeklyBand;
     p.createdAt = OffsetDateTime.now();
     p.updatedAt = p.createdAt;
+    p.lastAssessmentAt = p.createdAt;
     return p;
+  }
+
+  public void recordAssessmentAt(OffsetDateTime assessedAt) {
+    this.lastAssessmentAt = assessedAt;
   }
 
   public void update(

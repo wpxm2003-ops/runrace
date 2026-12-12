@@ -7,7 +7,8 @@ import { pageLoading } from "@/app/_components/pageLoading";
 import { useNsmMyReport } from "@/lib/api";
 import type { NsmRetestPoint } from "@/lib/api/types";
 import { formatDate } from "@/lib/format";
-import { formatPaceSec } from "@/lib/nsm";
+import { formatPaceSecPerUnit, KM_PER_MI } from "@/lib/units";
+import { useUnit } from "@/lib/UnitContext";
 import { nsmReportHref } from "@/lib/nsmReportRoute";
 import { useLocale } from "@/lib/i18n";
 import { useRequireAuth } from "@/lib/useRequireAuth";
@@ -70,6 +71,8 @@ function DeltaBadge({ diff, improved, suffix }: { diff: number; improved: boolea
 
 function BlocksList({ retests, locale }: { retests: NsmRetestPoint[]; locale: string }) {
   const { t } = useLocale();
+  const { unit } = useUnit();
+  const factor = unit === "mi" ? KM_PER_MI : 1;
   // 최신 블록이 위로 오게 역순 — 블록 = 연속된 재측정 두 점 사이 구간.
   const blocks = [];
   for (let i = retests.length - 1; i > 0; i--) {
@@ -100,7 +103,8 @@ function BlocksList({ retests, locale }: { retests: NsmRetestPoint[]; locale: st
               <div className="ml-auto flex shrink-0 items-center gap-3">
                 <div className="text-right">
                   <div className="text-[10px] text-zinc-400">{t.nsm_block_threshold_label}</div>
-                  <DeltaBadge diff={paceDelta.diff} improved={paceDelta.improved} suffix={t.nsm_unit_sec_per_km} />
+                  <DeltaBadge diff={Math.round(paceDelta.diff * factor)} improved={paceDelta.improved}
+                    suffix={unit === "mi" ? t.nsm_unit_sec_per_mi : t.nsm_unit_sec_per_km} />
                 </div>
                 <div className="text-right">
                   <div className="text-[10px] text-zinc-400">VDOT</div>
@@ -118,13 +122,21 @@ function BlocksList({ retests, locale }: { retests: NsmRetestPoint[]; locale: st
 
 function NsmReportContent({ user }: { user: NonNullable<ReturnType<typeof useRequireAuth>["user"]> }) {
   const { t, locale } = useLocale();
-  const { data: report, isLoading } = useNsmMyReport(user);
+  const { unit } = useUnit();
+  const { data: report, error, isLoading } = useNsmMyReport(user);
+
+  if (error) {
+    return <PageLayout title={t.nsm_report_title} maxWidth="max-w-md">
+      <p role="status">{t.nsm_block_not_found}</p>
+    </PageLayout>;
+  }
 
   if (isLoading || !report) {
     return pageLoading(t.nsm_report_title, "max-w-md");
   }
 
   const { retests } = report;
+  const factor = unit === "mi" ? KM_PER_MI : 1;
 
   return (
     <PageLayout title={t.nsm_report_title} maxWidth="max-w-md">
@@ -161,8 +173,8 @@ function NsmReportContent({ user }: { user: NonNullable<ReturnType<typeof useReq
             <Card className="mt-4">
               <div className="text-sm font-semibold text-zinc-900">{t.nsm_report_chart_title}</div>
               <div className="mt-2 text-3xl font-bold text-zinc-900">
-                {formatPaceSec(retests[0].thresholdPaceSec)}
-                <span className="ml-1 text-base font-medium text-zinc-400">/km</span>
+                {formatPaceSecPerUnit(retests[0].thresholdPaceSec * factor)}
+                <span className="ml-1 text-base font-medium text-zinc-400">/{unit}</span>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-zinc-400">{t.nsm_report_single_hint}</p>
             </Card>
@@ -171,8 +183,8 @@ function NsmReportContent({ user }: { user: NonNullable<ReturnType<typeof useReq
               <div className="flex items-baseline justify-between">
                 <div className="text-sm font-semibold text-zinc-900">{t.nsm_report_chart_title}</div>
                 <div className="text-lg font-bold text-zinc-900">
-                  {formatPaceSec(retests[retests.length - 1].thresholdPaceSec)}
-                  <span className="ml-1 text-xs font-medium text-zinc-400">/km</span>
+                  {formatPaceSecPerUnit(retests[retests.length - 1].thresholdPaceSec * factor)}
+                  <span className="ml-1 text-xs font-medium text-zinc-400">/{unit}</span>
                 </div>
               </div>
               <div className="mt-2">
@@ -205,5 +217,5 @@ export default function NsmReportPage() {
     return pageLoading(t.nsm_report_title, "max-w-md");
   }
 
-  return <NsmReportContent user={user} />;
+  return <NsmReportContent key={user.uid} user={user} />;
 }

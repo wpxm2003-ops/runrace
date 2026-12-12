@@ -45,7 +45,10 @@ export function startWorkoutGpsWatch({
         appendPosition(coords);
       },
       (code) => {
-        if (isLiveWatch()) setGeoErrorState({ code });
+        if (isLiveWatch()) {
+          runtimeRef.current.paceWindow = null;
+          setGeoErrorState({ code });
+        }
       },
       notification?.title ?? "운동 기록 중",
       notification?.message ?? "RunRace가 백그라운드에서 경로를 기록하고 있습니다.",

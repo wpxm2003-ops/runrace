@@ -1,6 +1,7 @@
 package com.runrace.backend.auth.service;
 
 import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseAuthException;
 import com.runrace.backend.auth.dto.LiveProgressSettingResponse;
 import com.runrace.backend.auth.service.AccountWithdrawalTx.WithdrawalCleanup;
 import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
@@ -176,8 +177,10 @@ public class AccountService {
     // 그래서 이 삭제가 실패해도 빈 계정이 다시 생기지 않는다 — 경고만 남긴다.
     try {
       FirebaseAuth.getInstance().deleteUser(firebaseUid);
+    } catch (FirebaseAuthException e) {
+      log.warn("Firebase 계정 삭제 실패 (code={})", e.getAuthErrorCode());
     } catch (Exception e) {
-      log.warn("Firebase 계정 삭제 실패 (uid={}): {}", firebaseUid, e.getMessage());
+      log.warn("Firebase 계정 삭제 실패 (type={})", e.getClass().getSimpleName());
     }
   }
 }

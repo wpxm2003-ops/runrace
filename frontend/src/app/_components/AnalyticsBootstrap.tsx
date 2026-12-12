@@ -11,6 +11,7 @@ import { captureAcquisitionFromLocation, reportAcquisition } from "@/lib/acquisi
 import { captureRaceInviteFromLocation, reportRaceInvite } from "@/lib/raceInvite";
 import { detectClientPlatform } from "@/lib/clientPlatform";
 import { detectInternalTraffic } from "@/lib/internalTraffic";
+import { isNsmReportPath } from "@/lib/nsmReportRoute";
 
 /**
  * 재방문 측정 부팅 — AppShell에 한 번 마운트한다.
@@ -33,34 +34,38 @@ export function AnalyticsBootstrap() {
   const { user, loading } = useAuth();
   /** 마지막으로 GA4에 넘긴 사용자 ID. 같은 값이면 다시 보내지 않는다. */
   const appliedUidRef = useRef<string | null>(null);
+  const initializedRef = useRef(false);
   const pathname = usePathname();
 
   useEffect(() => {
+    if (initializedRef.current || isNsmReportPath(pathname)) return;
+    initializedRef.current = true;
     // 화면 이동·로그인 리다이렉트로 주소가 바뀌기 전에, 들어온 주소 그대로 먼저 보관한다.
     captureAcquisitionFromLocation();
     // 초대 링크면 가입 경로를 초대로 덮는다(위 보관 뒤에 불러야 직접 유입 값을 바꾼다).
     captureRaceInviteFromLocation();
     void initAnalytics();
-  }, []);
+  }, [pathname]);
 
   useEffect(() => {
+    if (isNsmReportPath(pathname)) return;
     void trackPageView(window.location.href, document.referrer);
   }, [pathname]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || isNsmReportPath(pathname)) return;
     void reportAcquisition(user);
     void reportRaceInvite(user);
     void detectInternalTraffic(user);
-  }, [user]);
+  }, [user, pathname]);
 
   useEffect(() => {
-    if (loading) return;
+    if (loading || isNsmReportPath(pathname)) return;
     const uid = user?.uid ?? null;
     if (appliedUidRef.current === uid) return;
     appliedUidRef.current = uid;
     void setAnalyticsUser(uid);
-  }, [user, loading]);
+  }, [user, loading, pathname]);
 
   useEffect(() => {
     if (!user) return;

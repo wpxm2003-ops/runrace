@@ -6,6 +6,7 @@ export type TrainingPlan = {
   sourceTimeSec: number;
   weeklyBand?: number | null;
   updatedAt?: string;
+  lastAssessmentAt?: string | null;
 };
 
 export type NsmSessionLogBody = {
@@ -48,4 +49,10 @@ export type NsmBlockReport = {
   endSourceTimeSec: number;
   subTCompleted: number;
   subTMinutes: number;
+  shared: boolean;
+};
+
+export type NsmSharedReport = {
+  paceChangeSec: number;
+  vdotChangeTenths: number;
 };

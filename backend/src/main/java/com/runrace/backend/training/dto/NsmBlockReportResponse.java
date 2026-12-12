@@ -1,8 +1,7 @@
 package com.runrace.backend.training.dto;
 
 /**
- * NSM 블록(직전 재측정 → 이번 재측정) 공개 리포트 — 인증 불필요, 사용자 식별 정보 미포함
- * (WorkoutShareResponse와 동일한 공개 공유 원칙: 링크만 알면 누구나 볼 수 있는 비식별 집계).
+ * NSM 블록(직전 재측정 → 이번 재측정)의 소유자 미리보기.
  *
  * @param days               블록 기간(일)
  * @param startVdot          블록 시작 시점 VDOT
@@ -27,4 +26,5 @@ public record NsmBlockReportResponse(
     int endSourceDistanceM,
     int endSourceTimeSec,
     long subTCompleted,
-    long subTMinutes) {}
+    long subTMinutes,
+    boolean shared) {}

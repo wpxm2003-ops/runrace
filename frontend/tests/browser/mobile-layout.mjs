@@ -18,6 +18,20 @@ const copy = {
   ja: ["レース一覧", "統計", "前の月", "次の月", "計算する", "今週のスケジュール", "もっと見る"],
   zh: ["比赛列表", "统计", "上个月", "下个月", "开始计算", "本周计划", "查看更多"],
 };
+const trainingCopy = {
+  ko: ["3시간 미만", "sub-T 요일 (1개)", "이 플랜으로 시작", "기록 다시 입력하기"],
+  en: ["<3h", "sub-T days (1)", "Start with this plan", "Re-enter your time"],
+  es: ["<3h", "Días sub-T (1)", "Empezar con este plan", "Reingresar tu marca"],
+  ja: ["3時間未満", "sub-Tの曜日（1日）", "このプランで始める", "記録を再入力する"],
+  zh: ["少于3小时", "sub-T 日（1 天）", "以此计划开始", "重新输入成绩"],
+};
+const reportCopy = {
+  ko: ["공유용 요약", "공개 링크 만들기"],
+  en: ["Shareable summary", "Create public link"],
+  es: ["Resumen para compartir", "Crear enlace público"],
+  ja: ["共有用の概要", "公開リンクを作成"],
+  zh: ["分享摘要", "创建公开链接"],
+};
 const workout = {
   id: 21, startedAt: "2026-09-22T01:00:00Z", startedAtLocal: "2026-09-22T10:00:00",
   endedAt: "2026-09-22T02:30:00Z", durationSec: 5400, distanceM: 12345,
@@ -48,6 +62,12 @@ after(async () => browser?.close());
 
 function fixture(url, locale) {
   switch (url.pathname) {
+    case "/api/training-plan/report/block":
+      return {
+        days: 21, startVdot: 42, endVdot: 45, startThresholdPaceSec: 300, endThresholdPaceSec: 280,
+        startSourceDistanceM: 5000, endSourceDistanceM: 5000, startSourceTimeSec: 1400, endSourceTimeSec: 1320,
+        subTCompleted: 6, subTMinutes: 126, shared: false,
+      };
     case "/api/me":
       return { id: userId, firebaseUid: userId, nickname: runner, langCd: locale, distanceUnit: "km", timeZone: "Asia/Seoul" };
     case "/api/weekly-goal":
@@ -73,7 +93,8 @@ function fixture(url, locale) {
     case "/api/workouts/range":
       return [workout, { ...workout, id: 22, distanceM: 1200 }];
     case "/api/training-plan":
-      return { vdot: 45, thresholdPaceSec: 292, subTDays: [1, 3], sourceDistanceM: 5000, sourceTimeSec: 1320, weeklyBand: 2, updatedAt: fixedDate.toISOString() };
+      return { vdot: 45, thresholdPaceSec: 292, subTDays: [1, 3], sourceDistanceM: 5000, sourceTimeSec: 1320,
+        weeklyBand: 2, updatedAt: fixedDate.toISOString(), lastAssessmentAt: "2026-08-23T03:00:00Z" };
     case "/api/training-plan/sessions/weekly":
       return { completed: 1, planned: 2 };
     default:
@@ -102,6 +123,9 @@ async function installFixtures(context, locale, unit) {
       return route.fulfill({ json: { users: [profile] } });
     }
     if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/api/training-plan/report/shared" && route.request().method() === "POST") {
+      return route.fulfill({ json: { paceChangeSec: -20, vdotChangeTenths: 30 } });
+    }
     if (url.pathname.startsWith("/api/")) {
       return route.fulfill(route.request().method() === "GET" ? { json: fixture(url, locale) } : { status: 204 });
     }
@@ -250,11 +274,37 @@ for (const locale of Object.keys(copy)) {
         await visible(page.locator("main").getByText(width === 360 ? /7\.67/ : /12[.,]35/).first());
         await checkLayout(page, "records day");
         await go("/training");
+        const [lowVolume, oneDay, savePlan, retest] = trainingCopy[locale];
+        await visible(page.getByRole("button", { name: retest, exact: true }));
         await page.locator("main details > summary").first().click();
         await page.getByRole("button", { name: calculate, exact: true }).click();
         await visible(page.getByText(week, { exact: true }));
+        await page.getByRole("button", { name: lowVolume, exact: true }).click();
+        await visible(page.getByText(oneDay, { exact: true }));
+        await visible(page.getByRole("button", { name: savePlan, exact: true }));
+        const time = page.getByPlaceholder("22:00");
+        await time.fill("24:00");
+        await page.getByRole("button", { name: savePlan, exact: true }).waitFor({ state: "hidden" });
+        await page.getByRole("button", { name: "Half", exact: true }).click();
+        await time.fill("1:45:30");
+        await page.getByRole("button", { name: calculate, exact: true }).click();
+        await visible(page.getByRole("button", { name: savePlan, exact: true }));
+        assert.equal(await time.inputValue(), "1:45:30");
+        await visible(page.getByText(width === 360 ? /7'50"\/?mi/ : /4'52"\/?km/));
         await checkLayout(page, "NSM plan");
         if (locale === "es") assert.doesNotMatch(await page.locator("main").innerText(), /\bRest \d+s\b|\bShort intervals\b/);
+
+        const [shareTitle, createLink] = reportCopy[locale];
+        await go("/training/report/preview?id=7");
+        await visible(page.getByRole("heading", { name: shareTitle, exact: true }));
+        await tapTarget(page.getByRole("button", { name: createLink, exact: true }));
+        await checkLayout(page, "private NSM preview");
+
+        await go(`/training/report/shared#${"a".repeat(43)}`);
+        await visible(page.getByRole("heading", { name: shareTitle, exact: true }));
+        await visible(page.locator("main dd").first());
+        assert.equal(await page.getByRole("button", { name: createLink, exact: true }).count(), 0);
+        await checkLayout(page, "shared NSM summary");
       } finally {
         await context.close();
       }

@@ -14,6 +14,7 @@ import com.runrace.backend.invite.repository.RaceInviteRepository;
 import com.runrace.backend.nudge.repository.NudgeRepository;
 import com.runrace.backend.push.repository.DeviceTokenRepository;
 import com.runrace.backend.rival.repository.RivalRepository;
+import com.runrace.backend.training.repository.NsmReportShareRepository;
 import com.runrace.backend.user.domain.AppUser;
 import com.runrace.backend.user.repository.AppUserRepository;
 import com.runrace.backend.workout.domain.WorkoutSession;
@@ -49,6 +50,7 @@ class AccountWithdrawalTx {
   private final FeedbackRepository feedbackRepository;
   private final ActivityHistoryService activityHistoryService;
   private final WithdrawnAuthUidRepository withdrawnAuthUidRepository;
+  private final NsmReportShareRepository nsmReportShareRepository;
 
   /** 정리 작업에 필요한 부수 정보(트랜잭션 밖에서 사용). */
   record WithdrawalCleanup(String firebaseUid, List<String> imageUrls) {}
@@ -75,6 +77,7 @@ class AccountWithdrawalTx {
     deviceTokenRepository.deleteAllByUser(userId);
     indoorRunApprovalRepository.deleteAllByVoter(userId);
     dailyDistanceRepository.deleteAllByUser(userId);
+    nsmReportShareRepository.eraseTrainingData(userId);
     // 재방문 측정용 일일 활성 기록 — 레이스 정합성과 무관한 방문 이력이라 익명화로 남기지 않고
     // 지운다(개인정보처리방침: 탈퇴 시 지체 없이 파기, 예외는 레이스용 익명 운동 기록뿐).
     // 그래서 과거 날짜의 방문 기준 DAU는 탈퇴가 생기면 소급해서 조금 줄 수 있다.

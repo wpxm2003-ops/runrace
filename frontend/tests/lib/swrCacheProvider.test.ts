@@ -29,6 +29,11 @@ describe("isPersistentSwrCacheKey", () => {
  */
 describe("isPersistentSwrCacheKey — SWR 직렬화 키", () => {
   const privateKeys: ReadonlyArray<readonly [string, readonly unknown[]]> = [
+    ["legacy NSM block", ["nsm-block-report", 7]],
+    ["owner NSM block", ["nsm-block-report", "uid-a", 7]],
+    ["owner NSM report", ["nsm-my-report", "uid-a"]],
+    ["NSM weekly progress", ["nsm-weekly-progress", "uid-a"]],
+    ["training plan", ["training-plan", "uid-a"]],
     ["workout-share", ["workout-share", 7]],
     ["challenge workouts", ["challenge", 12, "workouts"]],
     ["pending approvals", ["challenge", 12, "pending-approvals", "uid-a"]],
