@@ -12,7 +12,6 @@ import static org.mockito.Mockito.when;
 import com.runrace.backend.auth.AuthPrincipal;
 import com.runrace.backend.challenge.domain.Challenge;
 import com.runrace.backend.challenge.domain.ChallengeMember;
-import com.runrace.backend.challenge.domain.Pacer;
 import com.runrace.backend.challenge.repository.ChallengeMemberRepository;
 import com.runrace.backend.challenge.repository.ChallengePrizeRepository;
 import com.runrace.backend.challenge.repository.ChallengeRepository;
@@ -95,7 +94,7 @@ class ChallengePacerTest {
     verify(challengeRepository, never()).save(any());
   }
 
-  @Test void 공개_온램프_레이스에는_기본_페이서_1명() {
+  @Test void 공개_온램프_레이스에는_페이서_없음() {
     UUID operatorId = UUID.randomUUID();
     when(appUserRepository.getRequired(operatorId))
         .thenReturn(AppUser.builder().id(operatorId).build());
@@ -104,8 +103,10 @@ class ChallengePacerTest {
     Challenge saved = service.createOfficialRace(
         operatorId, "주말 아무나 레이스", BigDecimal.TEN, 50, start, end, "ko");
 
-    assertEquals(Pacer.DEFAULT_PACE_SEC, saved.getPacerPaceSec());
-    verify(challengeMemberRepository, times(1)).save(any(ChallengeMember.class));
+    assertNull(saved.getPacerPaceSec());
+    ArgumentCaptor<ChallengeMember> member = ArgumentCaptor.forClass(ChallengeMember.class);
+    verify(challengeMemberRepository).save(member.capture());
+    assertEquals(operatorId, member.getValue().getUser().getId());
   }
 
   private Challenge existing(Integer pace) {

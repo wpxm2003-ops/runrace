@@ -31,8 +31,6 @@ import java.util.List;
 public final class Pacer {
   /** 레이스를 만들 때 고를 수 있는 페이스(초/km): 5:30, 6:30, 7:30. */
   public static final List<Integer> PACE_OPTIONS = List.of(330, 390, 450);
-  /** 공개 온램프 레이스(스케줄러 자동 생성)에 기본으로 붙는 페이서 — 가장 느린 7:30/km. */
-  public static final int DEFAULT_PACE_SEC = 450;
   /** 페이서가 하루에 달리는 시간(초). */
   public static final int DAILY_RUN_SEC = 30 * 60;
 
