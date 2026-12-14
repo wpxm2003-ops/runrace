@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { PageLayout } from "@/app/_components/PageLayout";
 import { WeeklyGoalCard } from "@/app/_components/WeeklyGoalCard";
+import { PersonalRunCard } from "@/app/_components/PersonalRunCard";
 import { WeeklyGoalSheet } from "@/app/_components/WeeklyGoalSheet";
 import { WelcomeOnboarding } from "@/app/_components/WelcomeOnboarding";
 import { Card } from "@/app/_components/ui/Card";
@@ -104,6 +105,8 @@ export default function HomeContent() {
           {t.home_headline}
         </h1>
       </section>
+
+      {user ? <div className="mb-4"><PersonalRunCard key={user.uid} user={user} /></div> : null}
 
       {user || authRestoring ? (
         <div className="mb-4">

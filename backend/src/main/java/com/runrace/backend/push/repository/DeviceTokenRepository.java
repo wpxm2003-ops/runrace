@@ -13,6 +13,9 @@ import org.springframework.transaction.annotation.Transactional;
 public interface DeviceTokenRepository extends JpaRepository<DeviceToken, UUID> {
   List<DeviceToken> findAllByUserId(UUID userId);
 
+  @Query(value = "select * from device_token where user_id = :userId order by id for update", nativeQuery = true)
+  List<DeviceToken> lockForScheduledSend(UUID userId);
+
   /** 푸시 수신 가능한 단말(디바이스 토큰)이 등록돼 있는지 — 알림 토글 가능 여부 판정용. */
   boolean existsByUserId(UUID userId);
 

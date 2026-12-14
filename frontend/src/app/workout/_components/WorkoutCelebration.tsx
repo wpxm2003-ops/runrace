@@ -12,6 +12,10 @@ import type { Achievement, PersonalBest } from "@/lib/api/types";
 import { achievementViews, type AchievementTone } from "@/lib/achievements";
 import { celebrationTone } from "@/lib/celebration";
 import type { GhostRaceResult } from "@/lib/ghostRace";
+import type { User } from "firebase/auth";
+import type { RunBadge } from "@/lib/api/personalRunning";
+import { PersonalRunCard } from "@/app/_components/PersonalRunCard";
+import { runningText } from "@/lib/i18n/personalRunning";
 
 const CONFETTI_COLORS = ["#f59e0b", "#ef4444", "#3b82f6", "#10b981", "#8b5cf6", "#ec4899"] as const;
 const AUTO_NAVIGATE_SEC = 15;
@@ -32,6 +36,8 @@ type WorkoutCelebrationProps = {
   ghostLabel?: string | null;
   /** 고스트 패배 시 NSM 훈련 제안 — 게이트(접전·연패·7일 캡·플랜 없음)는 호출부에서 통과된 값. */
   showNsmCta?: boolean;
+  personalRunUser?: User | null;
+  earned?: RunBadge[];
 };
 
 function pbDaysLabel(days: number, t: ReturnType<typeof useLocale>["t"]): string {
@@ -48,8 +54,11 @@ export function WorkoutCelebration({
   ghostResult = null,
   ghostLabel = null,
   showNsmCta = false,
+  personalRunUser,
+  earned,
 }: WorkoutCelebrationProps) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
+  const s = runningText[locale];
   const { unit } = useUnit();
   const [remaining, setRemaining] = useState(AUTO_NAVIGATE_SEC);
   const navigatedRef = useRef(false);
@@ -97,6 +106,7 @@ export function WorkoutCelebration({
   }, [nsmCtaVisible]);
 
   useEffect(() => {
+    if (personalRunUser) return;
     setRemaining(AUTO_NAVIGATE_SEC);
     navigatedRef.current = false;
     const interval = window.setInterval(() => {
@@ -112,7 +122,7 @@ export function WorkoutCelebration({
     return () => clearInterval(interval);
     // 마운트 1회만 — goRecords는 navigatedRef로 중복 이동을 막는다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [personalRunUser]);
 
   const particles = useMemo(
     () =>
@@ -146,8 +156,14 @@ export function WorkoutCelebration({
         aria-modal="true"
         // 축하가 아닐 땐 제목 요소가 없으므로(고스트 결과만 남음) 카드 제목을 이름으로 준다.
         aria-label={celebratory || !ghostLabel ? t.celebration_title : t.ghost_result_title(ghostLabel)}
-        className="relative z-10 w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-xl"
+        className="relative z-10 max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-4 text-center shadow-xl sm:p-6"
       >
+        {personalRunUser && (
+          <div className="mb-3">
+            <h2 className="mb-2 text-lg font-bold text-ink">{s.saved}</h2>
+            <PersonalRunCard key={personalRunUser.uid} user={personalRunUser} completion earned={earned} />
+          </div>
+        )}
         {celebratory ? (
           <>
             <div className="text-4xl">🎉</div>
@@ -237,9 +253,9 @@ export function WorkoutCelebration({
 
         <button type="button" onClick={goRecords}
           className="mt-5 h-12 w-full rounded-xl bg-zinc-900 text-sm font-medium text-white hover:bg-zinc-800">
-          {t.celebration_confirm}
+          {personalRunUser ? s.skip : t.celebration_confirm}
         </button>
-        <p className="mt-2 text-xs text-zinc-400">{t.celebration_auto(remaining)}</p>
+        {!personalRunUser ? <p className="mt-2 text-xs text-zinc-400">{t.celebration_auto(remaining)}</p> : null}
       </div>
     </div>
   );

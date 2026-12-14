@@ -16,7 +16,9 @@ public record WeeklyGoalResponse(
     long distanceM,
     long runs,
     int currentStreakDays,
-    Suggestion suggestion) {
+    Suggestion suggestion,
+    int currentGoalWeeks,
+    int bestGoalWeeks) {
 
   /** @param target DISTANCE면 미터, RUNS면 횟수 */
   public record Goal(String type, int target) {}

@@ -8,6 +8,8 @@ export function invalidateSavedWorkouts(uid: string, removedIds: readonly number
   const keys = new Set([
     unstable_serialize(["workouts", "summary", uid]),
     unstable_serialize(["personal-bests", uid]),
+    unstable_serialize(["personal-running", uid]),
+    unstable_serialize(["weekly-goal", uid]),
     ...removedIds.map((id) => unstable_serialize(["workout", id, uid])),
   ]);
 

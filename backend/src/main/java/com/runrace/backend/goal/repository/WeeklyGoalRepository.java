@@ -36,6 +36,38 @@ public interface WeeklyGoalRepository extends JpaRepository<WeeklyGoal, UUID> {
       @Param("goalType") String goalType,
       @Param("targetValue") int targetValue);
 
+  @Modifying
+  @Query(value = """
+      insert into user_weekly_goal_history (user_id, week_start, goal_type, target_value)
+      values (:userId, :week, :type, :target)
+      on conflict (user_id, week_start) do update
+        set goal_type = excluded.goal_type, target_value = excluded.target_value
+      """, nativeQuery = true)
+  void recordTarget(UUID userId, LocalDate week, String type, int target);
+
+  @Query(value = """
+      with totals as (
+        select date_trunc('week', started_at_local)::date as week,
+               sum(distance_m) as distance, count(*) as runs
+        from workout_session
+        where user_id = :userId
+          and started_at_local >= cast((select min(week_start) from user_weekly_goal_history
+              where user_id = :userId) as timestamp)
+          and started_at_local < :until
+        group by 1
+      )
+      select t.week
+      from totals t
+      join lateral (
+        select goal_type, target_value from user_weekly_goal_history
+        where user_id = :userId and week_start <= t.week
+        order by week_start desc limit 1
+      ) g on true
+      where (case when g.goal_type = 'DISTANCE' then t.distance else t.runs end) >= g.target_value
+      order by t.week
+      """, nativeQuery = true)
+  List<LocalDate> reachedWeeks(UUID userId, LocalDateTime until);
+
   /**
    * 이번 주 달성 축하를 선점한다. 이미 같은 주에 축하했으면 0을 반환한다 —
    * 동시 저장이나 목표 변경 뒤 재달성으로 같은 주에 두 번 축하하지 않게 하는 단일 판정점.

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { PageLayout } from "@/app/_components/PageLayout";
 import { WorkoutAggregateStats } from "@/app/_components/WorkoutAggregateStats";
 import { RecordsStatsPanel } from "@/app/records/_components/RecordsStatsPanel";
+import { RunningGrowthCard } from "@/app/records/_components/RunningGrowthCard";
 import { WorkoutCalendar } from "@/app/records/_components/WorkoutCalendar";
 import { Alert } from "@/app/_components/ui/Alert";
 import { pageLoading } from "@/app/_components/pageLoading";
@@ -176,6 +177,8 @@ export default function RecordsPage() {
         today={today}
         onSelectDay={selectDay}
       />
+
+      <RunningGrowthCard key={user.uid} user={user} />
 
       {statsOpen ? (
         <RecordsStatsPanel

@@ -29,11 +29,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -48,8 +48,13 @@ class PushServiceTest {
   @Mock PushSideEffectWriter pushSideEffectWriter;
   @Mock MessageSource messageSource;
   @Mock FirebaseMessaging firebaseMessaging;
+  PushService service;
 
-  @InjectMocks PushService service;
+  @BeforeEach
+  void setup() {
+    service = new PushService(deviceTokenRepository, appUserRepository, pushHistoryWriter,
+        pushSideEffectWriter, messageSource, new PushGateway());
+  }
 
   private final UUID userId = UUID.randomUUID();
 

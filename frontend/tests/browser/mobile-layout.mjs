@@ -72,6 +72,16 @@ function fixture(url, locale) {
       return { id: userId, firebaseUid: userId, nickname: runner, langCd: locale, distanceUnit: "km", timeZone: "Asia/Seoul" };
     case "/api/weekly-goal":
       return { goal: { type: "DISTANCE", target: 35000 }, weekStart: "2026-09-21", distanceM: 12345, runs: 1, currentStreakDays: 1, suggestion: { distanceM: 35000, runs: 2 } };
+    case "/api/personal-running":
+      return {
+        challenge: { phase: "IN_PROGRESS", progress: 1, deadline: "2026-09-29" },
+        badges: ["FIRST_RUN"], runs: 1, distanceM: 12345, ghostId: 21, pushAvailable: false, plan: null, planRevision: null,
+        growth: {
+          current: { from: "2026-09-16", to: "2026-09-22", days: 1, distanceM: 12345, paceSecPerKm: null },
+          previous: { from: "2026-09-09", to: "2026-09-15", days: 0, distanceM: 0, paceSecPerKm: null },
+          compare: false, nextDays: 2, nextDistanceM: 12345,
+        },
+      };
     case "/api/challenges":
     case "/api/challenges/mine":
       return { items: [race], hasNext: false };

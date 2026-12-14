@@ -106,6 +106,13 @@ export type AdminRetention = {
   runs: AdminActiveUsers;
   /** 최근 가입 주부터 8주. */
   cohorts: AdminRetentionCohort[];
+  gpsReturn?: {
+    weekStart: string;
+    eligible: number;
+    ranAgain: number;
+    eligibleWithVisitCoverage: number;
+    visitOnly: number;
+  }[];
 };
 
 export function getAdminRetention(user: User) {

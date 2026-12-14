@@ -15,6 +15,7 @@ import com.runrace.backend.workout.dto.Achievement;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -56,6 +57,7 @@ public class WeeklyGoalService {
     LatestStreak streak = weeklyGoalRepository.findLatestStreak(userId);
     var recentWeeks = weeklyGoalRepository.sumByWeekBetween(
         userId, week.minusWeeks(WeeklyGoalSuggester.LOOKBACK_WEEKS).from(), week.from());
+    GoalStreak goalStreak = goal == null ? new GoalStreak(0, 0) : goalStreak(userId, today);
 
     return new WeeklyGoalResponse(
         goal == null ? null : new WeeklyGoalResponse.Goal(goal.getGoalType().name(), goal.getTargetValue()),
@@ -63,7 +65,8 @@ public class WeeklyGoalService {
         totals.getDistanceM(),
         totals.getRuns(),
         currentStreak(streak, today),
-        WeeklyGoalSuggester.suggest(recentWeeks, week));
+        WeeklyGoalSuggester.suggest(recentWeeks, week),
+        goalStreak.current(), goalStreak.best());
   }
 
   @Transactional
@@ -85,6 +88,8 @@ public class WeeklyGoalService {
       throw ApiException.badRequest("invalid_weekly_goal");
     }
     weeklyGoalRepository.upsert(userId, type.name(), request.target());
+    LocalDate weekStart = WeekWindow.containing(todayFor(userId, now)).start();
+    weeklyGoalRepository.recordTarget(userId, weekStart, type.name(), request.target());
     WeeklyGoalResponse status = status(userId, now);
     long current = type == WeeklyGoalType.DISTANCE ? status.distanceM() : status.runs();
     if (current >= request.target()) {
@@ -148,6 +153,25 @@ public class WeeklyGoalService {
   private LocalDate todayFor(UUID userId, Instant now) {
     ZoneId zone = UserTimeZones.resolve(weeklyGoalRepository.findUserTimeZone(userId).orElse(null));
     return now.atZone(zone).toLocalDate();
+  }
+
+  public record GoalStreak(int current, int best) {}
+
+  public GoalStreak goalStreak(UUID userId, LocalDate today) {
+    return goalStreak(weeklyGoalRepository.reachedWeeks(userId, today.plusDays(1).atStartOfDay()),
+        WeekWindow.containing(today).start());
+  }
+
+  static GoalStreak goalStreak(List<LocalDate> reached, LocalDate thisWeek) {
+    LocalDate previous = null;
+    int streak = 0;
+    int best = 0;
+    for (LocalDate week : reached) {
+      streak = week.minusWeeks(1).equals(previous) ? streak + 1 : 1;
+      best = Math.max(best, streak);
+      previous = week;
+    }
+    return new GoalStreak(previous != null && !previous.isBefore(thisWeek.minusWeeks(1)) ? streak : 0, best);
   }
 
   /** 오늘 또는 어제 운동했으면 그 날까지의 연속일, 아니면 0(이미 끊긴 연속은 보여주지 않는다). */

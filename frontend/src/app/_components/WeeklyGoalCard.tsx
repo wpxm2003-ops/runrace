@@ -1,6 +1,7 @@
 "use client";
 
 import type { WeeklyGoalStatus } from "@/lib/api/types";
+import { runningText } from "@/lib/i18n/personalRunning";
 import { track } from "@/lib/analytics";
 import { useLocale } from "@/lib/i18n";
 import { useUnit } from "@/lib/UnitContext";
@@ -46,7 +47,8 @@ export function WeeklyGoalCard({
   loading: boolean;
   onOpen: () => void;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
+  const s = runningText[locale];
   const { unit } = useUnit();
 
   if (!status) {
@@ -135,6 +137,13 @@ export function WeeklyGoalCard({
           style={{ width: `${state.percent}%` }}
         />
       </span>
+      {status?.currentGoalWeeks != null && status.bestGoalWeeks != null ? (
+        <span className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs font-semibold text-muted">
+          <span>{s.weeklyCurrent} · {status.currentGoalWeeks} {s.weekUnit}</span>
+          <span>{s.weeklyBest} · {status.bestGoalWeeks} {s.weekUnit}</span>
+          <span className="w-full font-normal">{s.rest}</span>
+        </span>
+      ) : null}
     </button>
   );
 }

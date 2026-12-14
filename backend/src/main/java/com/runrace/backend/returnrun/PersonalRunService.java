@@ -1,0 +1,169 @@
+package com.runrace.backend.returnrun;
+
+import com.runrace.backend.activity.domain.UserTimeZones;
+import com.runrace.backend.common.ApiException;
+import com.runrace.backend.goal.service.WeeklyGoalService;
+import com.runrace.backend.push.repository.DeviceTokenRepository;
+import com.runrace.backend.push.service.PushGateway;
+import com.runrace.backend.returnrun.PersonalRunRepository.Plan;
+import com.runrace.backend.returnrun.PersonalRunning.Badge;
+import com.runrace.backend.returnrun.PersonalRunning.Challenge;
+import com.runrace.backend.returnrun.PersonalRunning.Growth;
+import com.runrace.backend.returnrun.PersonalRunning.Phase;
+import com.runrace.backend.user.domain.AppUser;
+import com.runrace.backend.user.repository.AppUserRepository;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+public class PersonalRunService {
+  private final PersonalRunRepository repository;
+  private final AppUserRepository users;
+  private final DeviceTokenRepository tokens;
+  private final PushGateway push;
+  private final WeeklyGoalService goals;
+  private final PersonalRunTime time;
+
+  public record Overview(Challenge challenge, List<Badge> badges, long runs, long distanceM,
+                         Long ghostId, Growth growth, PlanView plan, UUID planRevision, boolean pushAvailable) {}
+  public record PlanView(UUID revision, OffsetDateTime scheduledAt, LocalDate date, LocalTime time, String timeZone,
+                         boolean reminderRequested, String status) {}
+  public record PlanRequest(UUID revision, UUID previousRevision, LocalDate date, LocalTime time,
+                            String timeZone, String offset, boolean reminderRequested) {}
+
+  @Transactional(readOnly = true)
+  public Overview get(UUID userId) {
+    return overview(users.getRequired(userId), time.now());
+  }
+
+  @Transactional
+  public Overview restart(UUID userId) {
+    AppUser user = lockUser(userId);
+    OffsetDateTime now = time.now();
+    Overview before = overview(user, now);
+    if (before.challenge().phase() != Phase.EXPIRED) return before;
+    repository.restart(userId, today(user, now));
+    return overview(user, now);
+  }
+
+  @Transactional
+  public List<Badge> claim(UUID userId, long workoutId) {
+    AppUser user = lockUser(userId);
+    OffsetDateTime now = time.now();
+    LocalDate today = today(user, now);
+    var runs = repository.runs(userId, today, now);
+    if (runs.stream().noneMatch(run -> run.id() == workoutId && run.date().equals(today))) return List.of();
+    Challenge challenge = PersonalRunning.challenge(runs, repository.restartedOn(userId), today);
+    List<Badge> earned = PersonalRunning.badges(runs, challenge, goals.goalStreak(userId, today).best());
+    return earned.stream()
+        .filter(badge -> switch (badge) {
+          case FIRST_RUN -> runs.getFirst().id() == workoutId;
+          case TWO_IN_SEVEN -> Objects.equals(challenge.secondId(), workoutId);
+          default -> true;
+        })
+        .filter(badge -> repository.claimBadge(userId, badge)).toList();
+  }
+
+  @Transactional
+  public Overview savePlan(UUID userId, PlanRequest request) {
+    AppUser user = lockUser(userId);
+    OffsetDateTime now = time.now();
+    Plan existing = repository.plan(userId);
+    if (existing != null && existing.revision().equals(request.revision())) return overview(user, now);
+    requireRevision(existing, request.previousRevision());
+    repository.savePlan(userId, toPlan(request, now, pushAvailable(user)));
+    return overview(user, now);
+  }
+
+  @Transactional
+  public Overview cancelPlan(UUID userId, UUID revision) {
+    AppUser user = lockUser(userId);
+    Plan existing = repository.plan(userId);
+    if (existing != null && !existing.cancelled()) {
+      requireRevision(existing, revision);
+      repository.cancelPlan(userId);
+    }
+    return overview(user, time.now());
+  }
+
+  static Plan toPlan(PlanRequest request, OffsetDateTime now, boolean canNotify) {
+    if (request.revision() == null || request.date() == null || request.date().getYear() > 9999 || request.time() == null
+        || request.time().getSecond() != 0 || request.time().getNano() != 0) {
+      throw ApiException.badRequest("invalid_run_plan");
+    }
+    ZoneId zone = UserTimeZones.parse(request.timeZone())
+        .orElseThrow(() -> ApiException.badRequest("invalid_run_plan"));
+    LocalDateTime local = request.date().atTime(request.time());
+    ZoneOffset offset;
+    try {
+      offset = ZoneOffset.of(request.offset() == null ? "" : request.offset());
+    } catch (java.time.DateTimeException ex) {
+      throw ApiException.badRequest("invalid_run_plan_time");
+    }
+    if (!zone.getRules().getValidOffsets(local).contains(offset)) {
+      throw ApiException.badRequest("invalid_run_plan_time");
+    }
+    OffsetDateTime at = local.atOffset(offset);
+    if (!at.isAfter(now)) {
+      throw ApiException.badRequest("invalid_run_plan_time");
+    }
+    return new Plan(request.revision(), at, request.date(), request.time(), zone.getId(),
+        request.reminderRequested() && canNotify, null, false);
+  }
+
+  private static void requireRevision(Plan existing, UUID revision) {
+    if (!Objects.equals(existing == null ? null : existing.revision(), revision)) {
+      throw ApiException.conflict("run_plan_changed");
+    }
+  }
+
+  private Overview overview(AppUser user, OffsetDateTime now) {
+    UUID id = user.getId();
+    LocalDate today = today(user, now);
+    var runs = repository.runs(id, today, now);
+    Challenge challenge = PersonalRunning.challenge(runs, repository.restartedOn(id), today);
+    Plan plan = repository.plan(id);
+    return new Overview(challenge, PersonalRunning.badges(runs, challenge, goals.goalStreak(id, today).best()),
+        runs.size(), runs.stream().mapToLong(PersonalRunning.Run::distanceM).sum(), repository.ghost(id, now),
+        PersonalRunning.growth(runs, today), plan == null || plan.cancelled() ? null : view(id, plan, now),
+        plan == null ? null : plan.revision(), pushAvailable(user));
+  }
+
+  private boolean pushAvailable(AppUser user) {
+    return user.isPushEnabled() && push.available() && tokens.existsByUserId(user.getId());
+  }
+
+  private AppUser lockUser(UUID userId) {
+    if (!repository.lockActiveUser(userId)) throw ApiException.notFound("user_not_found");
+    return users.getRequired(userId);
+  }
+
+  boolean completed(UUID userId, Plan plan, OffsetDateTime now) {
+    ZoneId zone = ZoneId.of(plan.timeZone());
+    return repository.completed(userId, plan.localDate().atStartOfDay(zone).toOffsetDateTime(),
+        plan.localDate().plusDays(1).atStartOfDay(zone).toOffsetDateTime(), now);
+  }
+
+  private PlanView view(UUID userId, Plan plan, OffsetDateTime now) {
+    String status = completed(userId, plan, now) ? "COMPLETE"
+        : plan.localDate().isBefore(now.atZoneSameInstant(ZoneId.of(plan.timeZone())).toLocalDate()) ? "PAST"
+        : "PLANNED";
+    return new PlanView(plan.revision(), plan.scheduledAt(), plan.localDate(), plan.localTime(), plan.timeZone(),
+        plan.reminderRequested(), status);
+  }
+
+  private static LocalDate today(AppUser user, OffsetDateTime now) {
+    return now.atZoneSameInstant(UserTimeZones.resolve(user.getTimeZone())).toLocalDate();
+  }
+}

@@ -1,5 +1,7 @@
 package com.runrace.backend.workout.service;
 
+import static com.runrace.backend.workout.domain.DirectRunning.MIN_MEANINGFUL_DISTANCE_M;
+
 import com.runrace.backend.activity.domain.UserTimeZones;
 import com.runrace.backend.crew.domain.Crew;
 import com.runrace.backend.crew.domain.CrewMember;
@@ -40,7 +42,6 @@ public class AchievementService {
 
   private static final int MAX_ACHIEVEMENTS = 3;
   /** 이 거리 미만(미스탭·초단거리)은 성과를 계산하지 않는다. */
-  private static final int MIN_MEANINGFUL_DISTANCE_M = 300;
   /** 거리 기록(역대/올해/…) 성과의 최소 거리 — 초단거리가 "최장"으로 뜨는 것 방지. */
   private static final int MIN_RECORD_DISTANCE_M = 1_000;
 

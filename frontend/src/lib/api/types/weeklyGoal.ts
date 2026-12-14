@@ -16,6 +16,8 @@ export type WeeklyGoalStatus = {
   runs: number;
   /** 오늘 또는 어제까지 이어진 연속 운동일. 끊겼으면 0. */
   currentStreakDays: number;
+  currentGoalWeeks?: number;
+  bestGoalWeeks?: number;
   /** 최근 4주 기록 기반 추천값. fromHistory=false면 기록이 없어 입문 기본값. */
   suggestion: { distanceM: number; runs: number; fromHistory: boolean };
 };

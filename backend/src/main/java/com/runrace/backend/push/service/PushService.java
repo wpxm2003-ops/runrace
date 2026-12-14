@@ -1,7 +1,8 @@
 package com.runrace.backend.push.service;
 
-import com.google.firebase.FirebaseApp;
-import com.google.firebase.messaging.FirebaseMessaging;
+import com.google.firebase.messaging.AndroidConfig;
+import com.google.firebase.messaging.ApnsConfig;
+import com.google.firebase.messaging.Aps;
 import com.google.firebase.messaging.FirebaseMessagingException;
 import com.google.firebase.messaging.Message;
 import com.google.firebase.messaging.MessagingErrorCode;
@@ -38,6 +39,9 @@ public class PushService {
   private final PushHistoryWriter pushHistoryWriter;
   private final PushSideEffectWriter pushSideEffectWriter;
   private final MessageSource messageSource;
+  private final PushGateway gateway;
+
+  public static final String RUN_PLAN_TYPE = "personal_run_plan";
 
   /**
    * 수신자 언어로 title/body 키를 렌더링해 전송한다. {0} 자리표시자는 직접 치환하므로
@@ -77,7 +81,7 @@ public class PushService {
    * title은 첫 인자({0})만, body는 모든 인자({0},{1},…)를 치환한다.
    */
   private void send(UUID userId, String titleKey, String bodyKey, String link, String pushType, Object... args) {
-    if (FirebaseApp.getApps().isEmpty()) return;
+    if (!gateway.available()) return;
     // 수신 선호와 언어를 한 번에 읽는다(예전에는 수신 선호 2번 + 언어 1번, 수신자당 3쿼리).
     PushRecipient recipient =
         appUserRepository.findPushRecipient(userId).orElse(PushRecipient.UNKNOWN);
@@ -89,9 +93,10 @@ public class PushService {
     for (int i = 0; i < args.length; i++) texts[i] = argText(args[i], locale, unit);
     String title = render(titleKey, locale, texts.length > 0 ? texts[0] : null);
     String body = render(bodyKey, locale, texts);
+    boolean scheduledRun = RUN_PLAN_TYPE.equals(pushType);
     int sent = sendToUserTokens(userId, title, body, link, analyticsType(pushType, titleKey));
     // 토큰이 없어 실제로 한 건도 접수되지 않았으면 이력을 남기지 않는다.
-    if (pushType != null && sent > 0) {
+    if (pushType != null && sent > 0 && !scheduledRun) {
       try {
         pushHistoryWriter.write(SystemPushHistory.of(userId, pushType, title, body));
       } catch (Exception e) {
@@ -147,20 +152,23 @@ public class PushService {
    * @return FCM 접수에 성공한 토큰 수(실제 전송된 건수). 0이면 전송 대상 없음.
    */
   int sendToUserTokens(UUID userId, String title, String body, String link, String type) {
-    if (FirebaseApp.getApps().isEmpty()) return 0;
-    List<DeviceToken> tokens = deviceTokenRepository.findAllByUserId(userId);
+    if (!gateway.available()) return 0;
+    boolean scheduledRun = RUN_PLAN_TYPE.equals(type);
+    List<DeviceToken> tokens = scheduledRun ? deviceTokenRepository.lockForScheduledSend(userId)
+        : deviceTokenRepository.findAllByUserId(userId);
     int sent = 0;
     for (DeviceToken t : tokens) {
       Message msg = buildMessage(t, title, body, link, type);
       try {
-        FirebaseMessaging.getInstance().send(msg);
+        gateway.send(msg);
         sent++;
       } catch (FirebaseMessagingException e) {
         // 더 이상 유효하지 않은 토큰은 제거해 누적·재시도를 막는다. 그 외는 best-effort.
         String code = e.getMessagingErrorCode() != null ? e.getMessagingErrorCode().name() : "UNKNOWN";
         String ctx = "userId=" + userId + " platform=" + t.getPlatform();
         if (isDeadToken(e.getMessagingErrorCode())) {
-          deleteDeadTokenBestEffort(t);
+          if (scheduledRun) deviceTokenRepository.delete(t);
+          else deleteDeadTokenBestEffort(t);
         } else {
           log.warn("FCM 전송 실패 (userId={}, platform={}, code={})", userId, t.getPlatform(), code);
           recordErrorBestEffort("push", code, e.getMessage(), null, ctx);
@@ -208,16 +216,22 @@ public class PushService {
       builder.putData("type", type);
     }
 
+    boolean scheduledRun = RUN_PLAN_TYPE.equals(type);
+    if (scheduledRun) {
+      long expires = java.time.Instant.now().plusSeconds(900).getEpochSecond();
+      builder.setAndroidConfig(AndroidConfig.builder().setTtl(900_000).build())
+          .setApnsConfig(ApnsConfig.builder().setAps(Aps.builder().build())
+              .putHeader("apns-expiration", Long.toString(expires)).build());
+    }
     if (isWebPlatform(token.getPlatform())) {
+      var web = WebpushConfig.builder()
+          .setNotification(WebpushNotification.builder().setTitle(title).setBody(body).build())
+          .putHeader("Urgency", "high");
+      if (scheduledRun) web.putHeader("TTL", "900");
       builder
           .putData("title", title)
           .putData("body", body)
-          .setWebpushConfig(
-              WebpushConfig.builder()
-                  .setNotification(
-                      WebpushNotification.builder().setTitle(title).setBody(body).build())
-                  .putHeader("Urgency", "high")
-                  .build());
+          .setWebpushConfig(web.build());
     }
     return builder.build();
   }

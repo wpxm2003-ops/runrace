@@ -1,5 +1,6 @@
 package com.runrace.backend.activity.dto;
 
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -29,7 +30,11 @@ public record RetentionMetricsResponse(
     long newSignups7d,
     ActiveUsers visits,
     ActiveUsers runs,
-    List<Cohort> cohorts) {
+    List<Cohort> cohorts,
+    List<GpsReturnCohort> gpsReturn) {
+
+  public record GpsReturnCohort(LocalDate weekStart, long eligible, long ranAgain,
+                               long eligibleWithVisitCoverage, long visitOnly) {}
 
   /**
    * @param dau 오늘 활동한 사용자 수(오늘은 아직 진행 중)

@@ -1,6 +1,8 @@
 package com.runrace.backend.activity.repository;
 
 import com.runrace.backend.common.OperatorExclusion;
+import com.runrace.backend.activity.dto.RetentionMetricsResponse.GpsReturnCohort;
+import com.runrace.backend.workout.domain.DirectRunning;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.HashMap;
@@ -131,6 +133,65 @@ public class RetentionMetricsRepository {
   public record UserDay(UUID userId, LocalDate day) {}
 
   public record SignupRow(UUID userId, OffsetDateTime createdAt, String timeZone) {}
+
+  public List<GpsReturnCohort> gpsReturnCohorts(
+      OffsetDateTime earliest, LocalDate from, LocalDate to, OffsetDateTime now,
+      LocalDate visitCompleteFrom, List<String> excludedNames) {
+    String sql = """
+        with recent_first as (
+          select distinct on (w.user_id) w.user_id, w.created_at, w.started_at, w.started_at_local, w.id
+          from workout_session w
+          join users u on u.id = w.user_id
+          where w.created_at >= :earliest and w.created_at <= :now and w.ended_at <= :now
+            and u.withdrawn_at is null and
+        """ + DirectRunning.QUALIFYING_SQL + OperatorExclusion.predicate(excludedNames) + """
+          order by w.user_id, w.created_at, w.id
+        ), zoned as (
+          select f.*, z.name as zone,
+            date_trunc('minute', f.started_at_local) -
+              date_trunc('minute', f.started_at at time zone 'UTC') as utc_offset
+          from recent_first f join users u on u.id = f.user_id
+          left join pg_timezone_names z on z.name = u.time_zone
+            and date_trunc('minute', f.started_at at time zone z.name) = date_trunc('minute', f.started_at_local)
+          where not exists (
+            select 1 from workout_session w where w.user_id = f.user_id
+              and w.created_at < :earliest and w.ended_at <= :now and
+        """ + DirectRunning.QUALIFYING_SQL + """
+          )
+        ), dated as (
+          select f.*,
+            coalesce(f.created_at at time zone f.zone, (f.created_at at time zone 'UTC') + f.utc_offset)::date as day,
+            coalesce(:now at time zone f.zone, (:now at time zone 'UTC') + f.utc_offset)::date as today
+          from zoned f
+        ), mature as (
+          select f.*,
+            exists (select 1 from workout_session w where w.user_id = f.user_id
+              and w.created_at > f.created_at and w.created_at <= :now and w.ended_at <= :now
+              and w.started_at_local >= (f.started_at_local::date + 1)::timestamp
+              and coalesce(w.created_at at time zone f.zone,
+                (w.created_at at time zone 'UTC') + f.utc_offset)::date between f.day + 1 and f.day + 7
+              and
+        """ + DirectRunning.QUALIFYING_SQL + """
+            ) as ran_again
+          from dated f where f.day between :fromDate and :toDate and f.today > f.day + 7
+        )
+        select date_trunc('week', f.day)::date as week_start,
+          count(*) as eligible, count(*) filter (where ran_again) as ran_again,
+          count(*) filter (where f.day + 1 >= :visitFrom) as eligible_with_visit_coverage,
+          count(*) filter (where f.day + 1 >= :visitFrom and not ran_again and exists (
+            select 1 from user_daily_active v where v.user_id = f.user_id
+              and v.local_date between f.day + 1 and f.day + 7
+          )) as visit_only
+        from mature f group by 1 order by 1 desc
+        """;
+    MapSqlParameterSource params = OperatorExclusion.bind(new MapSqlParameterSource()
+        .addValue("earliest", earliest).addValue("now", now)
+        .addValue("fromDate", from).addValue("toDate", to)
+        .addValue("visitFrom", visitCompleteFrom, java.sql.Types.DATE), excludedNames);
+    return jdbc.query(sql, params, (rs, row) -> new GpsReturnCohort(
+        rs.getObject("week_start", LocalDate.class), rs.getLong("eligible"), rs.getLong("ran_again"),
+        rs.getLong("eligible_with_visit_coverage"), rs.getLong("visit_only")));
+  }
 
   private static String from(Basis basis) {
     return "from " + basis.table + " a join users u on u.id = a.user_id";

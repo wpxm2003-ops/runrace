@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useMe } from "@/lib/api";
 import { updatePreferences } from "@/lib/api/auth";
+import { invalidateByPrefix } from "@/lib/api/hookConfig";
 import { invalidateNsmWeeklyProgress } from "@/lib/api/trainingHooks";
 import { useLocale } from "@/lib/i18n";
 import { accountLocaleToAdopt, shouldSyncLocaleToServer } from "@/lib/i18n/localeSource";
@@ -55,7 +56,11 @@ export function LanguageSync() {
       .then((updated) => {
         void mutateMe(updated, { revalidate: false });
         // NSM 이번 주 진척은 서버가 사용자 시간대로 주 경계를 잡는다 — 시간대가 바뀌었으면 다시 받는다.
-        if (shouldSyncTimeZone) void invalidateNsmWeeklyProgress();
+        if (shouldSyncTimeZone) {
+          void invalidateNsmWeeklyProgress();
+          invalidateByPrefix("personal-running", user.uid);
+          invalidateByPrefix("weekly-goal", user.uid);
+        }
       })
       .catch(() => {
         // 실패 시 다음 effect에서 재시도

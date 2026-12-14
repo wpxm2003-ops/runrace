@@ -93,7 +93,9 @@ public class RetentionMetricsService {
         visits,
         runs,
         CohortRetentionCalculator.compute(
-            newestWeekStart, COHORT_WEEKS, signups, visitDays, runDays, visitCompleteFrom));
+            newestWeekStart, COHORT_WEEKS, signups, visitDays, runDays, visitCompleteFrom),
+        repository.gpsReturnCohorts(createdFrom, oldestWeekStart, today,
+            now.atOffset(ZoneOffset.UTC), visitCompleteFrom, excludedNames));
   }
 
   /**

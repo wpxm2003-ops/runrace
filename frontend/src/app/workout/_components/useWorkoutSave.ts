@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, t
 import type { User } from "firebase/auth";
 import { toast } from "sonner";
 import { createWorkout } from "@/lib/api/workouts";
+import { claimRunBadges, type RunBadge } from "@/lib/api/personalRunning";
 import { logNsmSession } from "@/lib/api/training";
 import type { Achievement, PersonalBest } from "@/lib/api/types";
 import { ApiError, apiErrorCode, isRetryableApiError, StaleAuthError } from "@/lib/api/apiError";
@@ -27,8 +28,11 @@ import type { Translations } from "@/lib/i18n/translations";
 import type { DistanceUnit } from "@/lib/units";
 
 export type CelebrationState = {
+  ownerUid: string;
   recordId: number; personalBest: PersonalBest | null; achievements: Achievement[];
   ghostResult: GhostRaceResult | null; ghostLabel: string | null; showNsmCta: boolean;
+  personalRun: boolean;
+  earned?: RunBadge[];
 };
 
 type Props = {
@@ -104,7 +108,6 @@ export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError,
           if (ghostWorkoutId != null && ghostResult != null) {
             const deltaSec = Math.round(ghostResult.deltaMs / 1000);
             void track("ghost_race_completed", {
-              ghost_workout_id: ghostWorkoutId,
               result: deltaSec === 0 ? "tie" : deltaSec < 0 ? "win" : "loss",
               delta_sec: deltaSec,
               overlap_m: Math.round(ghostResult.overlapDistanceM),
@@ -139,15 +142,24 @@ export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError,
           });
           if (workoutRemoved) {
             nativeNavigate("/records");
-          } else if (show) {
+          } else if (show || snapshot.distanceM >= 300) {
+            const personalRun = snapshot.distanceM >= 300;
             setCelebration({
+              ownerUid,
               recordId: id,
               personalBest,
               achievements,
               ghostResult,
               ghostLabel,
               showNsmCta,
+              personalRun,
             });
+            if (personalRun) {
+              void withSaveTimeout((signal) => claimRunBadges(user, id, signal)).then((earned) => {
+                if (!mountedRef.current || currentUserUidRef.current !== ownerUid) return;
+                setCelebration((current) => current?.recordId === id ? { ...current, earned } : current);
+              }).catch(() => undefined);
+            }
           } else {
             nativeNavigate(`/workouts/${id}`);
           }

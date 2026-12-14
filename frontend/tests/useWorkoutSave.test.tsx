@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
 }));
 vi.mock("@/lib/api/workouts", () => ({ createWorkout: mocks.create }));
+vi.mock("@/lib/api/personalRunning", () => ({ claimRunBadges: vi.fn(async () => []) }));
 vi.mock("@/lib/api/training", () => ({ logNsmSession: mocks.log }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn(), distanceBucket: vi.fn() }));
 vi.mock("@/lib/nativeNav", () => ({ nativeNavigate: mocks.navigate }));
@@ -87,7 +88,7 @@ it("restores a failed training log without posting the workout again", async () 
   expect(mocks.log).toHaveBeenCalledTimes(2);
   expect(mocks.log).toHaveBeenLastCalledWith(expect.objectContaining({ workoutId: 10 }), user, expect.any(AbortSignal));
   expect(loadPendingWorkoutSaves(user.uid)).toEqual([]);
-  expect(mocks.navigate).toHaveBeenCalledWith("/workouts/10");
+  expect(props.setCelebration).toHaveBeenCalledWith(expect.objectContaining({ recordId: 10, personalRun: true }));
 });
 
 function saveProps(setSaveError = vi.fn()) {
@@ -118,17 +119,18 @@ it("NSM 기록이 거부되면(그 사이 운동 삭제 등) 대기열을 비우
   expect(mocks.navigate).toHaveBeenCalledWith("/records");
 });
 
-it("clears a permanent NSM validation rejection and opens the saved workout", async () => {
+it("clears a permanent NSM validation rejection and shows completion for the saved workout", async () => {
   const savedPending = { ...pending, savedWorkout: { id: 12, personalBest: null, achievements: [] } };
   mocks.log.mockRejectedValue(new ApiError(400, 'API 400: {"error":"invalid_session_completion"}'));
   savePendingWorkoutSave(savedPending);
-  const hook = renderHook(() => useWorkoutSave(saveProps()));
+  const props = saveProps();
+  const hook = renderHook(() => useWorkoutSave(props));
   await act(() => hook.result.current(savedPending));
 
   expect(loadPendingWorkoutSaves(user.uid)).toEqual([]);
   expect(mocks.create).not.toHaveBeenCalled();
   expect(mocks.toast).toHaveBeenCalledWith(ko.workout_nsm_save_rejected);
-  expect(mocks.navigate).toHaveBeenCalledWith("/workouts/12");
+  expect(props.setCelebration).toHaveBeenCalledWith(expect.objectContaining({ recordId: 12, personalRun: true }));
 });
 
 it("서버 저장도 실패했는데 기기에도 사본이 없으면 앱을 닫기 전에 재시도하라고 알린다", async () => {

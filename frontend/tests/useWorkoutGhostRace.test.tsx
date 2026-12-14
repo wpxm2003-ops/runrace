@@ -15,7 +15,9 @@ vi.mock("@/lib/api", () => ({ fetchWorkout: vi.fn() }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 const user = { uid: "runner" } as User;
 const session = { status: "idle", elapsedSec: 0, distanceM: 0 } as WorkoutSessionValue;
-const detail = { id: 1, distanceM: 5000, durationSec: 1500, path: [] } as unknown as Awaited<ReturnType<typeof fetchWorkout>>;
+const detail = { id: 1, distanceM: 5000, durationSec: 1500, workoutType: "GPS",
+  path: [{ lat: 37, lng: 127, t: 0 }, { lat: 37.001, lng: 127, t: 1500_000 }],
+} as Awaited<ReturnType<typeof fetchWorkout>>;
 const next = { id: 2, label: "next", distanceM: 3000, path: [] };
 function deferred() {
   let resolve!: (value: typeof detail) => void;

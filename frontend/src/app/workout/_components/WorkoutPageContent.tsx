@@ -9,6 +9,8 @@ import { recordWorkoutStart } from "@/lib/api";
 import { NsmSessionGuide } from "@/app/workout/_components/NsmSessionGuide";
 import { useRequireAuth } from "@/lib/useRequireAuth";
 import { useLocale } from "@/lib/i18n";
+import { runningText } from "@/lib/i18n/personalRunning";
+import { usePersonalRunning } from "@/lib/api/personalRunning";
 import { useUnit } from "@/lib/UnitContext";
 import { useWorkoutSessionContext } from "@/lib/WorkoutSessionProvider";
 import type { LiveRivalGapEntry } from "@/lib/useWorkoutSession";
@@ -90,7 +92,9 @@ export default function WorkoutPageContent() {
       .slice(0, MAX_RIVAL_GAP_BANNERS);
   }, [liveRivalGaps]);
 
-  const ghostRace = useWorkoutGhostRace(user ?? null, unit, session);
+  const { data: personalRunning, error: personalRunningError } = usePersonalRunning(!active && !celebration ? user ?? null : null);
+  const suggestedGhost = personalRunningError ? null : personalRunning?.ghostId;
+  const ghostRace = useWorkoutGhostRace(user ?? null, unit, session, suggestedGhost);
   const { ghost, elapsedMs: myElapsedMs, finished: ghostFinished, gapM: ghostGapM } = ghostRace;
   const { trainingPlan, isNsmDay, planStatus } = useWorkoutNsmGuide(user ?? null, session);
 
@@ -184,7 +188,7 @@ export default function WorkoutPageContent() {
         />
       ) : null}
 
-      {celebration ? (
+      {celebration && celebration.ownerUid === ownerUid ? (
         <WorkoutCelebration
           recordId={celebration.recordId}
           personalBest={celebration.personalBest}
@@ -192,6 +196,8 @@ export default function WorkoutPageContent() {
           ghostResult={celebration.ghostResult}
           ghostLabel={celebration.ghostLabel}
           showNsmCta={celebration.showNsmCta}
+          personalRunUser={celebration.personalRun ? user : undefined}
+          earned={celebration.earned}
         />
       ) : null}
 
@@ -318,9 +324,16 @@ export default function WorkoutPageContent() {
           ) : null}
           {/* Health Connect 가져오기 배너 — 연결한 Android 앱 사용자에게, 가져올 기록이 있을 때만. */}
           {!active ? <HealthConnectImportBanner user={user} /> : null}
+          {!active && !ghost && suggestedGhost != null ? (
+            <button type="button" onClick={() => void ghostRace.selectSuggested(suggestedGhost)}
+              disabled={ghostRace.loadingSuggestion}
+              className="mb-2 min-h-11 w-full rounded-xl bg-violet-50 px-3 py-2 text-left text-sm font-semibold text-violet-800">
+              {runningText[locale].ghost}
+            </button>
+          ) : null}
           {!active ? (
             ghost ? (
-              <div className="mb-3 flex items-center justify-between rounded-xl border border-violet-200 bg-violet-50 px-3 py-2.5 text-sm">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2.5 text-sm">
                 <span className="font-medium text-violet-800">
                   👻 {t.ghost_chip_selected(ghost.label)}
                 </span>

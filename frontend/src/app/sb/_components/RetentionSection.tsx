@@ -105,6 +105,33 @@ export function RetentionSection({ user }: { user: User }) {
         <div className="px-5 py-8 text-sm text-zinc-400">재방문 지표를 계산하는 중...</div>
       ) : (
         <div className="space-y-5 px-5 py-5">
+          {data.gpsReturn ? (
+            <div>
+              <h3 className="font-semibold text-zinc-900">첫 GPS 저장 후 7일 내 재러닝</h3>
+              <p className="mt-1 text-xs text-zinc-500">
+                첫 직접 GPS 저장일의 현지 다음 날부터 7일간 관찰합니다. 다른 날 직접 달려 다시 저장한 경우와 방문만 한 경우를 구분합니다.
+              </p>
+              <div className="mt-2 overflow-x-auto">
+                <table className="w-full min-w-[490px] text-left text-sm">
+                  <thead className="bg-zinc-50"><tr>
+                    <th scope="col" className="p-2">첫 저장 주</th>
+                    <th scope="col" className="p-2">재러닝 / 관찰 완료</th>
+                    <th scope="col" className="p-2">방문만 / 방문 수집 완료</th>
+                  </tr></thead>
+                  <tbody>
+                    {data.gpsReturn.map((week) => (
+                      <tr className="border-b border-zinc-100" key={week.weekStart}>
+                        <th scope="row" className="p-2 font-medium">{week.weekStart}</th>
+                        <RateCell cell={{ eligible: week.eligible, retained: week.ranAgain }} />
+                        <RateCell cell={{ eligible: week.eligibleWithVisitCoverage, retained: week.visitOnly }} />
+                      </tr>
+                    ))}
+                    {!data.gpsReturn.length && <tr><td colSpan={3} className="p-2">관찰을 마친 코호트가 없습니다.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
           <div className="grid gap-4 md:grid-cols-2">
             <ActiveUsersPanel
               title="방문 기준"

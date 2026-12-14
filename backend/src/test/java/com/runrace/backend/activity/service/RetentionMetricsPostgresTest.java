@@ -52,6 +52,42 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 @EnabledIfEnvironmentVariable(named = "RUNRACE_IT_DB_URL", matches = ".+")
 class RetentionMetricsPostgresTest {
 
+  @Test
+  void firstGpsSaveCohortCountsMatureReturnsAndVisitOnlySeparately() {
+    UUID cameBack = insertUser("returned", "Asia/Kolkata", "2026-11-01T00:00:00Z", null);
+    UUID visited = insertUser("visited", "Asia/Kolkata", "2026-11-01T00:00:00Z", null);
+    UUID immature = insertUser("immature", "Asia/Seoul", "2026-11-01T00:00:00Z", null);
+    UUID operator = insertUser("Operator", "Asia/Kolkata", "2026-11-01T00:00:00Z", null);
+    var november17 = OffsetDateTime.parse("2026-11-16T18:35:00Z");
+    var november24 = november17.plusDays(7);
+    gpsSave(cameBack, "2026-11-17T00:00:00", november17);
+    gpsSave(cameBack, "2026-11-24T00:00:00", november24);
+    gpsSave(visited, "2026-11-17T00:00:00", november17);
+    gpsSave(visited, "2026-11-17T00:02:00", november17.plusDays(1));
+    gpsSave(immature, "2026-11-18T09:00:00", OffsetDateTime.parse("2026-11-18T00:15:00Z"));
+    gpsSave(operator, "2026-11-17T00:00:00", november17);
+    dailyActive.insertIfAbsent(visited, LocalDate.parse("2026-11-18"), ClientPlatform.WEB, november17.plusDays(1));
+
+    RetentionMetricsRepository repository = new RetentionMetricsRepository(new NamedParameterJdbcTemplate(jdbc));
+    var cohorts = repository.gpsReturnCohorts(november17.minusDays(7),
+        LocalDate.parse("2026-11-10"), LocalDate.parse("2026-11-25"),
+        OffsetDateTime.parse("2026-11-25T00:00:00Z"), LocalDate.parse("2026-11-18"), List.of("Operator"));
+    assertEquals(1, cohorts.size());
+    assertEquals(2, cohorts.getFirst().eligible());
+    assertEquals(1, cohorts.getFirst().ranAgain());
+    assertEquals(2, cohorts.getFirst().eligibleWithVisitCoverage());
+    assertEquals(1, cohorts.getFirst().visitOnly());
+  }
+
+  private void gpsSave(UUID user, String local, OffsetDateTime savedAt) {
+    jdbc.update("""
+        insert into workout_session (user_id, started_at, started_at_local, ended_at, created_at,
+          duration_sec, distance_m, calories, path_json, workout_type)
+        values (?, ?, ?, ?, ?, 240, 800, 10, '[]'::jsonb, 'GPS')
+        """, user, savedAt.minusMinutes(5), java.time.LocalDateTime.parse(local),
+        savedAt.minusMinutes(1), savedAt);
+  }
+
   /** 2026-11-25(수) 12:00 KST. */
   private static final OffsetDateTime NOW = OffsetDateTime.parse("2026-11-25T03:00:00Z");
   private static final List<String> EXCLUDED = List.of("노광고");
