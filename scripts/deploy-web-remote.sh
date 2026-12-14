@@ -29,7 +29,8 @@ verify_web() {
     [[ "$body" = "$(cat "$file")" ]] || return 1
   done
   if [[ -s "$expected/runrace-release.txt" ]]; then
-    body=$(curl -fsS --max-time 10 --resolve runrace.co.kr:443:127.0.0.1 +      https://runrace.co.kr/runrace-release.txt) || return 1
+    body=$(curl -fsS --max-time 10 --resolve runrace.co.kr:443:127.0.0.1 \
+      https://runrace.co.kr/runrace-release.txt) || return 1
     [[ "$body" = "$(cat "$expected/runrace-release.txt")" ]] || return 1
   fi
 }

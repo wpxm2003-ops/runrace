@@ -10,6 +10,15 @@ case "$name" in
     echo "$*" >> "$TEST_LOG"
     if [[ "$1" = restart && "$TEST_FAIL" = restart && $(cat "$RUNRACE_REPO/backend/target/backend-0.0.1-SNAPSHOT.jar") = new-jar ]]; then exit 1; fi ;;
   curl)
+    # curl treats extra positional arguments as additional URLs.
+    while [[ "$1" = -* ]]; do
+      case "$1" in
+        --max-time|--resolve) shift 2 ;;
+        -fsS) shift ;;
+        *) exit 2 ;;
+      esac
+    done
+    [[ $# = 1 ]] || exit 2
     url=${!#}
     if [[ "$url" = *api/public/release-contract ]]; then
       printf 'api %s 1 %s personal-running exploration private-imported-routes badge-receipts' "${TEST_API_SHA}" "${TEST_API_MAX:-2}"
