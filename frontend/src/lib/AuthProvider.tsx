@@ -10,6 +10,7 @@ import {
 import { clearAccessToken, isLoggingOut, noteAuthUser, onLogoutFailed, onLogoutStart } from "./accessToken";
 import { auth } from "./firebase";
 import { useIsomorphicLayoutEffect } from "./useIsomorphicLayoutEffect";
+import { setWorkoutInsightsOwner } from "./workoutInsightsStore";
 
 interface AuthState {
   user: User | null;
@@ -42,6 +43,7 @@ export function markLoggedIn() {
  * JWT가 붙지 않게(publicFetch는 user 없이도 저장 JWT를 쓰므로).
  */
 function syncAuthHint(user: User | null) {
+  setWorkoutInsightsOwner(user?.uid ?? null);
   if (user) {
     localStorage.setItem(AUTH_HINT_KEY, "1");
   } else {
@@ -77,7 +79,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let unsub: (() => void) | undefined;
     // 로그아웃을 시작하는 즉시 사용자 상태를 내린다 — signOut이 끝날 때까지 기다리지 않는다.
-    const unsubLogout = onLogoutStart(() => setState({ user: null, loading: false, hint: false }));
+    const unsubLogout = onLogoutStart(() => {
+      setWorkoutInsightsOwner(null, auth.currentUser?.uid);
+      setState({ user: null, loading: false, hint: false });
+    });
     // signOut이 실패하면 남아 있는 Firebase 사용자로 되돌려 다시 로그아웃할 수 있게 한다.
     const unsubLogoutFailed = onLogoutFailed(() => {
       const current = auth.currentUser;

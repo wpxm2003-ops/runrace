@@ -22,6 +22,7 @@ import { ShareButton } from "@/app/_components/ShareButton";
 import { WorkoutPhotoButton } from "@/app/_components/WorkoutPhotoButton";
 import { WorkoutMemoButton } from "@/app/_components/WorkoutMemoButton";
 import { KmSplitSection } from "./KmSplitSection";
+import { WorkoutInsights } from "./WorkoutInsights";
 import type { WorkoutDetail } from "@/lib/api/types";
 import { useRequireAuth } from "@/lib/useRequireAuth";
 import { useLocale } from "@/lib/i18n";
@@ -236,6 +237,8 @@ export default function WorkoutDetailContent() {
               />
             </div>
           ) : null}
+
+          {user && <WorkoutInsights key={`${user.uid}:${detail.id}`} detail={detail} uid={user.uid} />}
 
           {user ? (
             <div className="mt-4">

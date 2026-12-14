@@ -2,6 +2,7 @@ import type { User } from "firebase/auth";
 import { apiFetch, exchangeFirebaseTokenForJwt } from "./client";
 import { clearAccessToken } from "@/lib/accessToken";
 import type { MeResponse } from "./types";
+import { setWorkoutInsightsOwner } from "@/lib/workoutInsightsStore";
 
 /**
  * Firebase 로그인 직후 백엔드에 사용자 upsert를 트리거하고 자체 JWT를 발급받는다.
@@ -43,5 +44,6 @@ export function updatePreferences(
 
 export async function deleteAccount(user: User): Promise<void> {
   await apiFetch<void>("/api/me", { method: "DELETE", user });
+  setWorkoutInsightsOwner(null, user.uid);
   clearAccessToken();
 }

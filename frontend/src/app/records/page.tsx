@@ -5,6 +5,7 @@ import { PageLayout } from "@/app/_components/PageLayout";
 import { WorkoutAggregateStats } from "@/app/_components/WorkoutAggregateStats";
 import { RecordsStatsPanel } from "@/app/records/_components/RecordsStatsPanel";
 import { RunningGrowthCard } from "@/app/records/_components/RunningGrowthCard";
+import { ExplorationCard } from "@/app/records/_components/ExplorationCard";
 import { WorkoutCalendar } from "@/app/records/_components/WorkoutCalendar";
 import { Alert } from "@/app/_components/ui/Alert";
 import { pageLoading } from "@/app/_components/pageLoading";
@@ -179,6 +180,7 @@ export default function RecordsPage() {
       />
 
       <RunningGrowthCard key={user.uid} user={user} />
+      <ExplorationCard key={user.uid} uid={user.uid} />
 
       {statsOpen ? (
         <RecordsStatsPanel

@@ -42,6 +42,15 @@ class PersonalRunBrowserPostgresTest {
 
   @Test
   void runsInMobileBrowserAgainstSpringAndPostgres() throws Exception {
+    runIsolatedBrowser("personal-running", true);
+  }
+
+  @Test
+  void runsLocalRouteInsightsInMobileBrowser() throws Exception {
+    runIsolatedBrowser("workout-insights", false);
+  }
+
+  private void runIsolatedBrowser(String suite, boolean verifyReturnRun) throws Exception {
     String adminUrl = System.getenv("RUNRACE_BROWSER_DB_URL");
     String username = System.getenv("RUNRACE_IT_DB_USER");
     String password = System.getenv("RUNRACE_IT_DB_PASSWORD");
@@ -50,14 +59,14 @@ class PersonalRunBrowserPostgresTest {
          var ddl = connection.createStatement()) {
       ddl.execute("create database " + database);
       try {
-        runBrowser(adminUrl.replaceFirst("/[^/?]+(\\?|$)", "/" + database + "$1"), username, password);
+        runBrowser(adminUrl.replaceFirst("/[^/?]+(\\?|$)", "/" + database + "$1"), username, password, suite, verifyReturnRun);
       } finally {
         ddl.execute("drop database " + database + " with (force)");
       }
     }
   }
 
-  private void runBrowser(String dbUrl, String username, String password) throws Exception {
+  private void runBrowser(String dbUrl, String username, String password, String suite, boolean verifyReturnRun) throws Exception {
     try (var app = new SpringApplicationBuilder(BackendApplication.class, BrowserFixtures.class).run(
         "--server.port=0", "--server.address=127.0.0.1",
         "--spring.datasource.url=" + dbUrl,
@@ -75,8 +84,8 @@ class PersonalRunBrowserPostgresTest {
           """, RUNNER);
       var jwt = app.getBean(JwtService.class);
       int port = ((WebServerApplicationContext) app).getWebServer().getPort();
-      Path log = Path.of("target/personal-running-browser.tap").toAbsolutePath();
-      var node = new ProcessBuilder("node", "--test", "tests/browser/personal-running.mjs")
+      Path log = Path.of("target/" + suite + "-browser.tap").toAbsolutePath();
+      var node = new ProcessBuilder("node", "--test", "tests/browser/" + suite + ".mjs")
           .directory(Path.of("..", "frontend").toFile()).redirectErrorStream(true).redirectOutput(log.toFile());
       node.environment().put("RUNRACE_BROWSER_API", "http://127.0.0.1:" + port);
       node.environment().put("RUNRACE_BROWSER_JWT", jwt.issue(new AuthPrincipal(RUNNER, "browser-runner")));
@@ -95,11 +104,13 @@ class PersonalRunBrowserPostgresTest {
             return e.toString();
           }
         });
-        assertEquals(2L, jdbc.queryForObject("select count(*) from workout_session where user_id = ?", Long.class, RUNNER));
-        assertEquals(1L, jdbc.queryForObject("""
+        if (verifyReturnRun) {
+          assertEquals(2L, jdbc.queryForObject("select count(*) from workout_session where user_id = ?", Long.class, RUNNER));
+          assertEquals(1L, jdbc.queryForObject("""
             select count(*) from workout_session where user_id = ? and ghost_workout_id is not null
             """, Long.class, RUNNER));
-        assertEquals(2L, jdbc.queryForObject("select count(*) from personal_run_badge_view where user_id = ?", Long.class, RUNNER));
+          assertEquals(2L, jdbc.queryForObject("select count(*) from personal_run_badge_view where user_id = ?", Long.class, RUNNER));
+        }
       } finally {
         if (browser.isAlive()) browser.destroyForcibly();
       }

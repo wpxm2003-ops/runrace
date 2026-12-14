@@ -2,6 +2,10 @@ import type { User } from "firebase/auth";
 import { clearBannerRowsCache } from "@/lib/healthConnectBannerCache";
 import { anonymousFetch, apiFetch, uploadMultipart } from "./client";
 import { invalidateSavedWorkouts } from "./workoutCache";
+import { ApiError } from "./apiError";
+import {
+  forgetWorkoutInsights, reconcileWorkoutInsightsYear, rememberWorkoutInsights, workoutInsightsOwner,
+} from "@/lib/workoutInsightsStore";
 import type {
   CreateWorkoutResponse,
   IndoorRunCreateBody,
@@ -27,8 +31,12 @@ export function fetchPersonalBests(user: User) {
 }
 
 /** 기록 탭 달력 — 연도별 운동 목록. */
-export function fetchWorkoutsByYear(user: User, year: number) {
-  return apiFetch<WorkoutListItem[]>(`/api/workouts?year=${year}`, { user });
+export async function fetchWorkoutsByYear(user: User, year: number) {
+  const owner = workoutInsightsOwner(user.uid);
+  const startedAt = Date.now();
+  const rows = await apiFetch<WorkoutListItem[]>(`/api/workouts?year=${year}`, { user });
+  reconcileWorkoutInsightsYear(owner, year, rows.map(({ id }) => id), startedAt);
+  return rows;
 }
 
 export function fetchWorkoutsByDateRange(user: User, from: string, to: string) {
@@ -36,8 +44,16 @@ export function fetchWorkoutsByDateRange(user: User, from: string, to: string) {
   return apiFetch<WorkoutListItem[]>(`/api/workouts/range?${params}`, { user });
 }
 
-export function fetchWorkout(id: number, user: User) {
-  return apiFetch<WorkoutDetail>(`/api/workouts/${id}`, { user });
+export async function fetchWorkout(id: number, user: User) {
+  const owner = workoutInsightsOwner(user.uid);
+  try {
+    const detail = await apiFetch<WorkoutDetail>(`/api/workouts/${id}`, { user });
+    if (detail.workoutType === "GPS") rememberWorkoutInsights(owner, detail);
+    return detail;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) forgetWorkoutInsights(owner, [id]);
+    throw error;
+  }
 }
 
 /**
@@ -50,10 +66,14 @@ async function changingWorkouts<T>(
   uid: string,
   removedOnSuccess: (result: T) => readonly number[] | null = () => [],
 ): Promise<T> {
+  const owner = workoutInsightsOwner(uid);
   try {
     const result = await request;
     const removed = removedOnSuccess(result);
-    if (removed) invalidateSavedWorkouts(uid, removed);
+    if (removed) {
+      forgetWorkoutInsights(owner, removed);
+      invalidateSavedWorkouts(uid, removed);
+    }
     return result;
   } finally {
     clearBannerRowsCache();
@@ -61,8 +81,12 @@ async function changingWorkouts<T>(
 }
 
 export function createWorkout(body: WorkoutCreateBody, user: User, signal?: AbortSignal) {
+  const owner = workoutInsightsOwner(user.uid);
   return changingWorkouts(
-    apiFetch<CreateWorkoutResponse>("/api/workouts", { method: "POST", user, body, signal }),
+    apiFetch<CreateWorkoutResponse>("/api/workouts", { method: "POST", user, body, signal }).then((result) => {
+      rememberWorkoutInsights(owner, { ...body, id: result.id });
+      return result;
+    }),
     user.uid,
   );
 }

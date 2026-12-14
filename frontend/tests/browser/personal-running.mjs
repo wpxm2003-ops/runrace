@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { resolve, sep } from "node:path";
+import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
 import { test } from "node:test";
 import { chromium, expect } from "playwright/test";
 
-const origin = "https://runrace-personal-running.test";
+import { fixture } from "./personal-running-fixture.mjs";
 const api = process.env.RUNRACE_BROWSER_API;
-const output = resolve("out");
 const artifacts = resolve("../backend/target/personal-running-screens");
 const jwt = process.env.RUNRACE_BROWSER_JWT;
 const otherJwt = process.env.RUNRACE_BROWSER_OTHER_JWT;
@@ -38,68 +37,6 @@ async function apiWrite(path, method, data, token = jwt) {
     method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: data && JSON.stringify(data),
   });
-}
-
-async function fixture(browser, width, locale, now, { notify = true, token = jwt, uid = "browser-runner" } = {}) {
-  const firebase = JSON.parse(readFileSync(resolve(output, "firebase/init.json"), "utf8"));
-  const context = await browser.newContext({
-    viewport: { width, height: 740 }, isMobile: true, hasTouch: true,
-    locale, timezoneId: uid === "browser-runner" ? "Asia/Kolkata" : "Asia/Seoul", serviceWorkers: "block",
-    permissions: notify ? ["notifications", "geolocation"] : ["geolocation"],
-  });
-  const profile = { localId: uid, displayName: "Browser Fixture Runner", email: "fixture@example.test", emailVerified: true };
-  await context.addInitScript(({ apiKey, profile, token }) => {
-    Object.defineProperty(window, "indexedDB", { get: () => undefined });
-    const fake = btoa(JSON.stringify({ sub: profile.localId, exp: 2_000_000_000, iat: 1_786_000_000 }));
-    localStorage.setItem(`firebase:authUser:${apiKey}:[DEFAULT]`, JSON.stringify({
-      ...profile, uid: profile.localId, providerData: [], apiKey, appName: "[DEFAULT]", isAnonymous: false,
-      stsTokenManager: { accessToken: `fixture.${fake}.fixture`, refreshToken: "fixture", expirationTime: 2_000_000_000_000 },
-    }));
-    localStorage.setItem("runrace_access_token", token);
-    localStorage.setItem("runrace_auth_uid", profile.localId);
-    localStorage.setItem("runrace_onboarded", "1");
-    const watches = new Map();
-    let current = { latitude: 37.5, longitude: 127, accuracy: 5, speed: 3.2, heading: 0, altitude: null };
-    let watchId = 0;
-    const fix = () => ({ coords: current, timestamp: Date.now() });
-    Object.defineProperty(navigator, "geolocation", { value: {
-      getCurrentPosition(callback) { queueMicrotask(() => callback(fix())); },
-      watchPosition(callback) { watches.set(++watchId, callback); queueMicrotask(() => callback(fix())); return watchId; },
-      clearWatch(id) { watches.delete(id); },
-    } });
-    window.emitRunPoint = (latitude) => {
-      current = { ...current, latitude };
-      for (const callback of watches.values()) callback(fix());
-    };
-  }, { apiKey: firebase.apiKey, profile, token });
-
-  await context.route("**/*", async (route) => {
-    const request = route.request();
-    const url = new URL(request.url());
-    if (url.hostname === "identitytoolkit.googleapis.com" && url.pathname.endsWith("accounts:lookup")) {
-      return route.fulfill({ json: { users: [profile] } });
-    }
-    if (url.origin !== origin) return route.abort();
-    if (url.pathname.startsWith("/api/")) {
-      const response = await route.fetch({ url: api + url.pathname + url.search });
-      return route.fulfill({ response });
-    }
-    const pathname = /^\/workouts\/\d+$/.test(url.pathname) ? "/workouts/view.html" : url.pathname;
-    for (const candidate of [pathname, pathname + ".html", pathname.replace(/\/$/, "") + "/index.html"]) {
-      const path = resolve(output, "." + decodeURIComponent(candidate));
-      if (path.startsWith(output + sep) && existsSync(path) && statSync(path).isFile()) return route.fulfill({ path });
-    }
-    return route.fulfill({ status: 404, body: "Missing export asset" });
-  });
-  const page = await context.newPage();
-  await page.clock.install({ time: new Date(now) });
-  const go = async (path) => {
-    const url = new URL(path, origin);
-    url.searchParams.set("lang", locale);
-    await page.goto(url.href);
-    await page.locator(`html[lang="${locale}"]`).waitFor();
-  };
-  return { page, context, go };
 }
 
 async function record(page, isGhost) {
@@ -235,8 +172,10 @@ test("GPS save, reservation, timed push, ghost return and mobile layout", { skip
         await checkControls(mobile.page, home, `${locale}/${width} reservation`);
         if (width === 320) await mobile.page.screenshot({ path: resolve(artifacts, `plan-${locale}-320.png`) });
         await mobile.go("/records");
-        await expect(mobile.page.getByTestId("running-growth")).toContainText(report);
-        await checkControls(mobile.page, mobile.page.getByTestId("running-growth"), `${locale}/${width} records`);
+        const growth = mobile.page.getByTestId("running-growth").filter({ visible: true });
+        await expect(growth).toHaveCount(1);
+        await expect(growth).toContainText(report);
+        await checkControls(mobile.page, growth, `${locale}/${width} records`);
         await mobile.page.evaluate((submitted) => {
           const { ghostWorkoutId, ghostResult, ...snapshot } = submitted;
           localStorage.setItem(`runrace_workout_pending_save:browser-runner:${snapshot.clientWorkoutId}`, JSON.stringify({
