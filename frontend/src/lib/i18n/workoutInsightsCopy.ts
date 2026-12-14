@@ -31,6 +31,7 @@ const en = {
   repeated: "Multiple runs",
   period: "Workout dates",
   focus: "Center near workout",
+  focusRange: "Workout date range",
   north: "Pan north",
   south: "Pan south",
   west: "Pan west",
@@ -55,6 +56,7 @@ export const workoutInsightsCopy = {
     refresh: "지도 새로고침", nextArea: "다른 방문 구역으로 이동",
     visited: "다녀온 구역", newCells: "최근 운동의 새 구역", latestNew: "최근 운동의 새 구역", once: "한 번 방문",
     repeated: "여러 번 방문", period: "집계한 운동 날짜", focus: "운동이 있는 곳으로 이동",
+    focusRange: "운동 날짜 범위",
     north: "북쪽으로 이동", south: "남쪽으로 이동", west: "서쪽으로 이동", east: "동쪽으로 이동", mapEmpty: "이 범위에는 방문한 구역이 없어요.",
   },
   ja: {
@@ -72,6 +74,7 @@ export const workoutInsightsCopy = {
     refresh: "マップを更新", nextArea: "別の訪問エリアに移動",
     visited: "訪れたマス", newCells: "最新ランの新しいマス", latestNew: "最新ランで初訪問", once: "1回訪問",
     repeated: "複数回訪問", period: "集計対象の運動日", focus: "ランの場所に移動",
+    focusRange: "運動の日付範囲",
     north: "北へ移動", south: "南へ移動", west: "西へ移動", east: "東へ移動", mapEmpty: "この範囲には訪問したマスがありません。",
   },
   es: {
@@ -89,6 +92,7 @@ export const workoutInsightsCopy = {
     refresh: "Actualizar mapa", nextArea: "Ir a otra zona visitada",
     visited: "Celdas visitadas", newCells: "Nuevas en la última carrera", latestNew: "Nuevas en la última carrera", once: "Una carrera",
     repeated: "Varias carreras", period: "Fechas de entrenamientos", focus: "Centrar cerca de la carrera",
+    focusRange: "Rango de fechas de entrenamiento",
     north: "Mover al norte", south: "Mover al sur", west: "Mover al oeste", east: "Mover al este", mapEmpty: "No hay celdas visitadas en esta zona.",
   },
   zh: {
@@ -106,6 +110,7 @@ export const workoutInsightsCopy = {
     refresh: "刷新地图", nextArea: "跳转到其他到访区域",
     visited: "已到访格子", newCells: "最近跑步新增格子", latestNew: "最近跑步新增格子", once: "到访一次",
     repeated: "多次到访", period: "统计的运动日期", focus: "移动到跑步区域",
+    focusRange: "运动日期范围",
     north: "向北移动", south: "向南移动", west: "向西移动", east: "向东移动", mapEmpty: "这个区域没有到访过的格子。",
   },
 } satisfies Record<Locale, typeof en>;

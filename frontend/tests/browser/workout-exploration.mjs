@@ -34,9 +34,14 @@ async function assertHistory(card) {
   const values = counters(card);
   await expect(values.first()).toHaveText("3");
   await expect(values.last()).toHaveText("1");
-  const selection = card.getByRole("combobox");
-  await expect(selection.locator("option")).toHaveCount(133);
-  await selection.selectOption({ index: 132 });
+  const ranges = card.getByRole("combobox").first();
+  const selection = card.getByTestId("exploration-workout");
+  await expect(ranges.locator("option")).toHaveCount(2);
+  await ranges.selectOption({ index: 0 });
+  await expect(selection.locator("option")).toHaveCount(100);
+  await ranges.selectOption({ index: 1 });
+  await expect(selection.locator("option")).toHaveCount(33);
+  await selection.selectOption({ index: 32 });
   await expect(card.getByTestId("local-exploration").locator("text")).toHaveText("2");
 }
 

@@ -51,7 +51,8 @@ class WorkoutExplorationPostgresTest {
     insert(runner, FIRST.plusYears(11), "INDOOR", "[]");
     insert(runner, FIRST.plusYears(11), "IMPORTED", "[]");
     insert(runner, FIRST.plusYears(11), "GPS", "[{},null,{\"lat\":0.7252,\"lng\":-137.2225}]");
-    insert(other, FIRST, "GPS", UNIQUE);
+    // Stored route validity determines inclusion even if the source classified the workout as indoor.
+    insert(other, FIRST, "INDOOR", UNIQUE);
 
     Exploration result = explore(runner);
     assertEquals(163, result.workouts().size());

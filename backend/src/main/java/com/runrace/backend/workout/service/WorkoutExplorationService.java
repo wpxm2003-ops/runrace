@@ -12,11 +12,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
-import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.ObjectReader;
 
 @Service
 @RequiredArgsConstructor
@@ -24,7 +22,7 @@ public class WorkoutExplorationService {
   private static final String ROUTES = """
       select id, started_at_local, path_json
       from workout_session
-      where user_id = ? and workout_type <> 'INDOOR'
+      where user_id = ?
         and exists (select 1 from users where id = workout_session.user_id and withdrawn_at is null)
         and jsonb_typeof(path_json) = 'array' and path_json <> '[]'::jsonb
       order by started_at desc, id desc
@@ -49,40 +47,41 @@ public class WorkoutExplorationService {
   }
 
   private Exploration aggregate(ResultSet rows) throws SQLException {
-    ObjectReader pointReader = mapper.readerFor(JsonNode.class).without(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
-    Map<String, Integer> visits = new LinkedHashMap<>();
-    List<String> latestCells = List.of();
+    Map<Cell, Integer> visits = new LinkedHashMap<>();
+    List<Cell> latestCells = List.of();
     List<Workout> workouts = new ArrayList<>();
     while (rows.next()) {
-      Route route = readRoute(rows.getString("path_json"), pointReader);
+      Route route = readRoute(rows.getString("path_json"));
       if (route.center() == null) continue;
       if (workouts.isEmpty()) latestCells = route.cells();
-      for (String cell : route.cells()) visits.merge(cell, 1, Integer::sum);
+      for (Cell cell : route.cells()) visits.merge(cell, 1, Integer::sum);
       workouts.add(new Workout(rows.getLong("id"),
-          rows.getObject("started_at_local", LocalDateTime.class).toString(), route.center()));
+          rows.getObject("started_at_local", LocalDateTime.class).toString(), route.center().key()));
     }
-    return new Exploration(visits, latestCells.stream().filter(cell -> visits.get(cell) == 1).toList(), workouts);
+    Map<String, Integer> grid = new LinkedHashMap<>();
+    visits.forEach((cell, count) -> grid.put(cell.key(), count));
+    return new Exploration(grid, latestCells.stream().filter(cell -> visits.get(cell) == 1).map(Cell::key).toList(), workouts);
   }
 
-  private Route readRoute(String pathJson, ObjectReader pointReader) {
-    Map<String, Visit> cells = new LinkedHashMap<>();
+  private Route readRoute(String pathJson) {
+    Map<Cell, Visit> cells = new LinkedHashMap<>();
     Point previous = null;
-    String center = null;
+    Cell center = null;
     try (var parser = mapper.createParser(pathJson)) {
       if (parser.nextToken() != JsonToken.START_ARRAY) return new Route(null, List.of());
       while (parser.nextToken() != JsonToken.END_ARRAY) {
-        Point point = Point.from(pointReader.readValue(parser));
+        Point point = Point.read(parser);
         if (previous != null && point != null && !point.breakBefore()) {
           double meters = distance(previous.lat(), previous.lng(), point.lat(), point.lng());
           if (meters > 0 && meters <= 120 && plausibleSpeed(previous, point, meters)) {
-            if (center == null) center = cellKey(previous.lat(), previous.lng());
+            if (center == null) center = Cell.at(previous.lat(), previous.lng());
             creditSegment(cells, previous, point, meters);
           }
         }
         previous = point;
       }
     }
-    List<String> visited = cells.entrySet().stream()
+    List<Cell> visited = cells.entrySet().stream()
         .filter(entry -> entry.getValue().meters >= 20 && entry.getValue().span >= 16)
         .map(Map.Entry::getKey)
         .toList();
@@ -90,10 +89,10 @@ public class WorkoutExplorationService {
   }
 
   private static boolean plausibleSpeed(Point a, Point b, double meters) {
-    return a.time() == null || b.time() == null || meters <= (b.time() - a.time()) * 0.012;
+    return !Double.isFinite(a.time()) || !Double.isFinite(b.time()) || meters <= (b.time() - a.time()) * 0.012;
   }
 
-  private static void creditSegment(Map<String, Visit> cells, Point a, Point b, double meters) {
+  private static void creditSegment(Map<Cell, Visit> cells, Point a, Point b, double meters) {
     int steps = (int) Math.ceil(meters / 4);
     double longitudeDelta = wrapLongitude(b.lng() - a.lng());
     // Credit only interior movement and require both distance and displacement within each cell.
@@ -106,13 +105,8 @@ public class WorkoutExplorationService {
       double lngInside = lng * 1000 - Math.floor(lng * 1000);
       double lngMargin = 0.09 / Math.cos(Math.toRadians(lat));
       if (latInside < 0.09 || latInside > 0.91 || lngInside < lngMargin || lngInside > 1 - lngMargin) continue;
-      cells.computeIfAbsent(cellKey(lat, lng), key -> new Visit(lat, lng)).add(lat, lng, meters / steps);
+      cells.computeIfAbsent(Cell.at(lat, lng), key -> new Visit(lat, lng)).add(lat, lng, meters / steps);
     }
-  }
-
-  private static String cellKey(double lat, double lng) {
-    int row = Math.min(89_999, (int) Math.floor(lat * 1000));
-    return row + ":" + (int) Math.floor(wrapLongitude(lng) * 1000);
   }
 
   private static double wrapLongitude(double lng) {
@@ -126,21 +120,43 @@ public class WorkoutExplorationService {
     return 12_742_000 * Math.asin(Math.sqrt(Math.min(1, h)));
   }
 
-  private record Route(String center, List<String> cells) {}
+  private record Cell(int row, int col) {
+    static Cell at(double lat, double lng) {
+      return new Cell(Math.min(89_999, (int) Math.floor(lat * 1000)), (int) Math.floor(wrapLongitude(lng) * 1000));
+    }
 
-  private record Point(double lat, double lng, Long time, boolean breakBefore) {
-    static Point from(JsonNode point) {
-      JsonNode lat = point.path("lat");
-      JsonNode lng = point.path("lng");
-      if (!lat.isNumber() || !lng.isNumber()) return null;
-      double latitude = lat.asDouble();
-      double longitude = lng.asDouble();
-      if (!Double.isFinite(latitude) || !Double.isFinite(longitude)
-          || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
-      JsonNode t = point.path("t");
-      Long time = t.isIntegralNumber() && t.canConvertToLong() && t.asLong() >= 0 ? t.asLong() : null;
-      JsonNode gap = point.path("breakBefore");
-      return new Point(latitude, longitude, time, gap.isBoolean() && gap.asBoolean());
+    String key() {
+      return row + ":" + col;
+    }
+  }
+
+  private record Route(Cell center, List<Cell> cells) {}
+
+  private record Point(double lat, double lng, double time, boolean breakBefore) {
+    static Point read(JsonParser parser) {
+      if (parser.currentToken() != JsonToken.START_OBJECT) {
+        parser.skipChildren();
+        return null;
+      }
+      double lat = Double.NaN;
+      double lng = Double.NaN;
+      double time = Double.NaN;
+      boolean gap = false;
+      // The stored path can be long. Read the four relevant fields without allocating a tree per point.
+      while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
+        String field = parser.currentName();
+        JsonToken value = parser.nextToken();
+        switch (field) {
+          case "lat" -> { if (value.isNumeric()) lat = parser.getDoubleValue(); }
+          case "lng" -> { if (value.isNumeric()) lng = parser.getDoubleValue(); }
+          case "t" -> { if (value == JsonToken.VALUE_NUMBER_INT) time = parser.getDoubleValue(); }
+          case "breakBefore" -> gap = value == JsonToken.VALUE_TRUE;
+          default -> { }
+        }
+        parser.skipChildren();
+      }
+      if (!Double.isFinite(lat) || !Double.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+      return new Point(lat, lng, time >= 0 ? time : Double.NaN, gap);
     }
   }
 

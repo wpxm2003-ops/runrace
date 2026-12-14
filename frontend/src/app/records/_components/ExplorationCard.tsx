@@ -12,6 +12,7 @@ const COLORS = { latestNew: "#047857", once: "#2563eb", repeated: "#7e22ce" };
 const COLS = 18;
 const ROWS = 12;
 const SIZE = 18;
+const WORKOUTS_PER_GROUP = 100;
 
 function coords(cell: string) {
   return cell.split(":").map(Number);
@@ -19,20 +20,30 @@ function coords(cell: string) {
 
 const wrapColumn = (col: number) => ((col + 540_000) % 360_000) - 180_000;
 
+function workoutDateRange(workouts: WorkoutExploration["workouts"]) {
+  let first = workouts[0].startedAtLocal.slice(0, 10);
+  let last = first;
+  for (const { startedAtLocal } of workouts) {
+    const day = startedAtLocal.slice(0, 10);
+    if (day < first) first = day;
+    if (day > last) last = day;
+  }
+  return [new Date(first + "T00:00:00Z"), new Date(last + "T00:00:00Z")] as const;
+}
+
 const ExplorationMap = memo(function ExplorationMap({ data }: { data: WorkoutExploration }) {
   const { locale } = useLocale();
   const copy = workoutInsightsCopy[locale];
   const { visits, workouts } = data;
   const latestNew = useMemo(() => new Set(data.latestNew), [data]);
   const visited = useMemo(() => Object.keys(visits), [visits]);
-  const period = useMemo(() => workouts.reduce(([first, last], record) => {
-    const day = record.startedAtLocal.slice(0, 10);
-    return [day < first ? day : first, day > last ? day : last];
-  }, [workouts[0].startedAtLocal.slice(0, 10), workouts[0].startedAtLocal.slice(0, 10)]), [workouts]);
+  const period = useMemo(() => workoutDateRange(workouts), [workouts]);
   const [focus, setFocus] = useState<number | null>(null);
   const [view, setView] = useState<{ anchor: string; row: number; col: number }>();
   const [jump, setJump] = useState(-1);
-  const current = workouts.find(({ id }) => id === focus) ?? workouts[0];
+  const currentIndex = Math.max(0, workouts.findIndex(({ id }) => id === focus));
+  const current = workouts[currentIndex];
+  const activeGroup = Math.floor(currentIndex / WORKOUTS_PER_GROUP);
   const anchor = `${current.id}:${current.center}`;
   const [row, col] = view?.anchor === anchor ? [view.row, view.col] : coords(current.center);
   const dayFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }), [locale]);
@@ -40,9 +51,13 @@ const ExplorationMap = memo(function ExplorationMap({ data }: { data: WorkoutExp
     dateStyle: "medium", timeStyle: "short", timeZone: "UTC",
   }), [locale]);
   const number = useMemo(() => new Intl.NumberFormat(locale), [locale]);
-  const choices = useMemo(() => workouts.map(({ id, startedAtLocal }) => (
+  const groups = useMemo(() => Array.from({ length: Math.ceil(workouts.length / WORKOUTS_PER_GROUP) }, (_, index) => {
+    const start = index * WORKOUTS_PER_GROUP;
+    return workouts.slice(start, start + WORKOUTS_PER_GROUP);
+  }), [workouts]);
+  const choices = useMemo(() => groups[activeGroup].map(({ id, startedAtLocal }) => (
     <option key={id} value={id}>{dateTimeFormat.format(new Date(startedAtLocal + "Z"))}</option>
-  )), [workouts, dateTimeFormat]);
+  )), [groups, activeGroup, dateTimeFormat]);
   const startRow = row + Math.floor(ROWS / 2);
   const startCol = col - Math.floor(COLS / 2);
   const cells: { key: string; x: number; y: number; count: number; color: string }[] = [];
@@ -57,9 +72,7 @@ const ExplorationMap = memo(function ExplorationMap({ data }: { data: WorkoutExp
   }
   return (
     <>
-      <p>{copy.period} · {dayFormat.format(new Date(period[0] + "T00:00:00Z"))}
-        {period[0] !== period[1] && ` – ${dayFormat.format(new Date(period[1] + "T00:00:00Z"))}`}
-      </p>
+      <p>{copy.period} · {dayFormat.formatRange(...period)}</p>
       <dl className="grid grid-cols-2 gap-2 text-zinc-800">
         {[{ label: copy.visited, value: visited.length }, { label: copy.newCells, value: latestNew.size }].map(({ label, value }) => (
           <div key={label} className="rounded-lg bg-zinc-100 px-3 py-2">
@@ -68,9 +81,24 @@ const ExplorationMap = memo(function ExplorationMap({ data }: { data: WorkoutExp
           </div>
         ))}
       </dl>
+      {groups.length > 1 && (
+        <label className="grid gap-1">
+          {copy.focusRange}
+          <select
+            className="min-h-11 min-w-0 rounded-xl border border-zinc-300 bg-white px-3 text-sm text-zinc-900"
+            value={activeGroup}
+            onChange={(event) => { setFocus(groups[Number(event.currentTarget.value)][0].id); setView(undefined); }}
+          >
+            {groups.map((group, index) => (
+              <option key={group[0].id} value={index}>{dayFormat.formatRange(...workoutDateRange(group))}</option>
+            ))}
+          </select>
+        </label>
+      )}
       <label className="grid gap-1">
         {copy.focus}
         <select
+          data-testid="exploration-workout"
           className="min-h-11 min-w-0 rounded-xl border border-zinc-300 bg-white px-3 text-sm text-zinc-900"
           value={current.id}
           onChange={(event) => { setFocus(Number(event.currentTarget.value)); setView(undefined); }}
