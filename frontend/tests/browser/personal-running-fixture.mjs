@@ -6,7 +6,7 @@ const api = process.env.RUNRACE_BROWSER_API;
 const output = resolve("out");
 const jwt = process.env.RUNRACE_BROWSER_JWT;
 
-export async function fixture(browser, width, locale, now, { notify = true, token = jwt, uid = "browser-runner", exportDir = output, initial = [37.5, 127], meters = [], unit = "km" } = {}) {
+export async function fixture(browser, width, locale, now, { notify = true, token = jwt, uid = "browser-runner", exportDir = output, initial = [37.5, 127], meters = [], unit = "km", mockTokenExchange = false } = {}) {
   exportDir = resolve(exportDir);
   const firebase = JSON.parse(readFileSync(resolve(exportDir, "firebase/init.json"), "utf8"));
   const context = await browser.newContext({
@@ -73,7 +73,7 @@ export async function fixture(browser, width, locale, now, { notify = true, toke
       const uid = token ? JSON.parse(Buffer.from(token.split(".")[1], "base64").toString()).sub : profile.localId;
       return route.fulfill({ json: { users: [{ ...profile, localId: uid }] } });
     }
-    if (url.hostname === "securetoken.googleapis.com") {
+    if (mockTokenExchange && url.hostname === "securetoken.googleapis.com") {
       const refresh = new URLSearchParams(request.postData() ?? "").get("refresh_token");
       const id = refresh?.startsWith("fixture:") ? refresh.slice("fixture:".length) : null;
       if (id && tokens.has(id)) {
@@ -83,7 +83,7 @@ export async function fixture(browser, width, locale, now, { notify = true, toke
       }
     }
     if (url.origin !== origin) return route.abort();
-    if (url.pathname === "/api/auth/login") {
+    if (mockTokenExchange && url.pathname === "/api/auth/login") {
       const bearer = request.headers().authorization?.split(".")[1];
       const id = bearer ? JSON.parse(Buffer.from(bearer, "base64url").toString()).sub : null;
       if (tokens.get(id)) return route.fulfill({ json: { accessToken: tokens.get(id), firebaseUid: id } });
@@ -93,7 +93,7 @@ export async function fixture(browser, width, locale, now, { notify = true, toke
         const response = await route.fetch({ url: api + url.pathname + url.search });
         return await route.fulfill({ response });
       } catch (error) {
-        if (!/Route is already handled|Target page, context or browser has been closed/.test(error.message)) throw error;
+        if (!/Route is already handled|Target page, context or browser has been closed|Request context disposed/.test(error.message)) throw error;
         return;
       }
     }

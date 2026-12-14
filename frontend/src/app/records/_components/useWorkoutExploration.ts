@@ -11,13 +11,13 @@ const TIMEOUT_MS = 20_000;
 const FRESH_MS = 60_000;
 
 function explorationSession(user: User, publish: (next: Snapshot) => void) {
-  const generation = currentAuthGeneration();
   let open = false;
   let suspended = false;
   let cached: { data: WorkoutExploration; fetchedAt: number } | undefined;
   let pending: AbortController | undefined;
 
   function refresh(force = false) {
+    const generation = currentAuthGeneration();
     if (!open || suspended || pending || isAuthStale(generation)) return;
     if (!force && cached && performance.now() - cached.fetchedAt < FRESH_MS) return;
     const request = new AbortController();
@@ -66,7 +66,7 @@ function explorationSession(user: User, publish: (next: Snapshot) => void) {
     refresh,
     setOpen(value: boolean) { open = value; refresh(); },
     changed(uid: unknown) {
-      if (uid !== user.uid || suspended || isAuthStale(generation)) return;
+      if (uid !== user.uid || suspended) return;
       discard();
       publish(EMPTY);
       refresh();

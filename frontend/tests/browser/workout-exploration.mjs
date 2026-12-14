@@ -224,7 +224,9 @@ test("account-wide exploration restores unread routes and never shows the previo
   const browser = await chromium.launch({ channel: process.env.RUNRACE_LAYOUT_BROWSER_CHANNEL || "chrome" });
   t.after(() => browser.close());
   const requests = [];
-  const mobile = await fixture(browser, 360, "en", now, { notify: false, uid, token: jwt, meters: requests });
+  const mobile = await fixture(browser, 360, "en", now, {
+    notify: false, uid, token: jwt, meters: requests, mockTokenExchange: true,
+  });
   const { page, context, go } = mobile;
   const errors = [];
   page.on("pageerror", ({ message }) => errors.push(message));
@@ -364,11 +366,13 @@ test("account-wide exploration restores unread routes and never shows the previo
   await expect(card.getByRole("button", { name: titles.en })).toHaveAttribute("aria-expanded", "false");
   releaseReply();
   await expect(card.getByTestId("local-exploration")).toHaveCount(0);
-  // Model the new sign-in's token exchange after Firebase listeners have observed the account change.
+  // Reenter the records tab after the other tab has finished exchanging credentials.
+  // The original document already proved the old response cannot repopulate its map.
   await tab.evaluate(({ profile, otherJwt }) => window.fixtureSwitchUser({ nextProfile: profile, nextToken: otherJwt }), {
     profile: session("browser-other"), otherJwt,
   });
   await expect.poll(() => page.evaluate(() => localStorage.getItem("runrace_auth_uid"))).toBe("browser-other");
+  await go("/records");
   const [other] = await Promise.all([
     page.waitForResponse((r) => new URL(r.url()).pathname === endpoint),
     open(page),
