@@ -1,4 +1,4 @@
-import { buildReplay, exploredCells, type ReplayTrack } from "./workoutInsights";
+import { buildReplay, type ReplayTrack } from "./workoutInsights";
 import type { LatLng } from "./workoutSessionModels";
 
 const PREFIX = "runrace_route_insights_v1:";
@@ -11,7 +11,6 @@ export type SavedInsight = {
   startedAt: string;
   day: string;
   observedAt: number;
-  cells: string[];
   replay: ReplayTrack;
 };
 
@@ -60,7 +59,7 @@ function readRecords(owner: string) {
   return keys(base).flatMap((key) => {
     try {
       const value = JSON.parse(localStorage.getItem(key) ?? "null");
-      return value && Number.isInteger(value.id) && Array.isArray(value.cells) && Array.isArray(value.replay)
+      return value && Number.isInteger(value.id) && Array.isArray(value.replay) && value.replay.length
         && typeof value.startedAt === "string" && typeof value.day === "string" ? [value as SavedInsight] : [];
     } catch {
       return [];
@@ -105,16 +104,14 @@ export function rememberWorkoutInsights(owner: string | null, workout: InsightSo
     const key = base + workout.id;
     if (localStorage.getItem(key)) return;
     if (Number(localStorage.getItem(base + "deleted:" + workout.id)) > Date.now()) return;
-    const cells = exploredCells(workout.path);
     const replay = buildReplay(workout.path, 640);
-    if (!cells.length && !replay.length) return;
+    if (!replay.length) return;
     const records = readRecords(owner);
     const record: SavedInsight = {
       id: workout.id,
       startedAt: workout.startedAt,
       day: (workout.startedAtLocal ?? workout.startedAt).slice(0, 10),
       observedAt: Date.now(),
-      cells,
       replay,
     };
     const retained = [...records, record]
@@ -165,17 +162,4 @@ export function reconcileWorkoutInsightsYear(owner: string | null, year: number,
   } catch {
     // The server response remains usable if storage is restricted.
   }
-}
-
-export function summarizeExploration(records: SavedInsight[]) {
-  const visits = new Map<string, number>();
-  const workouts = records.filter(({ cells }) => cells.length > 0);
-  const latestNew = new Set(workouts[0]?.cells ?? []);
-  for (const [index, { cells }] of workouts.entries()) {
-    for (const cell of cells) {
-      visits.set(cell, (visits.get(cell) ?? 0) + 1);
-      if (index > 0) latestNew.delete(cell);
-    }
-  }
-  return { visits, workouts, latestNew };
 }

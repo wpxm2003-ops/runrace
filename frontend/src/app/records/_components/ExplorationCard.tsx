@@ -1,14 +1,13 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import type { User } from "firebase/auth";
+import { memo, useMemo, useState } from "react";
 import { InsightLegend } from "@/app/_components/InsightLegend";
+import type { WorkoutExploration } from "@/lib/api/workouts";
 import { useLocale } from "@/lib/i18n";
 import { workoutInsightsCopy } from "@/lib/i18n/workoutInsightsCopy";
-import {
-  getWorkoutInsights, subscribeWorkoutInsights, summarizeExploration, type SavedInsight,
-} from "@/lib/workoutInsightsStore";
+import { useWorkoutExploration } from "./useWorkoutExploration";
 
-const EMPTY: SavedInsight[] = [];
 const COLORS = { latestNew: "#047857", once: "#2563eb", repeated: "#7e22ce" };
 const COLS = 18;
 const ROWS = 12;
@@ -20,28 +19,37 @@ function coords(cell: string) {
 
 const wrapColumn = (col: number) => ((col + 540_000) % 360_000) - 180_000;
 
-function Exploration({ uid }: { uid: string }) {
+const ExplorationMap = memo(function ExplorationMap({ data }: { data: WorkoutExploration }) {
   const { locale } = useLocale();
   const copy = workoutInsightsCopy[locale];
-  const records = useSyncExternalStore(subscribeWorkoutInsights, () => getWorkoutInsights(uid), () => EMPTY);
-  const { visits, workouts, latestNew } = useMemo(() => summarizeExploration(records), [records]);
+  const { visits, workouts } = data;
+  const latestNew = useMemo(() => new Set(data.latestNew), [data]);
+  const visited = useMemo(() => Object.keys(visits), [visits]);
+  const period = useMemo(() => workouts.reduce(([first, last], record) => {
+    const day = record.startedAtLocal.slice(0, 10);
+    return [day < first ? day : first, day > last ? day : last];
+  }, [workouts[0].startedAtLocal.slice(0, 10), workouts[0].startedAtLocal.slice(0, 10)]), [workouts]);
   const [focus, setFocus] = useState<number | null>(null);
-  const [offset, setOffset] = useState([0, 0]);
+  const [view, setView] = useState<{ anchor: string; row: number; col: number }>();
+  const [jump, setJump] = useState(-1);
   const current = workouts.find(({ id }) => id === focus) ?? workouts[0];
-  const formatDay = (day: string) => new Date(day + "T00:00:00Z").toLocaleDateString(locale, { dateStyle: "medium", timeZone: "UTC" });
-  const days = workouts.map(({ day }) => day).sort();
-  const number = new Intl.NumberFormat(locale);
-  if (!current) {
-    return <><p>{copy.exploreInfo}</p><p>{copy.exploreEmpty}</p></>;
-  }
-  const [row, col] = coords(current.cells[Math.floor(current.cells.length / 2)]);
-  const startRow = row + offset[0] + Math.floor(ROWS / 2);
-  const startCol = col + offset[1] - Math.floor(COLS / 2);
-  const cells = [];
+  const anchor = `${current.id}:${current.center}`;
+  const [row, col] = view?.anchor === anchor ? [view.row, view.col] : coords(current.center);
+  const dayFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }), [locale]);
+  const dateTimeFormat = useMemo(() => new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium", timeStyle: "short", timeZone: "UTC",
+  }), [locale]);
+  const number = useMemo(() => new Intl.NumberFormat(locale), [locale]);
+  const choices = useMemo(() => workouts.map(({ id, startedAtLocal }) => (
+    <option key={id} value={id}>{dateTimeFormat.format(new Date(startedAtLocal + "Z"))}</option>
+  )), [workouts, dateTimeFormat]);
+  const startRow = row + Math.floor(ROWS / 2);
+  const startCol = col - Math.floor(COLS / 2);
+  const cells: { key: string; x: number; y: number; count: number; color: string }[] = [];
   for (let y = 0; y < ROWS; y++) {
     for (let x = 0; x < COLS; x++) {
       const key = `${startRow - y}:${wrapColumn(startCol + x)}`;
-      const count = visits.get(key);
+      const count = visits[key];
       if (!count) continue;
       const color = count > 1 ? COLORS.repeated : latestNew.has(key) ? COLORS.latestNew : COLORS.once;
       cells.push({ key, x, y, count, color });
@@ -49,10 +57,11 @@ function Exploration({ uid }: { uid: string }) {
   }
   return (
     <>
-      <p>{copy.exploreInfo}</p>
-      <p>{copy.period} · {formatDay(days[0])}{days.length > 1 && days.at(-1) !== days[0] ? ` – ${formatDay(days.at(-1)!)}` : ""}</p>
+      <p>{copy.period} · {dayFormat.format(new Date(period[0] + "T00:00:00Z"))}
+        {period[0] !== period[1] && ` – ${dayFormat.format(new Date(period[1] + "T00:00:00Z"))}`}
+      </p>
       <dl className="grid grid-cols-2 gap-2 text-zinc-800">
-        {[{ label: copy.visited, value: visits.size }, { label: copy.newCells, value: latestNew.size }].map(({ label, value }) => (
+        {[{ label: copy.visited, value: visited.length }, { label: copy.newCells, value: latestNew.size }].map(({ label, value }) => (
           <div key={label} className="rounded-lg bg-zinc-100 px-3 py-2">
             <dt>{label}</dt>
             <dd className="text-lg font-bold tabular-nums">{number.format(value)}</dd>
@@ -64,13 +73,9 @@ function Exploration({ uid }: { uid: string }) {
         <select
           className="min-h-11 min-w-0 rounded-xl border border-zinc-300 bg-white px-3 text-sm text-zinc-900"
           value={current.id}
-          onChange={(event) => { setFocus(Number(event.currentTarget.value)); setOffset([0, 0]); }}
+          onChange={(event) => { setFocus(Number(event.currentTarget.value)); setView(undefined); }}
         >
-          {workouts.map(({ id, startedAt, day }) => (
-            <option key={id} value={id}>
-              {formatDay(day)} · {new Date(startedAt).toLocaleTimeString(locale, { timeStyle: "short" })}
-            </option>
-          ))}
+          {choices}
         </select>
       </label>
       <svg
@@ -82,7 +87,11 @@ function Exploration({ uid }: { uid: string }) {
         {cells.map(({ key, x, y, count, color }) => (
           <g key={key}>
             <rect x={x * SIZE + 1} y={y * SIZE + 1} width={SIZE - 2} height={SIZE - 2} rx="2" fill={color} />
-            <text x={(x + .5) * SIZE} y={(y + .7) * SIZE} fill="white" fontSize={count >= 10 ? 7 : 9} textAnchor="middle">{number.format(count)}</text>
+            <title>{number.format(count)}</title>
+            <text x={(x + .5) * SIZE} y={(y + .7) * SIZE} fill="white" fontSize={count >= 10 ? 7 : 9} textAnchor="middle"
+              textLength={count >= 1000 ? SIZE - 3 : undefined} lengthAdjust="spacingAndGlyphs">
+              {number.format(count)}
+            </text>
           </g>
         ))}
       </svg>
@@ -98,19 +107,56 @@ function Exploration({ uid }: { uid: string }) {
             <button
               key={symbol} type="button" aria-label={label}
               className="h-11 w-11 rounded-lg border border-zinc-300 text-lg font-semibold text-zinc-800 hover:bg-zinc-100"
-              onClick={() => setOffset(([y, x]) => [Math.max(-180_000, Math.min(180_000, y + dy)), wrapColumn(x + dx)])}
+              onClick={() => setView({ anchor, row: Math.max(-90_000, Math.min(89_999, row + dy)), col: wrapColumn(col + dx) })}
             >{symbol}</button>
           ))}
         </div>
       </div>
+      {visited.length > cells.length && (
+        <button
+          type="button" className="min-h-11 justify-self-start rounded-lg border border-zinc-300 px-3 font-semibold text-zinc-800"
+          onClick={() => {
+            const visible = new Set(cells.map(({ key }) => key));
+            let next = (jump + 1) % visited.length;
+            while (visible.has(visited[next])) next = (next + 1) % visited.length;
+            const [row, col] = coords(visited[next]);
+            setJump(next);
+            setView({ anchor, row, col });
+          }}
+        >{copy.nextArea}</button>
+      )}
     </>
+  );
+});
+
+function Exploration({ result, refreshing, refresh }: ReturnType<typeof useWorkoutExploration>) {
+  const { locale } = useLocale();
+  const copy = workoutInsightsCopy[locale];
+  return (
+    <div className="grid min-w-0 gap-3 px-4 pb-4 text-xs leading-relaxed text-zinc-600">
+      <p className="font-semibold text-teal-800">{copy.privacy}</p>
+      <p>{copy.exploreInfo}</p>
+      {(result.status !== "ready" || result.data.workouts.length === 0) && <div aria-live="polite">
+        {result.status === "loading" && <p role="status">{copy.exploreLoading}</p>}
+        {result.status === "error" && <p role="alert">{copy.exploreError}</p>}
+        {result.status === "ready" && result.data.workouts.length === 0 && <p>{copy.exploreEmpty}</p>}
+      </div>}
+      {result.status === "ready" && result.data.workouts.length > 0 && <ExplorationMap data={result.data} />}
+      {result.status !== "loading" && (
+        <button
+          type="button" className="min-h-11 justify-self-start rounded-lg border border-zinc-300 px-3 font-semibold text-zinc-800 disabled:opacity-60"
+          onClick={refresh} disabled={refreshing}
+        >{refreshing ? copy.exploreLoading : copy.refresh}</button>
+      )}
+    </div>
   );
 }
 
-export function ExplorationCard({ uid }: { uid: string }) {
+export function ExplorationCard({ user }: { user: User }) {
   const { locale } = useLocale();
   const copy = workoutInsightsCopy[locale];
   const [open, setOpen] = useState(false);
+  const exploration = useWorkoutExploration(user, open);
   return (
     <section className="mt-4 min-w-0 rounded-xl border border-zinc-200 bg-white" data-testid="exploration-card">
       <h2>
@@ -121,12 +167,7 @@ export function ExplorationCard({ uid }: { uid: string }) {
         >{copy.explore}<span aria-hidden="true">{open ? "−" : "+"}</span></button>
       </h2>
       <div id="records-exploration" hidden={!open}>
-        {open && (
-          <div className="grid min-w-0 gap-3 px-4 pb-4 text-xs leading-relaxed text-zinc-600">
-            <p className="font-semibold text-teal-800">{copy.privacy}</p>
-            <Exploration uid={uid} />
-          </div>
-        )}
+        {(open || exploration.result.status === "ready") && <Exploration {...exploration} />}
       </div>
     </section>
   );

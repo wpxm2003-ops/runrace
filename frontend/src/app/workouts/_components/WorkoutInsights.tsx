@@ -1,14 +1,14 @@
 "use client";
 
-import { memo, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { WorkoutDetail } from "@/lib/api/types";
 import { useLocale } from "@/lib/i18n";
 import { workoutInsightsCopy, type WorkoutInsightsCopy } from "@/lib/i18n/workoutInsightsCopy";
 import { useUnit } from "@/lib/UnitContext";
-import { formatDistance, formatGapDistance, formatPaceSecPerUnit, KM_PER_MI } from "@/lib/units";
+import { formatGapDistance } from "@/lib/units";
 import { formatClock } from "@/lib/workoutDisplay";
 import {
-  buildReplay, compareReplayCourses, replayFrame, replayPosition, workoutPaceSections, wrapLongitude,
+  buildReplay, compareReplayCourses, replayFrame, replayPosition, wrapLongitude,
   type CourseMatch, type ReplayTrack,
 } from "@/lib/workoutInsights";
 import { getWorkoutInsights, subscribeWorkoutInsights, type SavedInsight } from "@/lib/workoutInsightsStore";
@@ -17,7 +17,6 @@ import { InsightLegend } from "@/app/_components/InsightLegend";
 
 const CURRENT = "#0f766e";
 const PRIOR = "#7e22ce";
-const COLORS = { faster: "#047857", steady: "#2563eb", slower: "#b45309", unknown: "#64748b" };
 const BUTTON = "min-h-11 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-100";
 const EMPTY: SavedInsight[] = [];
 
@@ -153,78 +152,28 @@ function Replay({ detail, uid, copy }: { detail: WorkoutDetail; uid: string; cop
   );
 }
 
-const PaceAnalysis = memo(function PaceAnalysis({ detail, copy }: { detail: WorkoutDetail; copy: WorkoutInsightsCopy }) {
-  const { unit } = useUnit();
-  const groups = useMemo(() => workoutPaceSections(detail.path), [detail.path]);
-  const graph = useMemo(() => {
-    const project = projector(groups.flatMap(({ edges }) => edges.flatMap(({ from, to }) => [from, to])));
-    const paces = groups.flatMap(({ paceSec }) => paceSec == null ? [] : [paceSec]).sort((a, b) => a - b);
-    const median = paces.length ? (paces[Math.floor((paces.length - 1) / 2)] + paces[Math.floor(paces.length / 2)]) / 2 : 0;
-    return groups.map(({ paceSec, edges, distanceM }) => {
-      const tone = paceSec == null ? "unknown" : paceSec < median * 0.95 ? "faster" : paceSec > median * 1.05 ? "slower" : "steady";
-      let line = "";
-      let last = "";
-      for (const edge of edges) {
-        const from = project(edge.from).join(",");
-        const to = project(edge.to).join(",");
-        if (from !== last) line += `M${from}`;
-        line += `L${to}`;
-        last = to;
-      }
-      return { tone, line, paceSec, distanceM } as const;
-    });
-  }, [groups]);
-  if (detail.workoutType !== "GPS" || !detail.path.length) return <p className="text-sm text-zinc-600">{copy.noGps}</p>;
-  if (!graph.length) return <p className="text-sm text-zinc-600">{copy.unknown}</p>;
-  return (
-    <>
-      <p className="text-sm text-zinc-600">{copy.paceInfo}</p>
-      <svg role="img" aria-label={copy.pace} viewBox="0 0 320 174" className="w-full rounded-xl bg-slate-100" data-testid="local-pace">
-        {graph.map(({ line, tone }, i) => <path key={i} d={line} fill="none" stroke={COLORS[tone]} strokeLinecap="round" strokeLinejoin="round" strokeWidth="4" />)}
-      </svg>
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-700">
-        {(Object.keys(COLORS) as (keyof typeof COLORS)[]).map((tone) => <InsightLegend key={tone} color={COLORS[tone]}>{copy[tone]}</InsightLegend>)}
-      </div>
-      <ol className="divide-y divide-zinc-200 text-sm tabular-nums">
-        {graph.map(({ tone, paceSec, distanceM }, i) => (
-          <li key={i} className="flex flex-wrap justify-between gap-x-3 gap-y-1 py-2">
-            <span>{copy.segment} {i + 1} · {formatDistance(distanceM, unit)}</span>
-            <InsightLegend color={COLORS[tone]}>
-              {paceSec == null ? copy.unknown : `${formatPaceSecPerUnit(paceSec * (unit === "mi" ? KM_PER_MI : 1))} /${unit}`}
-            </InsightLegend>
-          </li>
-        ))}
-      </ol>
-    </>
-  );
-});
-
 export function WorkoutInsights({ detail, uid }: { detail: WorkoutDetail; uid: string }) {
   const { locale } = useLocale();
   const copy = workoutInsightsCopy[locale];
-  const [open, setOpen] = useState<"replay" | "pace" | null>(null);
+  const [open, setOpen] = useState(false);
   return (
-    <div className="mt-4 grid gap-2" data-testid="workout-insights">
-      {(["replay", "pace"] as const).map((panel) => (
-        <section key={panel} className="min-w-0 rounded-xl border border-zinc-200 bg-white">
-          <h2>
-            <button
-              type="button" aria-expanded={open === panel} aria-controls={`workout-insight-${panel}`}
-              className="flex min-h-12 w-full items-center justify-between gap-3 px-4 py-3 text-start text-sm font-semibold text-zinc-900"
-              onClick={() => setOpen(open === panel ? null : panel)}
-            >
-              {copy[panel]} <span aria-hidden="true">{open === panel ? "−" : "+"}</span>
-            </button>
-          </h2>
-          <div id={`workout-insight-${panel}`} hidden={open !== panel}>
-            {open === panel && (
-              <div className="grid min-w-0 gap-3 px-4 pb-4">
-                {panel === "replay" ? <Replay detail={detail} copy={copy} uid={uid} /> : <PaceAnalysis detail={detail} copy={copy} />}
-              </div>
-            )}
+    <section className="mt-4 min-w-0 rounded-xl border border-zinc-200 bg-white" data-testid="workout-insights">
+      <h2>
+        <button
+          type="button" aria-expanded={open} aria-controls="workout-insight-replay"
+          className="flex min-h-12 w-full items-center justify-between gap-3 px-4 py-3 text-start text-sm font-semibold text-zinc-900"
+          onClick={() => setOpen(!open)}
+        >
+          {copy.replay} <span aria-hidden="true">{open ? "−" : "+"}</span>
+        </button>
+      </h2>
+      <div id="workout-insight-replay" hidden={!open}>
+        {open && (
+          <div className="grid min-w-0 gap-3 px-4 pb-4">
+            <Replay detail={detail} copy={copy} uid={uid} />
           </div>
-        </section>
-      ))}
-    </div>
+        )}
+      </div>
+    </section>
   );
 }

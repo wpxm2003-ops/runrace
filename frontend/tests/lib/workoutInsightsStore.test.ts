@@ -3,7 +3,7 @@
 import { beforeEach, expect, it } from "vitest";
 import {
   forgetWorkoutInsights, getWorkoutInsights, reconcileWorkoutInsightsYear, rememberWorkoutInsights,
-  setWorkoutInsightsOwner, summarizeExploration, workoutInsightsOwner,
+  setWorkoutInsightsOwner, workoutInsightsOwner,
 } from "@/lib/workoutInsightsStore";
 
 const path = Array.from({ length: 65 }, (_, i) => ({
@@ -19,15 +19,12 @@ beforeEach(() => {
   setWorkoutInsightsOwner("runner");
 });
 
-it("deduplicates replay and explored cells by ID and handles deletion/reconciliation", () => {
+it("deduplicates replay by ID and handles deletion/reconciliation", () => {
   const owner = workoutInsightsOwner("runner");
   rememberWorkoutInsights(owner, record(1));
   rememberWorkoutInsights(owner, record(1));
   expect(getWorkoutInsights("runner")).toHaveLength(1);
-  expect(summarizeExploration(getWorkoutInsights("runner")).latestNew.size).toBeGreaterThan(5);
   rememberWorkoutInsights(owner, record(2));
-  expect(new Set(summarizeExploration(getWorkoutInsights("runner")).visits.values())).toEqual(new Set([2]));
-  expect(summarizeExploration(getWorkoutInsights("runner")).latestNew.size).toBe(0);
   forgetWorkoutInsights(owner, [2]);
   rememberWorkoutInsights(owner, record(2));
   expect(getWorkoutInsights("runner").map(({ id }) => id)).toEqual([1]);

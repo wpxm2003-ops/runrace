@@ -180,7 +180,7 @@ export default function RecordsPage() {
       />
 
       <RunningGrowthCard key={user.uid} user={user} />
-      <ExplorationCard key={user.uid} uid={user.uid} />
+      <ExplorationCard key={user.uid} user={user} />
 
       {statsOpen ? (
         <RecordsStatsPanel

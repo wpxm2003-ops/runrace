@@ -3,6 +3,7 @@ import { clearBannerRowsCache } from "@/lib/healthConnectBannerCache";
 import { anonymousFetch, apiFetch, uploadMultipart } from "./client";
 import { invalidateSavedWorkouts } from "./workoutCache";
 import { ApiError } from "./apiError";
+import { currentAuthGeneration, isAuthStale } from "@/lib/accessToken";
 import {
   forgetWorkoutInsights, reconcileWorkoutInsightsYear, rememberWorkoutInsights, workoutInsightsOwner,
 } from "@/lib/workoutInsightsStore";
@@ -23,6 +24,18 @@ import type {
 /** 내정보 — 전체 운동 기록 요약. */
 export function fetchWorkoutSummary(user: User) {
   return apiFetch<WorkoutSummary>("/api/workouts/summary", { user });
+}
+
+export type WorkoutExploration = {
+  visits: Record<string, number>;
+  latestNew: string[];
+  workouts: { id: number; startedAtLocal: string; center: string }[];
+};
+
+export const WORKOUT_ROUTES_CHANGED = "runrace-workout-routes-changed";
+
+export function fetchWorkoutExploration(user: User, signal: AbortSignal) {
+  return apiFetch<WorkoutExploration>("/api/workouts/exploration", { user, signal, redirectOn401: false });
 }
 
 /** 내 개인 기록(PB) 목록 — NSM 페이스 자동 입력용. */
@@ -65,8 +78,10 @@ async function changingWorkouts<T>(
   request: Promise<T>,
   uid: string,
   removedOnSuccess: (result: T) => readonly number[] | null = () => [],
+  affectsExploration = true,
 ): Promise<T> {
   const owner = workoutInsightsOwner(uid);
+  const generation = currentAuthGeneration();
   try {
     const result = await request;
     const removed = removedOnSuccess(result);
@@ -77,6 +92,10 @@ async function changingWorkouts<T>(
     return result;
   } finally {
     clearBannerRowsCache();
+    // A lost response can follow a successful commit. Ask any open exploration card to reread.
+    if (affectsExploration && !isAuthStale(generation)) {
+      window.dispatchEvent(new CustomEvent(WORKOUT_ROUTES_CHANGED, { detail: uid }));
+    }
   }
 }
 
@@ -103,7 +122,10 @@ export function deleteWorkout(id: number, user: User) {
 
 /** 실내러닝 등록. GPS와 마찬가지로 성과를 함께 돌려준다(PB는 GPS 전용이라 항상 null). */
 export function createIndoorRun(body: IndoorRunCreateBody, user: User) {
-  return changingWorkouts(apiFetch<CreateWorkoutResponse>("/api/workouts/indoor", { method: "POST", user, body }), user.uid);
+  return changingWorkouts(
+    apiFetch<CreateWorkoutResponse>("/api/workouts/indoor", { method: "POST", user, body }),
+    user.uid, undefined, false,
+  );
 }
 
 /** Health Connect 가져오기 미리보기 — 저장하지 않고 항목별 분류만 받는다. */

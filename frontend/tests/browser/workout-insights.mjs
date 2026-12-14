@@ -13,14 +13,14 @@ const artifacts = resolve("../backend/target/workout-insights-screens");
 const latitude = 0.12555;
 const longitude = -137.22255;
 const step = 0.00017;
-const points = 125;
+const points = 200;
 const prefix = "runrace_route_insights_v1:";
 const copy = {
-  en: ["Ghost replay", "Pace by segment", "Neighborhood exploration"],
-  ko: ["고스트 리플레이", "구간별 페이스", "동네 탐험 지도"],
-  ja: ["ゴーストリプレイ", "区間ペース", "近所の探索マップ"],
-  es: ["Repetición fantasma", "Ritmo por tramo", "Mapa de exploración del barrio"],
-  zh: ["幽灵回放", "分段配速", "街区探索地图"],
+  en: ["Ghost replay", "Pace by segment", "Neighborhood exploration", "Km Splits", "Show splits"],
+  ko: ["고스트 리플레이", "구간별 페이스", "동네 탐험 지도", "구간 기록", "펼치기"],
+  ja: ["ゴーストリプレイ", "区間ペース", "近所の探索マップ", "区間記録", "展開する"],
+  es: ["Repetición fantasma", "Ritmo por tramo", "Mapa de exploración del barrio", "Segmentos", "Ver segmentos"],
+  zh: ["幽灵回放", "分段配速", "街区探索地图", "分段记录", "展开"],
 };
 
 async function record({ page, go }, day, { reverse = false, varied = false, pause = false, lng = longitude } = {}) {
@@ -53,7 +53,7 @@ async function record({ page, go }, day, { reverse = false, varied = false, paus
   const response = await saved;
   assert.ok(response.ok(), await response.text());
   const body = response.request().postDataJSON();
-  assert.ok(body.distanceM > 2100 && body.distanceM < 2600, `Credited route distance: ${body.distanceM}`);
+  assert.ok(body.distanceM > 3500 && body.distanceM < 4100, `Credited route distance: ${body.distanceM}`);
   if (pause) {
     assert.ok(body.path.some(({ breakBefore }) => breakBefore), "Pause/resume produces a GPS anchor");
     assert.ok(Date.parse(body.endedAt) - Date.parse(body.startedAt) > body.durationSec * 1000 + 35_000);
@@ -95,7 +95,12 @@ const capture = (panel, file) => panel.screenshot({
   style: "header, nav { visibility: hidden !important; }",
 });
 
-test("GPS saves, active-time replay, private exploration and pace in the mobile production export", { skip: !api, timeout: 220_000 }, async (t) => {
+function splitPaces(splits) {
+  return Promise.all([1, 2, 3, 4].map((km) => splits.getByText(`${km} km`, { exact: true }).last()
+    .locator("..").locator("span").nth(1).innerText()));
+}
+
+test("GPS saves, active-time replay, private exploration and original splits in the mobile export", { skip: !api, timeout: 220_000 }, async (t) => {
   mkdirSync(artifacts, { recursive: true });
   const browser = await chromium.launch({ channel: process.env.RUNRACE_LAYOUT_BROWSER_CHANNEL || "chrome" });
   t.after(() => browser.close());
@@ -108,7 +113,6 @@ test("GPS saves, active-time replay, private exploration and pace in the mobile 
   page.on("pageerror", ({ message }) => errors.push(message));
   const panel = page.getByTestId("workout-insights");
   const replay = panel.getByRole("button", { name: "Ghost replay" });
-  const pace = panel.getByRole("button", { name: "Pace by segment" });
   const explore = page.getByTestId("exploration-card");
   const openExplore = () => explore.getByRole("button", { name: copy.en[2] }).tap();
 
@@ -142,14 +146,10 @@ test("GPS saves, active-time replay, private exploration and pace in the mobile 
   await panel.getByRole("button", { name: "Replay from start" }).tap();
   await page.clock.runFor(500);
   await expect(panel.getByTestId("replay-clock")).toContainText(/00:\d\d/);
-  await pace.tap();
-  await expect(panel.getByTestId("local-pace")).toBeVisible();
-  await expect(panel.locator("ol li")).toHaveCount(3);
-  await expect(panel.locator("ol li").last()).toContainText(/0\.\d+ km/);
-  await expect(panel.locator("ol")).toContainText("/km");
-  await capture(panel, "02-segment-pace-en-360.png");
+  await expect(panel.getByRole("button", { name: "Pace by segment" })).toHaveCount(0);
+  await expect(panel.getByTestId("local-pace")).toHaveCount(0);
   const detailAfter = await measure(page, requests);
-  assert.deepEqual(detailAfter, detailEntry, "Replay and pace add zero API requests, external requests, or map instances");
+  assert.deepEqual(detailAfter, detailEntry, "Replay adds zero API requests, external requests, or map instances");
 
   await go("/records");
   await expect(explore).toBeVisible();
@@ -166,7 +166,8 @@ test("GPS saves, active-time replay, private exploration and pace in the mobile 
   await explore.getByRole("combobox").selectOption(String(first));
   await capture(explore, "03-exploration-en-360.png");
   const recordsAfter = await measure(page, requests);
-  assert.deepEqual(recordsAfter, recordsEntry, "Exploration adds zero API requests, external requests, or map instances");
+  assert.deepEqual(recordsAfter, { ...recordsEntry, appApi: recordsEntry.appApi + 1 },
+    "Exploration adds one account aggregation request and zero external requests or map instances");
 
   await go(`/workouts/${second}`);
   await replay.tap();
@@ -184,6 +185,7 @@ test("GPS saves, active-time replay, private exploration and pace in the mobile 
 
   // Compare identical page entry and elapsed settle time on the two static exports.
   const comparison = {};
+  let originalPaces;
   if (baseline) {
     for (const [name, exportDir] of [["baseline", resolve(baseline)], ["candidate", resolve("out")]]) {
       const attempted = [];
@@ -199,6 +201,12 @@ test("GPS saves, active-time replay, private exploration and pace in the mobile 
           comparison[name][entry] = { ...(await measure(matched.page, attempted)),
             attempted: [...attempted].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) };
         }
+        if (name === "baseline") {
+          await matched.go(`/workouts/${second}`);
+          const original = matched.page.getByText("Km Splits", { exact: true }).locator("../..");
+          await original.getByRole("button", { name: "Show splits" }).tap();
+          originalPaces = await splitPaces(original);
+        }
       } finally {
         await matched.context.close();
       }
@@ -211,7 +219,7 @@ test("GPS saves, active-time replay, private exploration and pace in the mobile 
   }
   writeFileSync(resolve(artifacts, "network.json"), JSON.stringify({ detailEntry, detailAfter, recordsEntry, recordsAfter, comparison }, null, 2));
 
-  for (const [locale, [replayTitle, paceTitle, exploreTitle]] of Object.entries(copy)) {
+  for (const [locale, [replayTitle, paceTitle, exploreTitle, splitsTitle, showSplits]] of Object.entries(copy)) {
     for (const width of [320, 412]) {
       const localized = await fixture(browser, width, locale, time, { notify: false, unit: width === 320 ? "mi" : "km" });
       try {
@@ -224,10 +232,23 @@ test("GPS saves, active-time replay, private exploration and pace in the mobile 
         await expect(local.getByTestId("local-replay").locator("circle")).toHaveCount(2);
         await checkLayout(local, panels);
         if (width === 320) await capture(panels, `replay-${locale}-320.png`);
-        await panels.getByRole("button", { name: paceTitle }).tap();
-        await expect(panels.locator("ol")).toContainText(width === 320 ? "/mi" : "/km");
-        await checkLayout(local, panels);
-        if (width === 320) await capture(panels, `pace-${locale}-320.png`);
+        await expect(local.getByRole("button", { name: paceTitle, exact: true })).toHaveCount(0);
+        await expect(local.getByTestId("local-pace")).toHaveCount(0);
+        const title = local.getByText(splitsTitle, { exact: true });
+        await expect(title).toHaveCount(1);
+        const splits = title.locator("../..");
+        await splits.getByRole("button", { name: showSplits }).tap();
+        const paces = await splitPaces(splits);
+        for (const pace of paces) assert.match(pace, /^\d+'\d{2}"$/);
+        if (originalPaces) assert.deepEqual(paces, originalPaces);
+        const unit = width === 320 ? "mi" : "km";
+        const distance = secondBody.distanceM / (unit === "mi" ? 1609.344 : 1000);
+        const pace = Math.round(secondBody.durationSec / distance);
+        const stats = local.locator(".rr-number.text-xl");
+        await expect(stats.filter({ hasText: `${distance.toFixed(2)} ${unit}` })).toBeVisible();
+        await expect(stats.filter({ hasText: `${Math.floor(pace / 60)}'${String(pace % 60).padStart(2, "0")}"` })).toBeVisible();
+        await checkLayout(local, splits);
+        if (locale === "ko") await capture(splits, `original-splits-ko-${width}.png`);
         await localized.go("/records");
         const localExplore = local.getByTestId("exploration-card");
         await localExplore.getByRole("button", { name: exploreTitle }).tap();
@@ -260,8 +281,6 @@ test("GPS saves, active-time replay, private exploration and pace in the mobile 
   await go(`/workouts/${(await indoor.json()).id}`);
   await replay.tap();
   await expect(panel).toContainText("no recorded GPS route");
-  await pace.tap();
-  await expect(panel).toContainText("no recorded GPS route");
   await go(`/workouts/${second}/share`);
   await expect(panel).toHaveCount(0);
   await expect(explore).toHaveCount(0);
@@ -276,7 +295,7 @@ test("GPS saves, active-time replay, private exploration and pace in the mobile 
   await page.evaluate(({ profile, otherJwt }) => window.fixtureSwitchUser({ nextProfile: profile, nextToken: otherJwt }), { profile, otherJwt });
   await go("/records");
   await openExplore();
-  await expect(explore).toContainText("Save or open an outdoor GPS run");
+  await expect(explore).toContainText("Your account has no workouts with a usable GPS route yet.");
   assert.deepEqual(await entryKeys(page), []);
   const denied = page.waitForResponse((response) =>
     new URL(response.url()).pathname === `/api/workouts/${second}` && response.request().method() === "GET");

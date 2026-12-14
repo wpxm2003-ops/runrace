@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildReplay, compareReplayCourses, exploredCells, replayFrame, workoutPaceSections,
+  buildReplay, compareReplayCourses, replayFrame,
 } from "@/lib/workoutInsights";
-import { computeKmSplits } from "@/lib/workoutPathAnalysis";
 import type { LatLng } from "@/lib/workoutSessionModels";
 
 const route = (count = 128, dt = 5000, lat = 0.12555, lng = -137.22255): LatLng[] =>
@@ -51,44 +50,5 @@ describe("local replay", () => {
     expect(compact.at(-1)![2]).toBe(long.at(-1)!.t);
     const crossing = buildReplay([{ lat: 0, lng: 179.9998, t: 0 }, { lat: 0, lng: -179.9998, t: 5000 }]);
     expect(Math.abs(replayFrame(crossing, 2500)!.position.lng)).toBeCloseTo(180, 5);
-  });
-});
-
-describe("pace sections", () => {
-  it("uses the existing splits including an eligible tail and pause anchors", () => {
-    const path = route();
-    path[40] = { ...path[39], t: path[40].t, breakBefore: true };
-    expect(workoutPaceSections(path).map(({ paceSec, distanceM }) => ({ paceSec, distanceM })))
-      .toEqual(computeKmSplits(path).map(({ paceSec, distanceM }) => ({ paceSec, distanceM })));
-  });
-
-  it("shows a short route and tail without inventing a split or coloring missing data", () => {
-    expect(workoutPaceSections([])).toEqual([]);
-    expect(workoutPaceSections(route(20))[0].paceSec).toBeNull();
-    const shortTail = workoutPaceSections(route(57));
-    expect(shortTail).toHaveLength(2);
-    expect(shortTail[1].distanceM).toBeLessThan(100);
-    expect(shortTail[1].paceSec).toBeNull();
-    const missing = route();
-    delete missing[15].t;
-    missing[90].t = missing[89].t;
-    const mixed = workoutPaceSections(missing);
-    expect(mixed[0].paceSec).toBeNull();
-    expect(mixed[1].paceSec).toBeNull();
-    expect(mixed[2].paceSec).toBeGreaterThan(0);
-  });
-});
-
-describe("exploration grid", () => {
-  it("counts each cell once for revisits, rejects small jitter and crosses no GPS breaks", () => {
-    const forward = route(45);
-    const once = exploredCells(forward);
-    expect(once.length).toBeGreaterThan(3);
-    const outAndBack = [...forward, ...forward.toReversed()].map((p, i) => ({ ...p, t: i * 5000 }));
-    expect(new Set(exploredCells(outAndBack))).toEqual(new Set(once));
-    const jitter = Array.from({ length: 50 }, (_, i) => ({ ...forward[0], lat: forward[0].lat + (i % 2) * 0.00005, t: i * 1500 }));
-    expect(exploredCells(jitter)).toEqual([]);
-    expect(exploredCells([forward[0], { ...forward[8], breakBefore: true }])).toEqual([]);
-    expect(exploredCells([{ ...forward[0] }, { ...forward[1], lat: 80 }])).toEqual([]);
   });
 });
