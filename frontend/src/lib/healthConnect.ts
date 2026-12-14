@@ -1,4 +1,7 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
+import type { LatLng } from "./workoutSessionModels";
+import { hasRouteTime, validRouteCoordinates } from "./routePoint";
+import { creditedSegmentMeters } from "./workoutPath";
 
 /**
  * Health Connect 읽기 브리지(android/app/src/main/java/com/runrace/app/HealthConnectPlugin.kt).
@@ -46,7 +49,11 @@ export type HealthConnectSession = {
 };
 
 type HealthConnectPlugin = {
-  getStatus(): Promise<{ status: Exclude<HealthConnectStatus, "plugin_missing" | "web">; sdkInt: number }>;
+  getStatus(): Promise<{
+    status: Exclude<HealthConnectStatus, "plugin_missing" | "web">;
+    sdkInt: number;
+    exerciseRouteImport?: boolean;
+  }>;
   checkHealthPermissions(): Promise<HealthConnectPermissions>;
   requestHealthPermissions(): Promise<HealthConnectPermissions>;
   revokeHealthPermissions(): Promise<void>;
@@ -55,6 +62,8 @@ type HealthConnectPlugin = {
   readRunningSessions(opts: { startTime: string; endTime?: string }): Promise<{
     sessions: HealthConnectSession[];
   }>;
+  requestExerciseRoute(session: Pick<HealthConnectSession, "id" | "packageName" | "startTime" | "endTime">):
+    Promise<{ path?: LatLng[] }>;
 };
 
 let plugin: HealthConnectPlugin | null = null;
@@ -142,4 +151,30 @@ export async function readRunningSessions(
     endTime: end.toISOString(),
   });
   return sessions;
+}
+
+export async function supportsExerciseRouteImport(): Promise<boolean> {
+  try {
+    return isHealthConnectPlatform() && Capacitor.isPluginAvailable(HEALTH_CONNECT_PLUGIN)
+      && (await getPlugin().getStatus()).exerciseRouteImport === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function requestExerciseRoute({ id, packageName, startTime, endTime }: HealthConnectSession) {
+  try {
+    const { path } = await getPlugin().requestExerciseRoute({ id, packageName, startTime, endTime });
+    if (!Array.isArray(path) || path.length < 2 || path.length > 5000 ||
+        !path.every((point, i) => validRouteCoordinates(point) && hasRouteTime(point) &&
+          (i === 0 || point.t > path[i - 1].t!))) return null;
+    if (!path.some((point, i) => {
+      if (i === 0) return false;
+      const distance = creditedSegmentMeters(path[i - 1], point);
+      return distance > 0 && distance <= (point.t! - path[i - 1].t!) * 0.012;
+    })) return null;
+    return path.map(({ lat, lng, t, breakBefore }) => ({ lat, lng, t, ...(breakBefore === true && { breakBefore }) }));
+  } catch {
+    return null;
+  }
 }

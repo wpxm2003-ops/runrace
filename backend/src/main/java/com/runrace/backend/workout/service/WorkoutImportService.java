@@ -13,6 +13,7 @@ import com.runrace.backend.shoe.service.ShoeService;
 import com.runrace.backend.user.domain.AppUser;
 import com.runrace.backend.user.repository.AppUserRepository;
 import com.runrace.backend.workout.domain.ExternalSource;
+import com.runrace.backend.workout.domain.RoutePoint;
 import com.runrace.backend.workout.domain.WorkoutSession;
 import com.runrace.backend.workout.domain.WorkoutType;
 import com.runrace.backend.workout.dto.ImportWorkoutsRequest;
@@ -63,6 +64,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class WorkoutImportService {
   /** 한 요청의 최대 항목 수. 30일 백필은 클라이언트가 이 크기로 나눠 보낸다. */
   public static final int MAX_ITEMS = 100;
+  private static final int MAX_ROUTE_POINTS = 5_000;
+  private static final int MAX_BATCH_ROUTE_POINTS = 20_000;
 
   /** 이보다 오래 전에 시작한 운동은 가져오지 않는다(백필 30일 + 앱을 한동안 안 연 경우의 여유). */
   static final Duration MAX_AGE = Duration.ofDays(90);
@@ -97,7 +100,7 @@ public class WorkoutImportService {
   @Transactional(readOnly = true)
   public ImportWorkoutsResponse preview(UUID userId, ImportWorkoutsRequest request) {
     List<ImportWorkoutsRequest.Item> items = requireItems(request);
-    return classify(userId, null, null, items, OffsetDateTime.now()).response();
+    return classify(userId, null, null, items, OffsetDateTime.now(), request.includeMissingRoutes()).response();
   }
 
   /**
@@ -114,7 +117,7 @@ public class WorkoutImportService {
     List<ImportWorkoutsRequest.Item> items = requireItems(request);
     // 같은 사용자의 동시 가져오기를 직렬화해 중복 확인과 저장 사이의 경합을 막는다.
     AppUser user = appUserRepository.getRequiredActiveForUpdate(principal.userId());
-    return classify(principal.userId(), principal, user, items, OffsetDateTime.now());
+    return classify(principal.userId(), principal, user, items, OffsetDateTime.now(), false);
   }
 
   private static List<ImportWorkoutsRequest.Item> requireItems(ImportWorkoutsRequest request) {
@@ -124,6 +127,10 @@ public class WorkoutImportService {
     if (request.items().size() > MAX_ITEMS) {
       throw ApiException.badRequest("too_many_items");
     }
+    long points = request.items().stream().filter(Objects::nonNull)
+        .map(ImportWorkoutsRequest.Item::path).filter(Objects::nonNull)
+        .mapToLong(path -> path.isArray() ? path.size() : 0).sum();
+    if (points > MAX_BATCH_ROUTE_POINTS) throw ApiException.badRequest("path_too_large");
     return request.items();
   }
 
@@ -141,7 +148,7 @@ public class WorkoutImportService {
    */
   private ImportOutcome classify(
       UUID userId, AuthPrincipal principal, AppUser user,
-      List<ImportWorkoutsRequest.Item> items, OffsetDateTime now) {
+      List<ImportWorkoutsRequest.Item> items, OffsetDateTime now, boolean includeMissingRoutes) {
     boolean save = principal != null;
     List<Imported> imported = new ArrayList<>();
     List<Skipped> skipped = new ArrayList<>();
@@ -170,9 +177,18 @@ public class WorkoutImportService {
       }
       ParsedItem item = parsed.item();
 
-      if (!seenKeys.add(externalKey(item.externalApp(), item.externalId()))
-          || known.hasExternalKey(item)) {
-        skipped.add(new Skipped(item.externalApp(), item.externalId(), "DUPLICATE_EXTERNAL"));
+      String key = externalKey(item.externalApp(), item.externalId());
+      Long existingId = known.externalKeys.get(key);
+      boolean firstOccurrence = seenKeys.add(key);
+      if (!firstOccurrence || existingId != null) {
+        if (save && existingId != null && item.route() != null && item.replaceWorkoutIds().isEmpty()
+            && workoutSessionRepository.addImportedRoute(userId, existingId, item.route()) == 1) {
+          imported.add(new Imported(item.externalApp(), item.externalId(), existingId));
+          continue;
+        }
+        String reason = firstOccurrence && includeMissingRoutes && known.missingRoutes.contains(key)
+            ? "ROUTE_BACKFILL" : "DUPLICATE_EXTERNAL";
+        skipped.add(new Skipped(item.externalApp(), item.externalId(), reason));
         continue;
       }
 
@@ -192,7 +208,7 @@ public class WorkoutImportService {
       known.add(saved);
       // 사용자가 "가져온 기록으로 바꾸기"를 고른 경우 — 기존 기록을 일반 삭제와 똑같이 지운다(레이스 반영
       // 거리 차감 포함). 같은 트랜잭션이라 같은 운동이 두 번 남지 않는다. 그 기록이 세운 개인 기록은
-      // 지우지 않고 방금 저장한 기록으로 옮긴다 — 가져온 기록은 경로가 없어 PB를 다시 세울 수 없다.
+      // 지우지 않고 방금 저장한 기록으로 옮긴다. 개인 기록 판정에는 직접 GPS 기록만 사용한다.
       // 지우기 전에 진행 중 레이스를 먼저 풀어 그 행들을 id 순으로 잠가 둔다 — 삭제의 거리 차감은
       // 지운 기록이 반영된 레이스만 잠가, 먼저 돌면 잠금 순서 계약(교착 방지)을 벗어난다.
       if (!overlaps.isEmpty()) sideEffects.activeRaces();
@@ -245,6 +261,7 @@ public class WorkoutImportService {
         .pathJson("[]")
         .createdAt(now)
         .build());
+    if (item.route() != null) workoutSessionRepository.addImportedRoute(userId, saved.getId(), item.route());
 
     activityHistoryService.recordSelf(
         userId,
@@ -359,6 +376,7 @@ public class WorkoutImportService {
   private static final class KnownRecords {
     /** 외부 키(앱 + ID) → 기록 ID. */
     private final Map<String, Long> externalKeys = new HashMap<>();
+    private final Set<String> missingRoutes = new HashSet<>();
     private final List<Candidate> candidates = new ArrayList<>();
 
     static KnownRecords load(
@@ -369,7 +387,9 @@ public class WorkoutImportService {
       Set<String> externalIds = new HashSet<>();
       for (ParsedItem item : items) externalIds.add(item.externalId());
       for (var row : repository.findExternalKeys(userId, externalIds)) {
-        known.externalKeys.put(externalKey(row.getExternalApp(), row.getExternalId()), row.getId());
+        String key = externalKey(row.getExternalApp(), row.getExternalId());
+        known.externalKeys.put(key, row.getId());
+        if (row.getNeedsRoute()) known.missingRoutes.add(key);
       }
 
       // 항목별 조회 구간을 모두 덮는 한 구간 — 각 항목의 후보는 이 결과 안에 모두 있다.
@@ -380,10 +400,6 @@ public class WorkoutImportService {
             c.getId(), c.getStartedAt(), c.getEndedAt(), c.getDistanceM(), c.getWorkoutType()));
       }
       return known;
-    }
-
-    boolean hasExternalKey(ParsedItem item) {
-      return externalKeys.containsKey(externalKey(item.externalApp(), item.externalId()));
     }
 
     /** 이 구간의 충돌 후보 — 조회와 같은 순서(시작 시각순). */
@@ -478,7 +494,8 @@ public class WorkoutImportService {
       int durationSec,
       int distanceM,
       int calories,
-      Set<Long> replaceWorkoutIds) {}
+      Set<Long> replaceWorkoutIds,
+      String route) {}
 
   /** 항목 하나의 검증 결과 — {@code item}이 null이면 {@code skip}이 건너뛴 이유다. */
   private record Parsed(ParsedItem item, Skipped skip) {}
@@ -562,7 +579,43 @@ public class WorkoutImportService {
     }
 
     return new ParsedItem(externalId, externalApp, startedAt, raw.startedAtLocal(), endedAt,
-        durationSec, distance, calories, Set.copyOf(replace));
+        durationSec, distance, calories, Set.copyOf(replace), route(raw.path(), wallClockSec));
+  }
+
+  private static String route(tools.jackson.databind.JsonNode path, long wallClockSec) throws InvalidItem {
+    if (path == null || path.isNull()) return null;
+    if (!path.isArray() || path.size() < 2 || path.size() > MAX_ROUTE_POINTS) {
+      throw new InvalidItem("INVALID_PATH");
+    }
+    StringBuilder json = new StringBuilder("[");
+    long previous = -1;
+    RoutePoint previousPoint = null;
+    boolean moves = false;
+    for (var point : path) {
+      if (!point.isObject() || !point.path("lat").isNumber() || !point.path("lng").isNumber()
+          || !point.path("t").isIntegralNumber() || !point.path("t").canConvertToLong()
+          || point.has("breakBefore") && !point.path("breakBefore").isBoolean()) {
+        throw new InvalidItem("INVALID_PATH");
+      }
+      double lat = point.path("lat").asDouble();
+      double lng = point.path("lng").asDouble();
+      long time = point.path("t").asLong();
+      if (!RoutePoint.validCoordinates(lat, lng) || !RoutePoint.validTime(time)
+          || time <= previous || time > wallClockSec * 1000L + 999) throw new InvalidItem("INVALID_PATH");
+      var current = new RoutePoint(lat, lng, time, point.path("breakBefore").asBoolean());
+      if (!moves && previousPoint != null && !current.breakBefore()) {
+        double distance = previousPoint.distanceTo(current);
+        moves = distance > 0 && distance <= RoutePoint.GAP_METERS && distance <= (time - previous) * 0.012;
+      }
+      if (previous >= 0) json.append(',');
+      json.append("{\"lat\":").append(lat).append(",\"lng\":").append(lng).append(",\"t\":").append(time);
+      if (point.path("breakBefore").asBoolean()) json.append(",\"breakBefore\":true");
+      json.append('}');
+      previous = time;
+      previousPoint = current;
+    }
+    if (!moves) throw new InvalidItem("INVALID_PATH");
+    return json.append(']').toString();
   }
 
   private static OffsetDateTime parseTime(String value) throws InvalidItem {

@@ -9,9 +9,12 @@ import android.os.Build
 import androidx.activity.result.ActivityResult
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
+import androidx.health.connect.client.contracts.ExerciseRouteRequestContract
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseSegment
+import androidx.health.connect.client.records.ExerciseRoute
+import androidx.health.connect.client.records.ExerciseRouteResult
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.request.AggregateRequest
@@ -35,14 +38,15 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 /**
  * Health Connect에서 러닝 기록을 "읽기만" 하는 브리지(설계 docs/health-sync-design.md 5.1).
  *
- * <p>권한은 운동 세션·거리·총 소모 칼로리 읽기 셋뿐이다(심박·경로·쓰기 없음). 백그라운드 읽기도 하지
- * 않는다 — 사용자가 앱을 열어 둔 동안 JS가 부를 때만 읽는다.
+ * 목록은 운동 세션·거리·총 소모 칼로리만 보낸다. 경로는 열린 가져오기 화면에서 사용자가
+ * 개별 항목을 선택할 때만 요청한다.
  *
  * <p>JS 쪽(src/lib/healthConnect.ts)은 이 플러그인이 없는 기존 APK에서도 동작해야 하므로, 등록 여부를
  * 먼저 확인하고 없으면 "앱 업데이트 필요"로 안내한다.
@@ -51,6 +55,7 @@ import kotlinx.coroutines.sync.withPermit
 class HealthConnectPlugin : Plugin() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val routeContract = ExerciseRouteRequestContract()
 
     override fun handleOnDestroy() {
         scope.cancel()
@@ -69,6 +74,7 @@ class HealthConnectPlugin : Plugin() {
         val result = JSObject()
         result.put("status", status())
         result.put("sdkInt", Build.VERSION.SDK_INT)
+        result.put("exerciseRouteImport", status() == STATUS_AVAILABLE)
         call.resolve(result)
     }
 
@@ -224,6 +230,74 @@ class HealthConnectPlugin : Plugin() {
                 call.reject("read_failed", e)
             }
         }
+    }
+
+    @PluginMethod
+    fun requestExerciseRoute(call: PluginCall) {
+        val id = call.getString("id")
+        if (id.isNullOrBlank() || status() != STATUS_AVAILABLE) {
+            call.resolve(JSObject())
+            return
+        }
+        scope.launch {
+            try {
+                val session = client().readRecord(ExerciseSessionRecord::class, id).record
+                if (session.exerciseType !in RUNNING_TYPES ||
+                    session.metadata.dataOrigin.packageName != call.getString("packageName") ||
+                    session.startTime != parseInstant(call.getString("startTime")) ||
+                    session.endTime != parseInstant(call.getString("endTime"))) {
+                    call.resolve(JSObject())
+                    return@launch
+                }
+                when (val result = session.exerciseRouteResult) {
+                    is ExerciseRouteResult.Data -> resolveRoute(call, result.exerciseRoute)
+                    is ExerciseRouteResult.ConsentRequired -> withContext(Dispatchers.Main) {
+                        startActivityForResult(call, routeContract.createIntent(context, id), "onExerciseRouteResult")
+                    }
+                    else -> call.resolve(JSObject())
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                call.resolve(JSObject())
+            }
+        }
+    }
+
+    @ActivityCallback
+    fun onExerciseRouteResult(call: PluginCall?, result: ActivityResult) {
+        if (call == null) return
+        val route = runCatching { routeContract.parseResult(result.resultCode, result.data) }.getOrNull()
+        resolveRoute(call, route)
+    }
+
+    private fun resolveRoute(call: PluginCall, route: ExerciseRoute?) {
+        val response = JSObject()
+        val start = parseInstant(call.getString("startTime"))
+        val end = parseInstant(call.getString("endTime"))
+        val locations = route?.route
+        if (start != null && end != null && locations != null && locations.size in 2..5000) {
+            val path = JSArray()
+            var previous = -1L
+            for (point in locations.sortedBy { it.time }) {
+                if (!validRouteCoordinates(point.latitude, point.longitude) ||
+                    point.time.isBefore(start) || point.time.isAfter(end)) {
+                    call.resolve(response)
+                    return
+                }
+                val time = Duration.between(start, point.time).toMillis()
+                if (!validRouteTime(time.toDouble())) {
+                    call.resolve(response)
+                    return
+                }
+                if (time <= previous) continue
+                val item = JSObject().put("lat", point.latitude).put("lng", point.longitude).put("t", time)
+                path.put(item)
+                previous = time
+            }
+            if (path.length() >= 2) response.put("path", path)
+        }
+        call.resolve(response)
     }
 
     private suspend fun readSessions(

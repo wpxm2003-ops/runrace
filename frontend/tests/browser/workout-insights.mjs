@@ -16,11 +16,11 @@ const step = 0.00017;
 const points = 200;
 const prefix = "runrace_route_insights_v1:";
 const copy = {
-  en: ["Ghost replay", "Pace by segment", "Neighborhood exploration", "Km Splits", "Show splits"],
-  ko: ["고스트 리플레이", "구간별 페이스", "동네 탐험 지도", "구간 기록", "펼치기"],
-  ja: ["ゴーストリプレイ", "区間ペース", "近所の探索マップ", "区間記録", "展開する"],
-  es: ["Repetición fantasma", "Ritmo por tramo", "Mapa de exploración del barrio", "Segmentos", "Ver segmentos"],
-  zh: ["幽灵回放", "分段配速", "街区探索地图", "分段记录", "展开"],
+  en: ["Ghost replay", "Neighborhood exploration", "Km Splits", "Show splits"],
+  ko: ["고스트 리플레이", "동네 탐험 지도", "구간 기록", "펼치기"],
+  ja: ["ゴーストリプレイ", "近所の探索マップ", "区間記録", "展開する"],
+  es: ["Repetición fantasma", "Mapa de exploración del barrio", "Segmentos", "Ver segmentos"],
+  zh: ["幽灵回放", "街区探索地图", "分段记录", "展开"],
 };
 
 async function record({ page, go }, day, { reverse = false, varied = false, pause = false, lng = longitude } = {}) {
@@ -114,7 +114,7 @@ test("GPS saves, active-time replay, private exploration and original splits in 
   const panel = page.getByTestId("workout-insights");
   const replay = panel.getByRole("button", { name: "Ghost replay" });
   const explore = page.getByTestId("exploration-card");
-  const openExplore = () => explore.getByRole("button", { name: copy.en[2] }).tap();
+  const openExplore = () => explore.getByRole("button", { name: copy.en[1] }).tap();
 
   const { id: first } = await record(mobile, 26);
   await replay.tap();
@@ -163,7 +163,8 @@ test("GPS saves, active-time replay, private exploration and original splits in 
   await expect(explore.locator("dd").last()).toHaveText("0");
   await explore.getByRole("button", { name: "Pan north" }).tap();
   await explore.getByRole("button", { name: "Pan south" }).tap();
-  await explore.getByRole("combobox").selectOption(String(first));
+  await explore.getByTestId("exploration-workout").tap();
+  await explore.getByRole("option").last().tap();
   await capture(explore, "03-exploration-en-360.png");
   const recordsAfter = await measure(page, requests);
   assert.deepEqual(recordsAfter, { ...recordsEntry, appApi: recordsEntry.appApi + 1 },
@@ -219,7 +220,7 @@ test("GPS saves, active-time replay, private exploration and original splits in 
   }
   writeFileSync(resolve(artifacts, "network.json"), JSON.stringify({ detailEntry, detailAfter, recordsEntry, recordsAfter, comparison }, null, 2));
 
-  for (const [locale, [replayTitle, paceTitle, exploreTitle, splitsTitle, showSplits]] of Object.entries(copy)) {
+  for (const [locale, [replayTitle, exploreTitle, splitsTitle, showSplits]] of Object.entries(copy)) {
     for (const width of [320, 412]) {
       const localized = await fixture(browser, width, locale, time, { notify: false, unit: width === 320 ? "mi" : "km" });
       try {
@@ -232,7 +233,6 @@ test("GPS saves, active-time replay, private exploration and original splits in 
         await expect(local.getByTestId("local-replay").locator("circle")).toHaveCount(2);
         await checkLayout(local, panels);
         if (width === 320) await capture(panels, `replay-${locale}-320.png`);
-        await expect(local.getByRole("button", { name: paceTitle, exact: true })).toHaveCount(0);
         await expect(local.getByTestId("local-pace")).toHaveCount(0);
         const title = local.getByText(splitsTitle, { exact: true });
         await expect(title).toHaveCount(1);

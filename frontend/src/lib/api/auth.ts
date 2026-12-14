@@ -44,6 +44,7 @@ export function updatePreferences(
 
 export async function deleteAccount(user: User): Promise<void> {
   await apiFetch<void>("/api/me", { method: "DELETE", user });
+  try { localStorage.removeItem(`runrace.runBadges.${user.uid}`); } catch { /* Storage can be disabled. */ }
   setWorkoutInsightsOwner(null, user.uid);
   clearAccessToken();
 }

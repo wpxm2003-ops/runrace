@@ -126,6 +126,7 @@ class WorkoutImportServiceTest {
     public Long getId() { return id; }
     public String getExternalApp() { return externalApp; }
     public String getExternalId() { return externalId; }
+    public boolean getNeedsRoute() { return false; }
   }
 
   private static OffsetDateTime hoursAgo(int hours) {

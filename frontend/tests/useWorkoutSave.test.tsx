@@ -18,9 +18,15 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   report: vi.fn(),
   toast: vi.fn(),
+  receiveBadges: vi.fn(),
+  acknowledgeBadges: vi.fn(),
 }));
 vi.mock("@/lib/api/workouts", () => ({ createWorkout: mocks.create }));
-vi.mock("@/lib/api/personalRunning", () => ({ claimRunBadges: vi.fn(async () => []) }));
+vi.mock("@/lib/api/personalRunning", async (original) => ({
+  ...await original<typeof import("@/lib/api/personalRunning")>(),
+  claimRunBadges: mocks.receiveBadges,
+  acknowledgeRunBadges: mocks.acknowledgeBadges,
+}));
 vi.mock("@/lib/api/training", () => ({ logNsmSession: mocks.log }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn(), distanceBucket: vi.fn() }));
 vi.mock("@/lib/nativeNav", () => ({ nativeNavigate: mocks.navigate }));
@@ -53,6 +59,8 @@ const pending: PendingWorkoutSave = {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.receiveBadges.mockResolvedValue([]);
+  mocks.acknowledgeBadges.mockResolvedValue(undefined);
   localStorage.clear();
 });
 afterEach(cleanup);

@@ -39,6 +39,8 @@ import org.springframework.web.bind.annotation.RestController;
 class PersonalRunBrowserPostgresTest {
   private static final UUID RUNNER = UUID.fromString("3bddbae0-d529-48f4-86c9-54ff2941124d");
   private static final UUID OTHER = UUID.fromString("81247717-b1c2-4b68-9b06-bb9117aacc44");
+  private static final UUID HISTORY = UUID.fromString("b909edc3-d72b-485b-a59c-371f12759291");
+  private static final UUID IMPORTER = UUID.fromString("444345f5-85d3-4cf9-9337-e57d2e95c2fa");
 
   @Test
   void runsInMobileBrowserAgainstSpringAndPostgres() throws Exception {
@@ -48,6 +50,11 @@ class PersonalRunBrowserPostgresTest {
   @Test
   void runsLocalRouteInsightsInMobileBrowser() throws Exception {
     runIsolatedBrowser("workout-insights", false);
+  }
+
+  @Test
+  void runsExplorationAndGrowthInMobileBrowser() throws Exception {
+    runIsolatedBrowser("workout-exploration", false);
   }
 
   private void runIsolatedBrowser(String suite, boolean verifyReturnRun) throws Exception {
@@ -79,6 +86,23 @@ class PersonalRunBrowserPostgresTest {
       var jdbc = app.getBean(JdbcTemplate.class);
       insertRunner(jdbc, RUNNER, "browser-runner", "Asia/Kolkata", true);
       insertRunner(jdbc, OTHER, "browser-other", "Asia/Seoul", false);
+      if (suite.equals("workout-exploration")) {
+        seedExploration(jdbc);
+        insertRunner(jdbc, IMPORTER, "browser-importer", "Asia/Seoul", false);
+      }
+      jdbc.execute("""
+          create table fixture_workout_clock (current_time_value timestamptz not null);
+          insert into fixture_workout_clock values ('2026-10-26T12:00:00Z');
+          create function fixture_set_workout_save_time() returns trigger language plpgsql as $$
+          begin
+            select current_time_value into new.created_at from fixture_workout_clock;
+            return new;
+          end;
+          $$;
+          create trigger fixture_set_workout_save_time before insert on workout_session
+          for each row when (new.workout_type = 'GPS')
+          execute function fixture_set_workout_save_time();
+          """);
       jdbc.update("""
           insert into device_token (user_id, platform, fcm_token) values (?, 'web-test', 'isolated-fcm-token')
           """, RUNNER);
@@ -90,9 +114,11 @@ class PersonalRunBrowserPostgresTest {
       node.environment().put("RUNRACE_BROWSER_API", "http://127.0.0.1:" + port);
       node.environment().put("RUNRACE_BROWSER_JWT", jwt.issue(new AuthPrincipal(RUNNER, "browser-runner")));
       node.environment().put("RUNRACE_BROWSER_OTHER_JWT", jwt.issue(new AuthPrincipal(OTHER, "browser-other")));
+      node.environment().put("RUNRACE_EXPLORATION_JWT", jwt.issue(new AuthPrincipal(HISTORY, "browser-history")));
+      node.environment().put("RUNRACE_IMPORT_JWT", jwt.issue(new AuthPrincipal(IMPORTER, "browser-importer")));
       var browser = node.start();
       try {
-        assertTrue(browser.waitFor(4, TimeUnit.MINUTES), "Mobile browser did not finish");
+        assertTrue(browser.waitFor(5, TimeUnit.MINUTES), "Mobile browser did not finish");
         assertEquals(0, browser.exitValue(), () -> {
           try {
             return Files.readString(log) + "\nPlanner rows: " + jdbc.queryForList(
@@ -111,10 +137,32 @@ class PersonalRunBrowserPostgresTest {
             """, Long.class, RUNNER));
           assertEquals(2L, jdbc.queryForObject("select count(*) from personal_run_badge_view where user_id = ?", Long.class, RUNNER));
         }
+        if (suite.equals("workout-exploration")) {
+          assertEquals(0L, jdbc.queryForObject("""
+              select count(*) from workout_session where user_id = ? and imported_route_json is not null
+              """, Long.class, IMPORTER));
+        }
       } finally {
         if (browser.isAlive()) browser.destroyForcibly();
       }
     }
+  }
+
+  private static void seedExploration(JdbcTemplate jdbc) {
+    insertRunner(jdbc, HISTORY, "browser-history", "Asia/Seoul", false);
+    jdbc.update("""
+        insert into workout_session(user_id, started_at, started_at_local, ended_at, created_at,
+          duration_sec, distance_m, calories, path_json, workout_type, external_source, imported_at)
+        select ?, started, started at time zone 'Asia/Seoul', started + interval '15 minutes', started + interval '16 minutes',
+          900, 2500, 70,
+          jsonb_build_array(jsonb_build_object('lat', lane + 0.0002, 'lng', -137.2225, 't', 0),
+            jsonb_build_object('lat', lane + 0.0008, 'lng', -137.2225, 't', 10000)),
+          case when n = 0 then 'IMPORTED' else 'GPS' end,
+          case when n = 0 then 'HEALTH_CONNECT' end, case when n = 0 then started end
+        from generate_series(0, 132) n
+        cross join lateral (select '2020-01-01T03:00:00Z'::timestamptz + n * interval '1 day' as started,
+          case when n < 2 then 0.435 when n = 132 then 0.725 else 0.125 end lane) fixture
+        """, HISTORY);
   }
 
   private static void insertRunner(JdbcTemplate jdbc, UUID id, String uid, String zone, boolean enabled) {
@@ -132,8 +180,8 @@ class PersonalRunBrowserPostgresTest {
     @Bean @Primary ImageUploadService noExternalUploads() { return mock(ImageUploadService.class); }
 
     @Bean
-    TestControls testControls(TestTime time, CapturePush push, PersonalRunReminder reminder) {
-      return new TestControls(time, push, reminder);
+    TestControls testControls(TestTime time, CapturePush push, PersonalRunReminder reminder, JdbcTemplate jdbc) {
+      return new TestControls(time, push, reminder, jdbc);
     }
   }
 
@@ -154,10 +202,12 @@ class PersonalRunBrowserPostgresTest {
 
   @RestController
   @TestComponent
-  record TestControls(TestTime time, CapturePush push, PersonalRunReminder reminder) {
+  record TestControls(TestTime time, CapturePush push, PersonalRunReminder reminder, JdbcTemplate jdbc) {
     @PostMapping("/__runrace-test/time")
     void setTime(@RequestBody Map<String, String> body) {
-      time.current = OffsetDateTime.parse(body.get("now"));
+      OffsetDateTime instant = OffsetDateTime.parse(body.get("now"));
+      jdbc.update("update fixture_workout_clock set current_time_value = ?", instant);
+      time.current = instant;
     }
 
     @PostMapping("/__runrace-test/tick")

@@ -24,6 +24,14 @@ export function local(command, cwd = ROOT) {
   execSync(command, { cwd, stdio: "inherit" });
 }
 
+export function verifyDeploymentCompatibility() {
+  const pgBin = process.env.RUNRACE_VALIDATION_PG_BIN;
+  execFileSync(process.execPath, [
+    path.join(ROOT, "scripts/test-backend-postgres.mjs"),
+    "--all", "--browser", ...(pgBin ? ["--pg-bin", pgBin] : []),
+  ], { cwd: ROOT, stdio: "inherit" });
+}
+
 export function remote(script, args, privileged = false) {
   if (args.some((arg) => !/^[A-Za-z0-9/._-]+$/.test(arg))) {
     throw new Error("Unsafe remote argument");

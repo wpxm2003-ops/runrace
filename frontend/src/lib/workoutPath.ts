@@ -1,4 +1,5 @@
 import type { LatLng } from "./workoutSessionModels";
+import { ROUTE_GAP_METERS } from "./routePoint";
 
 const MIN_MOVE_METERS = 4;
 const EARTH_RADIUS_M = 6_371_000;
@@ -24,7 +25,7 @@ export function haversineMeters(a: LatLng, b: LatLng): number {
   const lat2 = toRad(b.lat);
   const h = Math.sin(dLat / 2) ** 2
     + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
-  return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(h));
+  return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(Math.min(1, h)));
 }
 
 /**
@@ -33,7 +34,7 @@ export function haversineMeters(a: LatLng, b: LatLng): number {
  * 4m마다 쌓인다. 거리를 인정하는 최고 속도(약 5.8m/s, 넘으면 안티치트 차단)로도 120m를 벌리려면
  * 20초 넘게 위치가 끊겨야 하므로, 정상 러닝의 연속 점은 이 값에 닿지 않는다.
  */
-const MAP_GAP_THRESHOLD_M = 120;
+const MAP_GAP_THRESHOLD_M = ROUTE_GAP_METERS;
 
 export function isPathBreak(previous: LatLng, current: LatLng, threshold = MAP_GAP_THRESHOLD_M) {
   return current.breakBefore === true || haversineMeters(previous, current) > threshold;

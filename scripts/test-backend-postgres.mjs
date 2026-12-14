@@ -9,9 +9,10 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const { values } = parseArgs({
-  options: { "pg-bin": { type: "string" }, all: { type: "boolean" } },
+  options: { "pg-bin": { type: "string" }, all: { type: "boolean" }, browser: { type: "boolean" } },
 });
 const backend = fileURLToPath(new URL("../backend/", import.meta.url));
+const frontend = fileURLToPath(new URL("../frontend/", import.meta.url));
 const windows = process.platform === "win32";
 const user = "runrace_it";
 const password = randomBytes(24).toString("hex");
@@ -100,6 +101,7 @@ function mavenTest(port) {
     RUNRACE_IT_DB_USER: user,
     RUNRACE_IT_DB_PASSWORD: password,
   };
+  if (values.browser) env.RUNRACE_BROWSER_DB_URL = env.RUNRACE_IT_DB_URL;
   return new Promise((resolve, reject) => {
     const maven = spawn(program, commandArgs, { cwd: backend, env, stdio: "inherit", windowsHide: true });
     maven.on("error", reject);
@@ -111,6 +113,30 @@ function mavenTest(port) {
 }
 
 try {
+  if (values.browser) {
+    const [program, ...args] = windows ? ["cmd.exe", "/d", "/c", "npm", "run", "build"] : ["npm", "run", "build"];
+    const files = ["public/firebase/init.json", "public/__/firebase/init.json"]
+      .map((file) => path.join(frontend, file))
+      .map((file) => [file, existsSync(file) ? readFileSync(file) : null]);
+    try {
+      command(program, args, { cwd: frontend, stdio: "inherit", env: {
+        ...process.env,
+        NEXT_PUBLIC_FIREBASE_API_KEY: "runrace-browser-fixture",
+        NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: "fixture.invalid",
+        NEXT_PUBLIC_FIREBASE_PROJECT_ID: "runrace-fixture",
+        NEXT_PUBLIC_FIREBASE_APP_ID: "1:1000000000:web:abcdef",
+        NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: "1000000000",
+        NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN: "pk.synthetic-test",
+        NEXT_PUBLIC_API_BASE_URL: "",
+      } });
+    } finally {
+      for (const [file, previous] of files) {
+        if (!existsSync(file) || !readFileSync(file, "utf8").includes('"apiKey": "runrace-browser-fixture"')) continue;
+        if (previous) writeFileSync(file, previous);
+        else rmSync(file);
+      }
+    }
+  }
   const port = await (values["pg-bin"] ? startLocalPostgres(values["pg-bin"]) : startDockerPostgres());
   await mavenTest(port);
 } catch (error) {

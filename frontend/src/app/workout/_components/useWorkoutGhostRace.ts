@@ -6,7 +6,7 @@ import type { GhostSelection } from "@/app/workout/_components/GhostPicker";
 import { fetchWorkout } from "@/lib/api";
 import { track } from "@/lib/analytics";
 import {
-  ensureGhostTimestamps,
+  playableGhostPath,
   MIN_GHOST_CANDIDATE_M,
   ghostDistanceAtElapsed,
   ghostTotalDurationMs,
@@ -33,6 +33,7 @@ export function useWorkoutGhostRace(
   const [pickerOpen, setPickerOpen] = useState(false);
   const [loadingSuggestion, setLoadingSuggestion] = useState(false);
   const selectionVersionRef = useRef(0);
+  const manualOwner = useRef<string | undefined>(undefined);
   const currentRef = useRef({ uid: user?.uid, status: session.status });
   currentRef.current = { uid: user?.uid, status: session.status };
   const ghost = useMemo(() => {
@@ -44,6 +45,7 @@ export function useWorkoutGhostRace(
     if (!user) return;
     const url = new URL(window.location.href);
     const incomingSuggestion = currentRef.current.status === "idle" && url.searchParams.get("ghost") === "recommend";
+    if (manualOwner.current === user.uid) return;
     if (incomingSuggestion && suggestedGhost === undefined) return;
     const suggestedId = incomingSuggestion ? suggestedGhost : null;
     if (incomingSuggestion && suggestedId == null) {
@@ -63,8 +65,8 @@ export function useWorkoutGhostRace(
           window.history.replaceState(null, "", url);
           if (currentRef.current.status !== "idle") return;
         }
-        const path = ensureGhostTimestamps(detail.path, detail.durationSec);
-        if (detail.workoutType !== "GPS" || detail.distanceM < MIN_GHOST_CANDIDATE_M || ghostTotalDurationMs(path) <= 0) return;
+        const path = playableGhostPath(detail.path, detail.durationSec);
+        if (detail.workoutType !== "GPS" || !Number.isFinite(detail.distanceM) || detail.distanceM < MIN_GHOST_CANDIDATE_M || !path) return;
         if (suggestedId != null) saveGhostSelection(detail.id);
         setSelection({
           ownerUid: user.uid,
@@ -96,6 +98,7 @@ export function useWorkoutGhostRace(
 
   function select(next: GhostSelection) {
     if (!user) return;
+    manualOwner.current = user.uid;
     selectionVersionRef.current++;
     setSelection({ ownerUid: user.uid, ghost: next });
     saveGhostSelection(next.id);
@@ -111,14 +114,15 @@ export function useWorkoutGhostRace(
       const detail = await fetchWorkout(id, user);
       if (currentRef.current.uid !== user.uid || currentRef.current.status !== "idle"
         || version !== selectionVersionRef.current) return;
-      const path = ensureGhostTimestamps(detail.path, detail.durationSec);
-      if (detail.workoutType === "GPS" && detail.distanceM >= MIN_GHOST_CANDIDATE_M && ghostTotalDurationMs(path) > 0) {
+      const path = playableGhostPath(detail.path, detail.durationSec);
+      if (detail.workoutType === "GPS" && Number.isFinite(detail.distanceM) && detail.distanceM >= MIN_GHOST_CANDIDATE_M && path) {
         select({ id: detail.id, distanceM: detail.distanceM, label: "", path });
       } else {
         setPickerOpen(true);
       }
     } catch {
-      if (currentRef.current.uid === user.uid && currentRef.current.status === "idle") setPickerOpen(true);
+      if (currentRef.current.uid === user.uid && currentRef.current.status === "idle"
+        && version === selectionVersionRef.current) setPickerOpen(true);
     } finally {
       setLoadingSuggestion(false);
     }
@@ -127,6 +131,7 @@ export function useWorkoutGhostRace(
   return {
     ghost,
     clear: () => {
+      manualOwner.current = user?.uid;
       selectionVersionRef.current++;
       setSelection(null);
       clearGhostSelection();

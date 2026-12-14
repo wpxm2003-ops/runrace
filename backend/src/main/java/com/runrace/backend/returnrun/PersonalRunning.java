@@ -28,11 +28,15 @@ final class PersonalRunning {
   }
 
   static List<Badge> badges(List<Run> runs, Challenge challenge, int bestGoalWeeks) {
+    return badges(runs.size(), runs.stream().mapToLong(Run::distanceM).sum(), challenge, bestGoalWeeks);
+  }
+
+  static List<Badge> badges(long runs, long distance, Challenge challenge, int bestGoalWeeks) {
     List<Badge> badges = new ArrayList<>();
-    if (!runs.isEmpty()) badges.add(Badge.FIRST_RUN);
+    if (runs > 0) badges.add(Badge.FIRST_RUN);
     if (challenge.phase() == Phase.COMPLETE) badges.add(Badge.TWO_IN_SEVEN);
-    if (runs.size() >= 3) badges.add(Badge.THREE_RUNS);
-    if (runs.stream().mapToLong(Run::distanceM).sum() >= 10_000) badges.add(Badge.TEN_KILOMETERS);
+    if (runs >= 3) badges.add(Badge.THREE_RUNS);
+    if (distance >= 10_000) badges.add(Badge.TEN_KILOMETERS);
     if (bestGoalWeeks >= 2) badges.add(Badge.TWO_GOAL_WEEKS);
     return badges;
   }

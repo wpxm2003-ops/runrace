@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, type KeyboardEvent } from "react";
 import { BottomSheet } from "./BottomSheet";
 import { SheetHeader } from "./SheetHeader";
 import { useLocale } from "@/lib/i18n";
@@ -37,6 +38,7 @@ export function SelectSheet({
   onClose,
   zIndexClass,
   panelClassName,
+  focusSelection = false,
 }: {
   title?: string;
   value: string;
@@ -45,21 +47,51 @@ export function SelectSheet({
   onClose: () => void;
   zIndexClass?: string;
   panelClassName: string;
+  focusSelection?: boolean;
 }) {
   const { t } = useLocale();
+  const selectedButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focusSelection) selectedButton.current?.focus();
+  }, [focusSelection]);
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onClose();
+      return;
+    }
+    if (event.key === "Tab") {
+      const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
+      const edge = event.shiftKey ? buttons.at(0) : buttons.at(-1);
+      if (document.activeElement !== edge) return;
+      event.preventDefault();
+      (event.shiftKey ? buttons.at(-1) : buttons.at(0))?.focus();
+    }
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    const choices = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+    const selected = choices.findIndex((button) => button === document.activeElement);
+    if (selected < 0) return;
+    event.preventDefault();
+    const target = event.key === "Home" ? 0 : event.key === "End" ? choices.length - 1
+      : Math.max(0, Math.min(choices.length - 1, selected + (event.key === "ArrowUp" ? -1 : 1)));
+    choices[target]?.focus();
+  }
 
   return (
-    <BottomSheet onClose={onClose} zIndexClass={zIndexClass} panelClassName={panelClassName}>
+    <BottomSheet onClose={onClose} zIndexClass={zIndexClass} panelClassName={panelClassName}
+      onKeyDown={focusSelection ? onKeyDown : undefined}>
       {title ? (
         <SheetHeader title={title} onClose={onClose} bordered closeLabel={t.close} closeIcon={<CloseIcon />} />
       ) : null}
-      <ul role="listbox" className={title ? "overflow-y-auto py-2" : undefined}>
+      <ul role="listbox" aria-label={title} className={title ? "min-h-0 overflow-y-auto overscroll-contain py-2" : undefined}>
         {options.map((option) => {
           const selected = option.value === value;
           return (
             <li key={option.value}>
               <button
                 type="button"
+                ref={selected ? selectedButton : null}
                 role="option"
                 aria-selected={selected}
                 onClick={() => {
@@ -70,7 +102,7 @@ export function SelectSheet({
                   selected ? "font-semibold text-zinc-900" : "text-zinc-700"
                 } active:bg-zinc-100`}
               >
-                <span>{option.label}</span>
+                <span className="min-w-0 break-words">{option.label}</span>
                 {selected ? <CheckIcon /> : null}
               </button>
             </li>

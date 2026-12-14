@@ -2,10 +2,11 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { ROOT, HOST, PEM, releaseIdentity, local, remote, step } from "./deploy-common.mjs";
+import { ROOT, HOST, PEM, releaseIdentity, local, remote, step, verifyDeploymentCompatibility } from "./deploy-common.mjs";
 
 const frontend = path.join(ROOT, "frontend");
 const { id } = releaseIdentity();
+step("Isolated API and browser compatibility checks", verifyDeploymentCompatibility);
 step("Build", () => local("npm run build", frontend));
 const archive = path.join(frontend, "out.tar.gz");
 step("Archive", () => local("tar -czf out.tar.gz -C out .", frontend));

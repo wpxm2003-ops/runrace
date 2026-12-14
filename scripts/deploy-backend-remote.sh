@@ -59,6 +59,8 @@ git merge --ff-only origin/main
 [[ "$(git rev-parse HEAD)" = "$sha" ]]
 cp "$jar" "$backup"
 git archive "$sha" backend | tar -x -C "$build"
+mkdir -p "$build/backend/src/main/resources"
+printf '%s\n' "$sha" > "$build/backend/src/main/resources/runrace-build-sha.txt"
 (cd "$build/backend" && MAVEN_OPTS=-Xmx512m bash ./mvnw -q package -DskipTests)
 test -s "$build/backend/target/backend-0.0.1-SNAPSHOT.jar"
 cp "$build/backend/target/backend-0.0.1-SNAPSHOT.jar" "$candidate"
@@ -67,6 +69,19 @@ switched=1
 mv -Tf "$jar.next-$id" "$jar"
 sudo systemctl restart runrace
 health
+api=$(curl -fsS --max-time 10 http://127.0.0.1:8081/api/public/release-contract)
+read -r kind api_sha min max features <<< "$api"
+expected_features='personal-running exploration private-imported-routes badge-receipts'
+[[ "$kind" = api && "$api_sha" = "$sha" && "$min" =~ ^[0-9]{1,5}$ &&
+   "$max" =~ ^[0-9]{1,5}$ && "$features" = "$expected_features" ]]
+web_manifest="${RUNRACE_WEB_ROOT:-/var/www/runrace}/runrace-release.txt"
+required=1
+if [[ -e "$web_manifest" ]]; then
+  read -r kind web_sha required digest web_features < "$web_manifest"
+  [[ "$kind" = web && "$web_sha" =~ ^[a-f0-9]{40}$ && "$required" =~ ^[0-9]{1,5}$ &&
+     "$digest" =~ ^[a-f0-9]{64}$ && "$web_features" = "$expected_features" ]]
+fi
+(( 10#$min <= 10#$required && 10#$required <= 10#$max )) || { echo 'Incompatible web and API contracts' >&2; exit 1; }
 printf '%s\n' "$backup" > "$releases/previous"
 echo "Backend release verified: $sha (rollback JAR: $backup)"
 

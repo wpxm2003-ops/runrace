@@ -3,6 +3,27 @@ import {
   creditedSegmentMeters,
   type LatLng,
 } from "./workoutTrack";
+import { hasRouteTime, validRouteCoordinates } from "./routePoint";
+
+export function playableGhostPath(path: LatLng[], durationSec: number): LatLng[] | null {
+  if (!Array.isArray(path) || path.length < 2 || !Number.isFinite(durationSec) || durationSec <= 0) return null;
+  let timed = 0;
+  let moves = false;
+  for (let i = 0; i < path.length; i++) {
+    const point = path[i];
+    const previous = path[i - 1];
+    if (!validRouteCoordinates(point) ||
+        (point.breakBefore != null && typeof point.breakBefore !== "boolean")) return null;
+    if (point.t != null) {
+      if (!hasRouteTime(point) || point.t > durationSec * 1000 + 999 || (previous?.t != null && point.t < previous.t)) return null;
+      timed++;
+    }
+    if (previous && creditedSegmentMeters(previous, point) > 0 &&
+        (point.t == null || previous.t == null || point.t > previous.t)) moves = true;
+  }
+  if (!moves || (timed !== 0 && timed !== path.length)) return null;
+  return ensureGhostTimestamps(path, durationSec);
+}
 
 /** 의미 있는 고스트 레이스 결과로 인정할 최소 공통 주행 거리. */
 const MIN_GHOST_RESULT_OVERLAP_M = 500;

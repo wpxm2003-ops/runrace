@@ -1,7 +1,7 @@
 "use client";
 
 import type { User } from "firebase/auth";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Alert } from "@/app/_components/ui/Alert";
 import { BottomSheet } from "@/app/_components/ui/BottomSheet";
@@ -22,6 +22,9 @@ import {
   type ImportRow,
 } from "@/lib/healthConnectImport";
 import { useLocale } from "@/lib/i18n";
+import { healthConnectRouteText } from "@/lib/i18n/healthConnectRoute";
+import { requestExerciseRoute, supportsExerciseRouteImport } from "@/lib/healthConnect";
+import { currentAuthGeneration, isAuthStale } from "@/lib/accessToken";
 import { useUnit } from "@/lib/UnitContext";
 import { formatDistance, formatPace } from "@/lib/units";
 import { formatClock } from "@/lib/workoutDisplay";
@@ -43,6 +46,7 @@ export function HealthConnectImportSheet({
   onClose,
   onDone,
   onRowsChanged,
+  includeImported = false,
 }: {
   user: User;
   /** Health Connect를 읽기 시작할 시각(배너: 마지막 확인 무렵, 백필: 30일 전). */
@@ -53,8 +57,10 @@ export function HealthConnectImportSheet({
   /** 가져오기를 마쳤을 때(새로 가져온 건수). */
   onDone?: (importedCount: number) => void;
   onRowsChanged?: (rows: ImportRow[]) => void;
+  includeImported?: boolean;
 }) {
   const { t, locale } = useLocale();
+  const routeText = healthConnectRouteText[locale];
   const { unit } = useUnit();
   const [rows, setRows] = useState<ImportRow[] | null>(initialRows ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -64,18 +70,27 @@ export function HealthConnectImportSheet({
   const [choices, setChoices] = useState<Record<string, ConflictChoice>>({});
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const [routesSupported, setRoutesSupported] = useState(false);
+  const [addingRoute, setAddingRoute] = useState(false);
+  const requestingRoute = useRef(false);
+
+  useEffect(() => {
+    if (initialRows) void supportsExerciseRouteImport().then(setRoutesSupported);
+  }, [initialRows]);
 
   const load = useCallback(async () => {
     setLoadError(null);
     try {
-      const loaded = await loadImportRows(user, start);
+      const supported = await supportsExerciseRouteImport();
+      setRoutesSupported(supported);
+      const loaded = await loadImportRows(user, start, includeImported && supported);
       setRows(loaded);
       setSelected(new Set(loaded.filter((r) => r.status === "new").map((r) => r.key)));
     } catch {
       setRows([]);
       setLoadError(t.hc_read_failed);
     }
-  }, [user, start, t.hc_read_failed]);
+  }, [user, start, includeImported, t.hc_read_failed]);
 
   useEffect(() => {
     if (initialRows) return;
@@ -96,11 +111,11 @@ export function HealthConnectImportSheet({
 
   // 가져오는 중엔 시트를 닫지 않는다 — BottomSheet의 백 인터셉터는 닫힐 때까지 남으므로
   // 닫기 콜백을 비워 두면 백을 몇 번 눌러도 시트가 유지된다.
-  const busy = progress != null;
+  const busy = progress != null || addingRoute;
 
   function close() {
     if (busy) return;
-    if (rows) onRowsChanged?.(rows);
+    if (rows) onRowsChanged?.(rows.map((row) => ({ ...row, item: { ...row.item, path: undefined } })));
     onClose();
   }
 
@@ -113,10 +128,44 @@ export function HealthConnectImportSheet({
     });
   }
 
+  async function addRoute(row: ImportRow) {
+    if (busy || requestingRoute.current) return;
+    requestingRoute.current = true;
+    setAddingRoute(true);
+    const generation = currentAuthGeneration();
+    try {
+      const path = await requestExerciseRoute(row.session);
+      if (isAuthStale(generation)) return;
+      if (!path) {
+        toast(routeText.noRoute);
+        return;
+      }
+      const item = { ...row.item, path };
+      if (row.status === "imported") {
+        const result = await importWorkouts([item], user);
+        if (isAuthStale(generation)) return;
+        if (result.imported.length === 0) {
+          toast(routeText.noRoute);
+          return;
+        }
+        toast.success(t.hc_import_done(result.imported.length));
+      }
+      setRows((current) => current?.map((entry) => entry.key === row.key ? { ...entry, item } : entry) ?? null);
+    } catch {
+      if (!isAuthStale(generation)) setImportError(t.hc_import_failed);
+    } finally {
+      requestingRoute.current = false;
+      setAddingRoute(false);
+    }
+  }
+
   async function onImport() {
     if (busy || !rows || (toImport.length === 0 && !canConfirmKeep)) return;
     setImportError(null);
-    const batches = chunk(toImport, IMPORT_BATCH_SIZE);
+    const batches = [
+      ...chunk(toImport.filter((item) => !item.path), IMPORT_BATCH_SIZE),
+      ...chunk(toImport.filter((item) => item.path), 4),
+    ];
     const responses: WorkoutImportResponse[] = [];
     setProgress({ done: 0, total: toImport.length });
     let failed = false;
@@ -169,7 +218,9 @@ export function HealthConnectImportSheet({
       setRows(remaining);
       setChoices((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !conflicts.has(key))));
       // 열린 시트는 오류를 표시할 수 있어야 하므로 빈 목록은 닫을 때 배너에 넘긴다.
-      if (remaining.length > 0) onRowsChanged?.(remaining);
+      if (remaining.length > 0) {
+        onRowsChanged?.(remaining.map((row) => ({ ...row, item: { ...row.item, path: undefined } })));
+      }
       if (failed) setImportError(t.hc_import_failed);
       return;
     }
@@ -212,6 +263,14 @@ export function HealthConnectImportSheet({
     );
   }
 
+  function routeButton(row: ImportRow) {
+    if (!routesSupported || row.session.treadmill) return null;
+    return row.item.path ? <p className="text-xs text-muted">{routeText.ready}</p> : (
+      <button type="button" className="min-h-11 text-left text-xs font-semibold underline"
+        disabled={busy} onClick={() => void addRoute(row)}>{routeText.add}</button>
+    );
+  }
+
   return (
     <BottomSheet
       onClose={close}
@@ -245,6 +304,7 @@ export function HealthConnectImportSheet({
                         />
                         <div className="min-w-0 flex-1">{rowSummary(r)}</div>
                       </label>
+                      {routeButton(r)}
                     </li>
                   ))}
                 </ul>
@@ -294,12 +354,23 @@ export function HealthConnectImportSheet({
                               );
                             })}
                           </div>
+                          {choices[r.key] === "replace" ? routeButton(r) : null}
                           {choices[r.key] === "replace" ? (
                             <p className="mt-2 text-[11px] leading-relaxed text-zinc-500">{t.hc_replace_note}</p>
                           ) : null}
                         </>
                       )}
                     </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+            {rows.some((r) => r.status === "imported") ? (
+              <section className="mt-5">
+                <h3 className="text-xs font-semibold text-muted">{routeText.imported}</h3>
+                <ul className="mt-2 divide-y divide-zinc-100">
+                  {rows.filter((r) => r.status === "imported").map((r) => (
+                    <li key={r.key} className="py-3">{rowSummary(r)}{routeButton(r)}</li>
                   ))}
                 </ul>
               </section>

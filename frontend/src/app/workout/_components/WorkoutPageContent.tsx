@@ -92,7 +92,8 @@ export default function WorkoutPageContent() {
       .slice(0, MAX_RIVAL_GAP_BANNERS);
   }, [liveRivalGaps]);
 
-  const { data: personalRunning, error: personalRunningError } = usePersonalRunning(!active && !celebration ? user ?? null : null);
+  const { data: personalRunning, error: personalRunningError } =
+    usePersonalRunning(!active && !celebration ? user ?? null : null, "WORKOUT");
   const suggestedGhost = personalRunningError ? null : personalRunning?.ghostId;
   const ghostRace = useWorkoutGhostRace(user ?? null, unit, session, suggestedGhost);
   const { ghost, elapsedMs: myElapsedMs, finished: ghostFinished, gapM: ghostGapM } = ghostRace;

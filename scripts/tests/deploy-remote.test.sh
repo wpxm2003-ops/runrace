@@ -3,11 +3,12 @@
 set -Eeuo pipefail
 scripts=$(cd "$(dirname "$0")/.." && pwd)
 root=$(mktemp -d /tmp/runrace-deploy-tests-XXXXXX)
-trap '[[ "$root" = /tmp/runrace-deploy-tests-* ]] && rm -rf -- "$root"' EXIT
+trap 'code=$?; if ((code != 0)) && [[ -f "$root/output" ]]; then cat "$root/output" >&2; fi
+      [[ "$root" = /tmp/runrace-deploy-tests-* ]] && rm -rf -- "$root"' EXIT
 mkdir "$root/bin"
 cp "$scripts/tests/fixtures/command.sh" "$root/bin/command"
 chmod +x "$root/bin/command"
-for name in curl nginx sudo systemctl sleep restorecon; do ln -s command "$root/bin/$name"; done
+for name in curl nginx sudo systemctl sleep restorecon df; do ln -s command "$root/bin/$name"; done
 export PATH="$root/bin:$PATH"
 export TEST_LOG="$root/commands.log"
 export TEST_FAIL=none
@@ -20,13 +21,16 @@ expect_failure() {
 web_fixture() {
   local dir=$1
   mkdir -p "$dir/runrace/_next/static" "$dir/new/_next/static"
-  for file in index workout training login; do
+  mkdir -p "$dir/runrace/workouts" "$dir/new/workouts"
+  for file in index workout training login records workouts/view; do
     printf 'old-%s' "$file" > "$dir/runrace/$file.html"
     printf 'new-%s' "$file" > "$dir/new/$file.html"
   done
   printf old > "$dir/runrace/_next/static/old.js"
   printf new > "$dir/new/_next/static/new.js"
   export RUNRACE_WEB_ROOT="$dir/runrace"
+  export TEST_API_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  printf 'web %s 2 %064d personal-running exploration private-imported-routes badge-receipts\n' "$TEST_API_SHA" 0 > "$dir/new/runrace-release.txt"
   tar -czf "$dir/site.tar.gz" -C "$dir/new" .
   archive="$dir/site.tar.gz"
   cp "$archive" "$dir/upload.tar.gz"
@@ -44,6 +48,14 @@ checksum=$(sha256sum "$archive" | cut -d' ' -f1)
 expect_failure bash "$scripts/deploy-web-remote.sh" "$id" "$archive" "$checksum"
 [[ ! -L "$RUNRACE_WEB_ROOT" ]]
 pass 'missing route refuses activation'
+
+web_fixture "$root/incompatible"
+export TEST_API_MAX=1
+expect_failure bash "$scripts/deploy-web-remote.sh" "$id" "$archive" "$checksum"
+[[ ! -L "$RUNRACE_WEB_ROOT" ]]
+grep -q 'Incompatible web and API' "$root/output"
+unset TEST_API_MAX
+pass 'new web refuses an incompatible existing API'
 
 web_fixture "$root/nginx-failure"
 export TEST_FAIL=nginx
@@ -104,6 +116,8 @@ backend_fixture() {
   git clone -q --bare "$RUNRACE_REPO" "$dir/origin.git"
   git -C "$RUNRACE_REPO" remote add origin "$dir/origin.git"
   sha=$(git -C "$RUNRACE_REPO" rev-parse HEAD)
+  export TEST_API_SHA="$sha"
+  export RUNRACE_WEB_ROOT="$dir/previous-web"
   mkdir -p "$RUNRACE_REPO/backend/target"
   printf old-jar > "$RUNRACE_REPO/backend/target/backend-0.0.1-SNAPSHOT.jar"
   : > "$TEST_LOG"

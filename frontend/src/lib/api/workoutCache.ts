@@ -5,6 +5,7 @@ import { appMutate, getAppCacheKeys } from "@/lib/swrMutate";
 export function invalidateSavedWorkouts(uid: string, removedIds: readonly number[] = []) {
   const yearPrefix = unstable_serialize(["workouts", uid]);
   const rangePrefix = unstable_serialize(["workouts", "range", uid]);
+  const runningPrefix = unstable_serialize(["personal-running", uid]);
   const keys = new Set([
     unstable_serialize(["workouts", "summary", uid]),
     unstable_serialize(["personal-bests", uid]),
@@ -17,7 +18,7 @@ export function invalidateSavedWorkouts(uid: string, removedIds: readonly number
     // Restored entries may not have mounted yet, so match their serialized keys too.
     if (
       (key.startsWith(yearPrefix) && /^-?\d+,$/.test(key.slice(yearPrefix.length))) ||
-      key.startsWith(rangePrefix)
+      key.startsWith(rangePrefix) || key.startsWith(runningPrefix)
     ) {
       keys.add(key);
     }

@@ -177,6 +177,7 @@ export type WorkoutShare = {
 
 export type WorkoutImportItem = {
   externalId: string;
+  path?: { lat: number; lng: number; t?: number; breakBefore?: boolean }[];
   externalApp: string;
   startedAt: string;
   /** 시작 시각의 기기 벽시계(타임존 없음). */

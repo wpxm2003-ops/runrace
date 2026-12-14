@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, t
 import type { User } from "firebase/auth";
 import { toast } from "sonner";
 import { createWorkout } from "@/lib/api/workouts";
-import { claimRunBadges, type RunBadge } from "@/lib/api/personalRunning";
+import { acknowledgeRunBadges, claimRunBadges, newBadgesForDisplay, type RunBadge } from "@/lib/api/personalRunning";
 import { logNsmSession } from "@/lib/api/training";
 import type { Achievement, PersonalBest } from "@/lib/api/types";
 import { ApiError, apiErrorCode, isRetryableApiError, StaleAuthError } from "@/lib/api/apiError";
@@ -95,7 +95,7 @@ export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError,
             ));
           }, 3, 3000, isRetryableApiError);
           // 이 쓰기가 막혀도 이전 대기열 항목은 남는다. 운동 API는 같은 clientWorkoutId를 멱등 처리한다.
-          if (nsmLog) savePendingWorkoutSave({ ...pending, savedWorkout });
+          savePendingWorkoutSave({ ...pending, savedWorkout });
           const distanceKm = snapshot.distanceM / 1000;
           void track("running_end", {
             distance_km: Math.round(distanceKm * 100) / 100,
@@ -129,6 +129,12 @@ export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError,
             }
           }
         }
+        const personalRun = !workoutRemoved && snapshot.distanceM >= 300;
+        const earned = personalRun ? await withRetry(() => {
+          if (currentUserUidRef.current !== ownerUid) throw new StaleAuthError();
+          return withSaveTimeout((signal) => claimRunBadges(user, id, signal));
+        }, 3, 1000, isRetryableApiError) : [];
+        if (!mountedRef.current || currentUserUidRef.current !== ownerUid) return;
         clearPendingWorkoutSave(ownerUid, snapshot.clientWorkoutId);
         if (mountedRef.current && currentUserUidRef.current === ownerUid) {
           // 첫 운동 저장 — 알림 사전 설명은 기록 화면을 벗어난 뒤(축하 모달 이후) 뜬다.
@@ -143,7 +149,6 @@ export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError,
           if (workoutRemoved) {
             nativeNavigate("/records");
           } else if (show || snapshot.distanceM >= 300) {
-            const personalRun = snapshot.distanceM >= 300;
             setCelebration({
               ownerUid,
               recordId: id,
@@ -153,12 +158,11 @@ export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError,
               ghostLabel,
               showNsmCta,
               personalRun,
+              earned: earned?.length ? newBadgesForDisplay(ownerUid, earned) : [],
             });
-            if (personalRun) {
-              void withSaveTimeout((signal) => claimRunBadges(user, id, signal)).then((earned) => {
-                if (!mountedRef.current || currentUserUidRef.current !== ownerUid) return;
-                setCelebration((current) => current?.recordId === id ? { ...current, earned } : current);
-              }).catch(() => undefined);
+            if (earned?.length) {
+              void withRetry(() => withSaveTimeout((signal) => acknowledgeRunBadges(user, id, signal)),
+                3, 1000, isRetryableApiError).catch(() => undefined);
             }
           } else {
             nativeNavigate(`/workouts/${id}`);

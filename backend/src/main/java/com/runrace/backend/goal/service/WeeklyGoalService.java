@@ -50,7 +50,10 @@ public class WeeklyGoalService {
   }
 
   WeeklyGoalResponse status(UUID userId, Instant now) {
-    LocalDate today = todayFor(userId, now);
+    return status(userId, todayFor(userId, now));
+  }
+
+  public WeeklyGoalResponse status(UUID userId, LocalDate today) {
     WeekWindow week = WeekWindow.containing(today);
     WeeklyGoal goal = weeklyGoalRepository.findById(userId).orElse(null);
     PeriodTotals totals = weeklyGoalRepository.sumBetween(userId, week.from(), week.to());

@@ -1,0 +1,8 @@
+latitude	longitude	elapsed_ms	coordinates_valid	time_valid
+37.5	127	0	true	true
+90	-180	1234	true	true
+-90	180	9007199254740991	true	true
+90.0001	127	-1	false	false
+37.5	180.001	0.5	false	false
+NaN	127	NaN	false	false
+37.5	-137.2225	9007199254740992	true	false

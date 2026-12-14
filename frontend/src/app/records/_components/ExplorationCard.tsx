@@ -1,8 +1,9 @@
 "use client";
 
 import type { User } from "firebase/auth";
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { InsightLegend } from "@/app/_components/InsightLegend";
+import { SelectSheet } from "@/app/_components/ui/SelectSheet";
 import type { WorkoutExploration } from "@/lib/api/workouts";
 import { useLocale } from "@/lib/i18n";
 import { workoutInsightsCopy } from "@/lib/i18n/workoutInsightsCopy";
@@ -41,6 +42,8 @@ const ExplorationMap = memo(function ExplorationMap({ data }: { data: WorkoutExp
   const [focus, setFocus] = useState<number | null>(null);
   const [view, setView] = useState<{ anchor: string; row: number; col: number }>();
   const [jump, setJump] = useState(-1);
+  const [picker, setPicker] = useState<"range" | "workout" | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const currentIndex = Math.max(0, workouts.findIndex(({ id }) => id === focus));
   const current = workouts[currentIndex];
   const activeGroup = Math.floor(currentIndex / WORKOUTS_PER_GROUP);
@@ -55,9 +58,21 @@ const ExplorationMap = memo(function ExplorationMap({ data }: { data: WorkoutExp
     const start = index * WORKOUTS_PER_GROUP;
     return workouts.slice(start, start + WORKOUTS_PER_GROUP);
   }), [workouts]);
-  const choices = useMemo(() => groups[activeGroup].map(({ id, startedAtLocal }) => (
-    <option key={id} value={id}>{dateTimeFormat.format(new Date(startedAtLocal + "Z"))}</option>
-  )), [groups, activeGroup, dateTimeFormat]);
+  const ranges = useMemo(() => groups.map((group, index) => ({
+    value: String(index), label: dayFormat.formatRange(...workoutDateRange(group)),
+  })), [groups, dayFormat]);
+  const choices = useMemo(() => groups[activeGroup].map(({ id, startedAtLocal }) => ({
+    value: String(id), label: dateTimeFormat.format(new Date(startedAtLocal + "Z")),
+  })), [groups, activeGroup, dateTimeFormat]);
+  const pickerButtonClass = "min-h-11 min-w-0 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-left text-sm text-zinc-900";
+  function openPicker(kind: "range" | "workout", button: HTMLButtonElement) {
+    trigger.current = button;
+    setPicker(kind);
+  }
+  function closePicker() {
+    setPicker(null);
+    trigger.current?.focus();
+  }
   const startRow = row + Math.floor(ROWS / 2);
   const startCol = col - Math.floor(COLS / 2);
   const cells: { key: string; x: number; y: number; count: number; color: string }[] = [];
@@ -82,30 +97,35 @@ const ExplorationMap = memo(function ExplorationMap({ data }: { data: WorkoutExp
         ))}
       </dl>
       {groups.length > 1 && (
-        <label className="grid gap-1">
-          {copy.focusRange}
-          <select
-            className="min-h-11 min-w-0 rounded-xl border border-zinc-300 bg-white px-3 text-sm text-zinc-900"
-            value={activeGroup}
-            onChange={(event) => { setFocus(groups[Number(event.currentTarget.value)][0].id); setView(undefined); }}
-          >
-            {groups.map((group, index) => (
-              <option key={group[0].id} value={index}>{dayFormat.formatRange(...workoutDateRange(group))}</option>
-            ))}
-          </select>
-        </label>
+        <div className="grid gap-1">
+          <span id="exploration-range-label">{copy.focusRange}</span>
+          <button type="button" className={pickerButtonClass} aria-haspopup="dialog"
+            data-testid="exploration-range" aria-labelledby="exploration-range-label exploration-range-value"
+            aria-expanded={picker === "range"} onClick={(event) => openPicker("range", event.currentTarget)}>
+            <span id="exploration-range-value">{ranges[activeGroup].label}</span>
+          </button>
+        </div>
       )}
-      <label className="grid gap-1">
-        {copy.focus}
-        <select
-          data-testid="exploration-workout"
-          className="min-h-11 min-w-0 rounded-xl border border-zinc-300 bg-white px-3 text-sm text-zinc-900"
-          value={current.id}
-          onChange={(event) => { setFocus(Number(event.currentTarget.value)); setView(undefined); }}
-        >
-          {choices}
-        </select>
-      </label>
+      <div className="grid gap-1">
+        <span id="exploration-workout-label">{copy.focus}</span>
+        <button type="button" className={pickerButtonClass} aria-haspopup="dialog"
+          data-testid="exploration-workout" aria-labelledby="exploration-workout-label exploration-workout-value"
+          aria-expanded={picker === "workout"} onClick={(event) => openPicker("workout", event.currentTarget)}>
+          <span id="exploration-workout-value">{choices[currentIndex % WORKOUTS_PER_GROUP].label}</span>
+        </button>
+      </div>
+      {picker && <SelectSheet
+        title={picker === "range" ? copy.focusRange : copy.focus}
+        value={String(picker === "range" ? activeGroup : current.id)}
+        options={picker === "range" ? ranges : choices}
+        onClose={closePicker}
+        onSelect={(value) => {
+          setFocus(picker === "range" ? groups[Number(value)][0].id : Number(value));
+          setView(undefined);
+        }}
+        focusSelection
+        panelClassName="flex max-h-[75dvh] w-full max-w-md flex-col rounded-t-hero border border-line bg-white text-zinc-900 shadow-float sm:rounded-hero"
+      />}
       <svg
         role="img" aria-label={copy.explore} data-testid="local-exploration"
         viewBox={`0 0 ${COLS * SIZE} ${ROWS * SIZE}`} className="w-full rounded-lg bg-slate-100"

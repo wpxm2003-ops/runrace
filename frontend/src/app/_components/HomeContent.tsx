@@ -41,6 +41,7 @@ import { useUnit } from "@/lib/UnitContext";
 import { formatDistanceAmount, formatGoalDistance } from "@/lib/units";
 import { useAuthUser } from "@/lib/useAuthUser";
 import { useSeoHref } from "@/lib/useSeoHref";
+import { usePersonalRunning } from "@/lib/api/personalRunning";
 
 export default function HomeContent() {
   const { t, locale } = useLocale();
@@ -61,7 +62,10 @@ export default function HomeContent() {
   const activeRace = myRaces.data?.[0]?.items[0] ?? null;
   const { data: activeRaceDetail, isLoading: raceDetailLoading } = useChallengeDetail(activeRace?.id ?? null, user);
   const { data: rivals = [] } = useRivals(user);
-  const weeklyGoal = useWeeklyGoal(user);
+  const personal = usePersonalRunning(user, "HOME");
+  const needsLegacyGoal = personal.error || (personal.data && !personal.data.weeklyGoal);
+  const legacyGoal = useWeeklyGoal(needsLegacyGoal ? user : null);
+  const weeklyGoal = personal.data?.weeklyGoal ?? legacyGoal.data;
   const [goalSheetOpen, setGoalSheetOpen] = useState(false);
 
   const weekly = useMemo(
@@ -106,13 +110,13 @@ export default function HomeContent() {
         </h1>
       </section>
 
-      {user ? <div className="mb-4"><PersonalRunCard key={user.uid} user={user} /></div> : null}
+      {user ? <div className="mb-4"><PersonalRunCard key={user.uid} user={user} home /></div> : null}
 
       {user || authRestoring ? (
         <div className="mb-4">
           <WeeklyGoalCard
-            status={weeklyGoal.data}
-            loading={authRestoring || weeklyGoal.isLoading}
+            status={weeklyGoal}
+            loading={authRestoring || personal.isLoading || legacyGoal.isLoading}
             onOpen={() => setGoalSheetOpen(true)}
           />
         </div>
@@ -267,12 +271,18 @@ export default function HomeContent() {
       {/* 비로그인 소개 — 게스트 카드와 같은 조건이라 정적 HTML(프리렌더는 항상 비로그인)에 구워진다. */}
       {user || authRestoring ? null : <HomeIntroSection />}
 
-      {goalSheetOpen && user && weeklyGoal.data ? (
+      {goalSheetOpen && user && weeklyGoal ? (
         <WeeklyGoalSheet
-          status={weeklyGoal.data}
+          status={weeklyGoal}
           user={user}
           onClose={() => setGoalSheetOpen(false)}
-          onSaved={(next) => void weeklyGoal.mutate(next, { revalidate: false })}
+          onSaved={(next) => {
+            if (personal.data?.weeklyGoal) {
+              void personal.mutate((current) => current && { ...current, weeklyGoal: next }, { revalidate: false });
+            } else {
+              void legacyGoal.mutate(next, { revalidate: false });
+            }
+          }}
         />
       ) : null}
     </PageLayout>

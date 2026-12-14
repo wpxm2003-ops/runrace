@@ -9,7 +9,7 @@ import { useUnit } from "@/lib/UnitContext";
 import { formatDistance, formatPace } from "@/lib/units";
 
 export function RunningGrowthCard({ user }: { user: User }) {
-  const { data } = usePersonalRunning(user);
+  const { data } = usePersonalRunning(user, "RECORDS");
   const { locale } = useLocale();
   const { unit } = useUnit();
   const s = runningText[locale];

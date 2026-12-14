@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
     openInstall: vi.fn(),
     openSettings: vi.fn(),
     readRunningSessions: vi.fn(),
+    requestExerciseRoute: vi.fn(),
   },
 }));
 
@@ -26,9 +27,12 @@ vi.mock("@capacitor/core", () => ({
 
 import {
   getHealthConnectStatus,
+  requestExerciseRoute,
+  supportsExerciseRouteImport,
   readRunningSessions,
   requestHealthConnectPermissions,
 } from "@/lib/healthConnect";
+import type { HealthConnectSession } from "@/lib/healthConnect";
 
 beforeEach(() => {
   vi.stubGlobal("window", {});
@@ -81,5 +85,26 @@ describe("권한·읽기", () => {
       startTime: "2026-11-04T00:00:00.000Z",
       endTime: "2026-12-04T00:00:00.000Z",
     });
+  });
+
+  it("requests only the selected route and preserves the distance-only flow on denial or older apps", async () => {
+    const session = { id: "one", packageName: "com.fixture.app",
+      startTime: "2026-10-25T12:00:00Z", endTime: "2026-10-25T12:15:00Z" } as HealthConnectSession;
+    mocks.plugin.getStatus.mockResolvedValue({ status: "available" });
+    await expect(supportsExerciseRouteImport()).resolves.toBe(false);
+    expect(mocks.plugin.requestExerciseRoute).not.toHaveBeenCalled();
+    mocks.plugin.getStatus.mockResolvedValue({ status: "available", exerciseRouteImport: true });
+    await expect(supportsExerciseRouteImport()).resolves.toBe(true);
+    mocks.plugin.requestExerciseRoute.mockRejectedValueOnce(new Error("permission_denied"))
+      .mockResolvedValueOnce({}).mockResolvedValueOnce({ path: [
+        { lat: 37, lng: 127, t: 0, altitude: 123 }, { lat: 37.0005, lng: 127, t: 9000 },
+      ] });
+    await expect(requestExerciseRoute(session)).resolves.toBeNull();
+    await expect(requestExerciseRoute(session)).resolves.toBeNull();
+    await expect(requestExerciseRoute(session)).resolves.toEqual([
+      { lat: 37, lng: 127, t: 0 }, { lat: 37.0005, lng: 127, t: 9000 },
+    ]);
+    expect(mocks.plugin.requestExerciseRoute).toHaveBeenLastCalledWith(session);
+    expect(mocks.plugin.requestHealthPermissions).not.toHaveBeenCalled();
   });
 });

@@ -142,34 +142,40 @@ public class RetentionMetricsRepository {
           select distinct on (w.user_id) w.user_id, w.created_at, w.started_at, w.started_at_local, w.id
           from workout_session w
           join users u on u.id = w.user_id
+          left join pg_timezone_names current_zone on current_zone.name = u.time_zone
           where w.created_at >= :earliest and w.created_at <= :now and w.ended_at <= :now
+            and w.started_at_local::date <= (:now at time zone coalesce(current_zone.name, 'Asia/Seoul'))::date
             and u.withdrawn_at is null and
         """ + DirectRunning.QUALIFYING_SQL + OperatorExclusion.predicate(excludedNames) + """
           order by w.user_id, w.created_at, w.id
         ), zoned as (
           select f.*, z.name as zone,
+            (:now at time zone coalesce(current_zone.name, 'Asia/Seoul'))::date as today,
             date_trunc('minute', f.started_at_local) -
               date_trunc('minute', f.started_at at time zone 'UTC') as utc_offset
           from recent_first f join users u on u.id = f.user_id
+          left join pg_timezone_names current_zone on current_zone.name = u.time_zone
           left join pg_timezone_names z on z.name = u.time_zone
             and date_trunc('minute', f.started_at at time zone z.name) = date_trunc('minute', f.started_at_local)
           where not exists (
             select 1 from workout_session w where w.user_id = f.user_id
               and w.created_at < :earliest and w.ended_at <= :now and
+              w.started_at_local::date <= (:now at time zone coalesce(current_zone.name, 'Asia/Seoul'))::date and
         """ + DirectRunning.QUALIFYING_SQL + """
           )
         ), dated as (
           select f.*,
-            coalesce(f.created_at at time zone f.zone, (f.created_at at time zone 'UTC') + f.utc_offset)::date as day,
-            coalesce(:now at time zone f.zone, (:now at time zone 'UTC') + f.utc_offset)::date as today
+            f.started_at_local::date as day,
+            coalesce(f.created_at at time zone f.zone, (f.created_at at time zone 'UTC') + f.utc_offset)::date as save_day,
+            coalesce(:now at time zone f.zone, (:now at time zone 'UTC') + f.utc_offset)::date as visit_today
           from zoned f
         ), mature as (
           select f.*,
             exists (select 1 from workout_session w where w.user_id = f.user_id
-              and w.created_at > f.created_at and w.created_at <= :now and w.ended_at <= :now
-              and w.started_at_local >= (f.started_at_local::date + 1)::timestamp
-              and coalesce(w.created_at at time zone f.zone,
-                (w.created_at at time zone 'UTC') + f.utc_offset)::date between f.day + 1 and f.day + 7
+              and (w.created_at, w.id) > (f.created_at, f.id)
+              and w.created_at <= :now and w.ended_at <= :now
+              and w.started_at_local >= (f.day + 1)::timestamp
+              and w.started_at_local < (f.day + 8)::timestamp
               and
         """ + DirectRunning.QUALIFYING_SQL + """
             ) as ran_again
@@ -177,10 +183,10 @@ public class RetentionMetricsRepository {
         )
         select date_trunc('week', f.day)::date as week_start,
           count(*) as eligible, count(*) filter (where ran_again) as ran_again,
-          count(*) filter (where f.day + 1 >= :visitFrom) as eligible_with_visit_coverage,
-          count(*) filter (where f.day + 1 >= :visitFrom and not ran_again and exists (
+          count(*) filter (where f.save_day + 1 >= :visitFrom and f.visit_today > f.save_day + 7) as eligible_with_visit_coverage,
+          count(*) filter (where f.save_day + 1 >= :visitFrom and f.visit_today > f.save_day + 7 and not ran_again and exists (
             select 1 from user_daily_active v where v.user_id = f.user_id
-              and v.local_date between f.day + 1 and f.day + 7
+              and v.local_date between f.save_day + 1 and f.save_day + 7
           )) as visit_only
         from mature f group by 1 order by 1 desc
         """;

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { KeyboardEventHandler, ReactNode } from "react";
 import { useNativeBack } from "@/lib/useNativeBack";
 
 /**
@@ -17,11 +17,13 @@ export function BottomSheet({
   zIndexClass = "z-[100]",
   panelClassName = "w-full max-w-md rounded-t-hero border border-line bg-panel shadow-float sm:rounded-hero",
   children,
+  onKeyDown,
 }: {
   onClose: () => void;
   zIndexClass?: string;
   panelClassName?: string;
   children: ReactNode;
+  onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
 }) {
   useNativeBack(onClose);
 
@@ -35,6 +37,7 @@ export function BottomSheet({
         role="dialog"
         aria-modal="true"
         className={panelClassName}
+        onKeyDown={onKeyDown}
         onClick={(e) => e.stopPropagation()}
       >
         {children}

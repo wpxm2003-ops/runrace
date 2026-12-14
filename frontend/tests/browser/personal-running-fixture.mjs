@@ -7,6 +7,7 @@ const output = resolve("out");
 const jwt = process.env.RUNRACE_BROWSER_JWT;
 
 export async function fixture(browser, width, locale, now, { notify = true, token = jwt, uid = "browser-runner", exportDir = output, initial = [37.5, 127], meters = [], unit = "km" } = {}) {
+  exportDir = resolve(exportDir);
   const firebase = JSON.parse(readFileSync(resolve(exportDir, "firebase/init.json"), "utf8"));
   const context = await browser.newContext({
     viewport: { width, height: 740 }, isMobile: true, hasTouch: true,
@@ -14,13 +15,14 @@ export async function fixture(browser, width, locale, now, { notify = true, toke
     permissions: notify ? ["notifications", "geolocation"] : ["geolocation"],
   });
   const profile = { localId: uid, displayName: "Browser Fixture Runner", email: "fixture@example.test", emailVerified: true };
+  const tokens = new Map([[uid, token], ["browser-other", process.env.RUNRACE_BROWSER_OTHER_JWT]]);
   await context.addInitScript(({ apiKey, profile, token, initial, unit }) => {
     Object.defineProperty(window, "indexedDB", { get: () => undefined });
     const fake = btoa(JSON.stringify({ sub: profile.localId, exp: 2_000_000_000, iat: 1_786_000_000 }));
     if (!localStorage.getItem("insights-fixture-switch")) {
       localStorage.setItem(`firebase:authUser:${apiKey}:[DEFAULT]`, JSON.stringify({
         ...profile, uid: profile.localId, providerData: [], apiKey, appName: "[DEFAULT]", isAnonymous: false,
-        stsTokenManager: { accessToken: `fixture.${fake}.fixture`, refreshToken: "fixture", expirationTime: 2_000_000_000_000 },
+        stsTokenManager: { accessToken: `fixture.${fake}.fixture`, refreshToken: "fixture:" + profile.localId, expirationTime: 2_000_000_000_000 },
       }));
       localStorage.setItem("runrace_access_token", token);
       localStorage.setItem("runrace_auth_uid", profile.localId);
@@ -52,7 +54,7 @@ export async function fixture(browser, width, locale, now, { notify = true, toke
         ...nextProfile, uid: nextProfile.localId, providerData: [], apiKey, appName: "[DEFAULT]", isAnonymous: false,
         stsTokenManager: { accessToken: "fixture." + btoa(JSON.stringify({
           sub: nextProfile.localId, exp: 2_000_000_000, iat: 1_786_000_000,
-        })) + ".fixture", refreshToken: "fixture", expirationTime: 2_000_000_000_000 },
+        })) + ".fixture", refreshToken: "fixture:" + nextProfile.localId, expirationTime: 2_000_000_000_000 },
       }));
       localStorage.setItem("runrace_access_token", nextToken);
       localStorage.setItem("runrace_auth_uid", nextProfile.localId);
@@ -71,10 +73,29 @@ export async function fixture(browser, width, locale, now, { notify = true, toke
       const uid = token ? JSON.parse(Buffer.from(token.split(".")[1], "base64").toString()).sub : profile.localId;
       return route.fulfill({ json: { users: [{ ...profile, localId: uid }] } });
     }
+    if (url.hostname === "securetoken.googleapis.com") {
+      const refresh = new URLSearchParams(request.postData() ?? "").get("refresh_token");
+      const id = refresh?.startsWith("fixture:") ? refresh.slice("fixture:".length) : null;
+      if (id && tokens.has(id)) {
+        const claims = Buffer.from(JSON.stringify({ sub: id, exp: 2_000_000_000, iat: 1_786_000_000 })).toString("base64url");
+        return route.fulfill({ json: { id_token: "fixture." + claims + ".fixture",
+          refresh_token: refresh, expires_in: "3600", user_id: id } });
+      }
+    }
     if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/api/auth/login") {
+      const bearer = request.headers().authorization?.split(".")[1];
+      const id = bearer ? JSON.parse(Buffer.from(bearer, "base64url").toString()).sub : null;
+      if (tokens.get(id)) return route.fulfill({ json: { accessToken: tokens.get(id), firebaseUid: id } });
+    }
     if (url.pathname.startsWith("/api/")) {
-      const response = await route.fetch({ url: api + url.pathname + url.search });
-      return route.fulfill({ response });
+      try {
+        const response = await route.fetch({ url: api + url.pathname + url.search });
+        return await route.fulfill({ response });
+      } catch (error) {
+        if (!/Route is already handled|Target page, context or browser has been closed/.test(error.message)) throw error;
+        return;
+      }
     }
     const pathname = url.pathname.replace(/^\/workouts\/\d+(?=\/share$|$)/, "/workouts/view");
     for (const candidate of [pathname, pathname + ".html", pathname.replace(/\/$/, "") + "/index.html"]) {

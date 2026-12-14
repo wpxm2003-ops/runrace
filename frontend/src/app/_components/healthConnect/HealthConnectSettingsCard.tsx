@@ -183,7 +183,7 @@ export function HealthConnectSettingsCard({ user }: { user: User }) {
       <p className="mt-1 text-sm text-zinc-600">{t.hc_settings_desc}</p>
       {body}
       {sheetStart ? (
-        <HealthConnectImportSheet user={user} start={sheetStart} onClose={() => setSheetStart(null)} />
+        <HealthConnectImportSheet key={user.uid} user={user} start={sheetStart} includeImported onClose={() => setSheetStart(null)} />
       ) : null}
     </Card>
   );

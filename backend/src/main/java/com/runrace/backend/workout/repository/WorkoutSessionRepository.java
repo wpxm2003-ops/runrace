@@ -99,17 +99,30 @@ public interface WorkoutSessionRepository extends JpaRepository<WorkoutSession, 
    * 중복 확인을 항목마다가 아니라 한 번에 한다. (사용자, 외부 앱, 외부 ID)는 부분 유니크 인덱스로
    * 하나뿐이고, 외부 앱까지 맞는지는 호출자가 본다.
    */
-  @Query("select w.id as id, w.externalApp as externalApp, w.externalId as externalId "
-      + "from WorkoutSession w where w.user.id = :userId and w.externalId in :externalIds")
+  @Query(value = """
+      select w.id, w.external_app as "externalApp", w.external_id as "externalId",
+        coalesce(w.external_source = 'HEALTH_CONNECT' and w.workout_type = 'IMPORTED'
+         and w.imported_route_json is null and w.path_json = '[]'::jsonb, false) as "needsRoute"
+      from workout_session w where w.user_id = :userId and w.external_id in (:externalIds)
+      """, nativeQuery = true)
   List<ExternalKeyView> findExternalKeys(
       @Param("userId") UUID userId,
       @Param("externalIds") Collection<String> externalIds);
+
+  @Modifying(flushAutomatically = true)
+  @Query(value = """
+      update workout_session set imported_route_json = cast(:route as jsonb)
+      where user_id = :user and id = :id and external_source = 'HEALTH_CONNECT'
+        and workout_type = 'IMPORTED' and imported_route_json is null and path_json = '[]'::jsonb
+      """, nativeQuery = true)
+  int addImportedRoute(@Param("user") UUID user, @Param("id") long id, @Param("route") String route);
 
   /** {@link #findExternalKeys} 결과 투영. */
   interface ExternalKeyView {
     Long getId();
     String getExternalApp();
     String getExternalId();
+    boolean getNeedsRoute();
   }
 
   /**

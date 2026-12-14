@@ -6,18 +6,120 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.runrace.backend.goal.repository.WeeklyGoalRepository;
+import com.runrace.backend.activity.repository.RetentionMetricsRepository;
 import com.runrace.backend.goal.service.WeeklyGoalService;
 import com.runrace.backend.support.PostgresJpaTestContext;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.UUID;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @EnabledIfEnvironmentVariable(named = "RUNRACE_IT_DB_URL", matches = ".+")
 class PersonalRunningDataPostgresTest {
+  @Test
+  void workoutStartDaysDriveBothSidesOfTheMidnightCohort() {
+    var db = PostgresJpaTestContext.shared();
+    var personal = new PersonalRunRepository(JdbcClient.create(db.jdbc()));
+    var retention = new RetentionMetricsRepository(new NamedParameterJdbcTemplate(db.jdbc()));
+    var now = OffsetDateTime.parse("2024-10-28T12:00:00Z");
+    for (var fixture : List.of(
+        List.of("Asia/Seoul", "2024-10-07T23:55:00+09:00", "2024-10-08T00:05:00+09:00",
+            "2024-10-08T08:00:00+09:00", "2024-10-07", "1"),
+        List.of("Asia/Kolkata", "2024-10-20T23:45:00+05:30", "2024-10-21T00:01:00+05:30",
+            "2024-10-28T08:00:00+05:30", "2024-10-14", "0"))) {
+      UUID user = UUID.randomUUID();
+      insertUser(db, user);
+      db.jdbc().update("update users set time_zone = ? where id = ?", fixture.get(0), user);
+      var start = OffsetDateTime.parse(fixture.get(1));
+      var second = OffsetDateTime.parse(fixture.get(3));
+      addRun(db, user, start, OffsetDateTime.parse(fixture.get(2)), "[]");
+      addRun(db, user, second, now.minusMinutes(1), "[]");
+      long expected = Long.parseLong(fixture.get(5));
+      LocalDate today = now.atZoneSameInstant(java.time.ZoneId.of(fixture.get(0))).toLocalDate();
+      var challenge = PersonalRunning.challenge(personal.runs(user, today, now), null, today);
+      assertEquals(challenge, personal.history(user, today, now).challenge(today));
+      assertEquals(expected == 1 ? PersonalRunning.Phase.COMPLETE : PersonalRunning.Phase.EXPIRED,
+          challenge.phase());
+      var cohorts = retention.gpsReturnCohorts(now.minusMonths(2), start.toLocalDate(),
+          start.toLocalDate(), now, start.toLocalDate(), List.of());
+      assertEquals(1, cohorts.size());
+      assertEquals(LocalDate.parse(fixture.get(4)), cohorts.getFirst().weekStart());
+      assertEquals(1, cohorts.getFirst().eligible());
+      assertEquals(expected, cohorts.getFirst().ranAgain());
+    }
+  }
+
+  @Test
+  void delayedBadgeReceiptSurvivesConcurrentRetryAndAcknowledgeKeepsGrowth() throws Exception {
+    var db = PostgresJpaTestContext.shared();
+    var repository = new PersonalRunRepository(JdbcClient.create(db.jdbc()));
+    var now = OffsetDateTime.parse("2025-01-19T20:00:00Z");
+    UUID user = UUID.randomUUID();
+    UUID other = UUID.randomUUID();
+    insertUser(db, user);
+    insertUser(db, other);
+    var service = new PersonalRunService(repository,
+        db.bean(com.runrace.backend.user.repository.AppUserRepository.class),
+        org.mockito.Mockito.mock(com.runrace.backend.push.repository.DeviceTokenRepository.class),
+        org.mockito.Mockito.mock(com.runrace.backend.push.service.PushGateway.class),
+        new WeeklyGoalService(db.bean(WeeklyGoalRepository.class)),
+        new PersonalRunTime() { @Override public OffsetDateTime now() { return now; } });
+    var first = OffsetDateTime.parse("2025-01-10T23:55:00+09:00");
+    addRun(db, user, first, first.plusMinutes(10), "[]");
+    addRun(db, user, first.plusDays(7).minusHours(3), now.minusMinutes(4), "[]");
+    long second = db.jdbc().queryForObject("select max(id) from workout_session where user_id = ?", Long.class, user);
+    var badge = PersonalRunning.Badge.TWO_IN_SEVEN;
+    assertTrue(service.get(user, PersonalRunService.View.RECORDS).badges().contains(badge));
+    assertTrue(db.inTx(tx -> service.claim(other, second, true)).isEmpty());
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      Callable<List<PersonalRunning.Badge>> receive = () -> db.inTx(tx -> service.claim(user, second, true));
+      for (var response : pool.invokeAll(List.of(receive, receive))) assertEquals(List.of(badge), response.get());
+    }
+    db.inTxVoid(tx -> service.acknowledgeBadges(user, second));
+    assertEquals(List.of(), db.inTx(tx -> service.claim(user, second, true)));
+    assertTrue(service.get(user, PersonalRunService.View.RECORDS).badges().contains(badge));
+    db.jdbc().update("delete from workout_session where id = ?", second);
+    assertFalse(service.get(user, PersonalRunService.View.RECORDS).badges().contains(badge));
+    addRun(db, user, first.plusDays(7).minusHours(3), now.minusMinutes(3), "[]");
+    long replacement = db.jdbc().queryForObject("select max(id) from workout_session where user_id = ?", Long.class, user);
+    assertEquals(List.of(), db.inTx(tx -> service.claim(user, replacement, true)));
+  }
+
+  @Test
+  void ghostSkipsMalformedStationaryAndDisconnectedRoutes() {
+    var db = PostgresJpaTestContext.shared();
+    var personal = new PersonalRunRepository(JdbcClient.create(db.jdbc()));
+    UUID user = UUID.randomUUID();
+    insertUser(db, user);
+    var now = OffsetDateTime.parse("2024-11-01T12:00:00Z");
+    var start = now.minusDays(4);
+    addRun(db, user, start, start.plusMinutes(5), "[{\"lat\":37,\"lng\":127},{\"lat\":37.0005,\"lng\":127}]");
+    long expected = db.jdbc().queryForObject("select id from workout_session where user_id = ?", Long.class, user);
+    for (String invalid : List.of("[{},{}]",
+        "[{\"lat\":37,\"lng\":127,\"t\":0},{\"lat\":37,\"lng\":127,\"t\":20000}]",
+        "[{\"lat\":37,\"lng\":127},{\"lat\":37.01,\"lng\":127}]")) {
+      start = start.plusDays(1);
+      addRun(db, user, start, start.plusMinutes(5), invalid);
+    }
+    assertEquals(expected, personal.ghost(user, now));
+    db.jdbc().update("delete from workout_session where id = ?", expected);
+    assertNull(personal.ghost(user, now));
+  }
+
+  private static void addRun(PostgresJpaTestContext db, UUID user, OffsetDateTime start, OffsetDateTime saved, String path) {
+    db.jdbc().update("""
+        insert into workout_session (user_id, started_at, started_at_local, ended_at, created_at,
+          duration_sec, distance_m, calories, path_json, workout_type)
+        values (?, ?, ?, ?, ?, 240, 800, 10, ?::jsonb, 'GPS')
+        """, user, start, start.toLocalDateTime(), start.plusMinutes(4), saved, path);
+  }
   @Test
   void honorsHistoricalTargetsAcrossWeeksAndRecomputesWhenWorkoutIsDeleted() {
     var db = PostgresJpaTestContext.shared();

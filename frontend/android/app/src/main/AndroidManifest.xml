@@ -104,6 +104,7 @@
       HealthConnectPlugin.READ_PERMISSIONS와 같아야 한다. 추가·변경 시 Play Console 건강 데이터 선언도 갱신.
     -->
     <uses-permission android:name="android.permission.health.READ_EXERCISE" />
+    <uses-permission android:name="android.permission.health.READ_EXERCISE_ROUTES" />
     <uses-permission android:name="android.permission.health.READ_DISTANCE" />
     <uses-permission android:name="android.permission.health.READ_TOTAL_CALORIES_BURNED" />
 

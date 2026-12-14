@@ -1,12 +1,16 @@
 package com.runrace.backend.workout.dto;
 
 import java.util.List;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 외부 건강 허브(Health Connect)에서 읽은 러닝을 가져오는 요청. 소량(새 운동 몇 건)과
  * 백필(최근 30일)을 같은 엔드포인트로 처리한다. 한 번에 {@code WorkoutImportService#MAX_ITEMS}건까지.
  */
-public record ImportWorkoutsRequest(List<Item> items) {
+public record ImportWorkoutsRequest(List<Item> items, boolean includeMissingRoutes) {
+  public ImportWorkoutsRequest(List<Item> items) {
+    this(items, false);
+  }
 
   /**
    * 가져올 운동 한 건.
@@ -32,5 +36,13 @@ public record ImportWorkoutsRequest(List<Item> items) {
       Integer durationSec,
       Integer distanceM,
       Integer calories,
-      List<Long> replaceWorkoutIds) {}
+      List<Long> replaceWorkoutIds,
+      JsonNode path) {
+    public Item(String externalId, String externalApp, String startedAt, String startedAtLocal,
+                String endedAt, Integer durationSec, Integer distanceM, Integer calories,
+                List<Long> replaceWorkoutIds) {
+      this(externalId, externalApp, startedAt, startedAtLocal, endedAt, durationSec, distanceM,
+          calories, replaceWorkoutIds, null);
+    }
+  }
 }

@@ -107,14 +107,15 @@ export function RetentionSection({ user }: { user: User }) {
         <div className="space-y-5 px-5 py-5">
           {data.gpsReturn ? (
             <div>
-              <h3 className="font-semibold text-zinc-900">첫 GPS 저장 후 7일 내 재러닝</h3>
+              <h3 className="font-semibold text-zinc-900">첫 GPS 러닝의 시작일 기준 7일 내 재러닝</h3>
               <p className="mt-1 text-xs text-zinc-500">
-                첫 직접 GPS 저장일의 현지 다음 날부터 7일간 관찰합니다. 다른 날 직접 달려 다시 저장한 경우와 방문만 한 경우를 구분합니다.
+                처음 저장한 직접 GPS 기록을 기준으로 시작일 다음 날부터 7일째까지 달린 기록을 집계합니다.
+                방문은 첫 저장일 이후 7일을 별도로 관찰합니다.
               </p>
               <div className="mt-2 overflow-x-auto">
                 <table className="w-full min-w-[490px] text-left text-sm">
                   <thead className="bg-zinc-50"><tr>
-                    <th scope="col" className="p-2">첫 저장 주</th>
+                    <th scope="col" className="p-2">첫 러닝 시작 주</th>
                     <th scope="col" className="p-2">재러닝 / 관찰 완료</th>
                     <th scope="col" className="p-2">방문만 / 방문 수집 완료</th>
                   </tr></thead>

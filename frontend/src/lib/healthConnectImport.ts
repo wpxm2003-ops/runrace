@@ -96,7 +96,7 @@ export function bannerWindowStart(lastSyncedAt: string | null, now: Date): Date 
   return new Date(Math.max(floor, last - LOOKBACK_OVERLAP_MS));
 }
 
-export type ImportRowStatus = "new" | "conflict";
+export type ImportRowStatus = "new" | "conflict" | "imported";
 
 /** 목록 한 줄 — 가져올 수 있는 기록 또는 사용자 선택이 필요한 충돌. */
 export type ImportRow = {
@@ -118,6 +118,7 @@ export function buildImportRows(
   sessions: HealthConnectSession[],
   preview: WorkoutImportResponse,
   dismissed: ReadonlySet<string>,
+  includeImported = false,
 ): ImportRow[] {
   const byKey = new Map<string, { session: HealthConnectSession; item: WorkoutImportItem }>();
   for (const session of sessions) {
@@ -142,6 +143,14 @@ export function buildImportRows(
       conflictWith: c.conflictWith,
       conflictInBatch: c.conflictWith.some((w) => w.recordId == null),
     });
+  }
+  if (includeImported) {
+    for (const skipped of preview.skipped) {
+      if (skipped.reason !== "ROUTE_BACKFILL" || !skipped.externalApp || !skipped.externalId) continue;
+      const key = importKey(skipped.externalApp, skipped.externalId);
+      const found = byKey.get(key);
+      if (found && !found.session.treadmill) rows.push({ key, ...found, status: "imported" });
+    }
   }
   return rows.sort((a, b) => Date.parse(b.item.startedAt) - Date.parse(a.item.startedAt));
 }

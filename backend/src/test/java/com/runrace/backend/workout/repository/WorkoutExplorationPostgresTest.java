@@ -11,6 +11,8 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -120,6 +122,46 @@ class WorkoutExplorationPostgresTest {
     assertEquals(1, result.visits().get("12000:20000"));
     assertFalse(result.workouts().stream().anyMatch(workout -> workout.center().isBlank()));
     assertTrue(bytes < pathBytes / 20);
+
+    long[] warm = new long[5];
+    for (int i = 0; i < warm.length; i++) warm[i] = timed(() -> assertEquals(result, explore(runner)));
+    long ready = db.jdbc().queryForObject("""
+        select count(*) from workout_exploration_projection p join workout_session w on p.workout_id = w.id
+        where w.user_id = ? and w.exploration_revision = p.route_revision
+        """, Long.class, runner);
+    long summaryBytes = db.jdbc().queryForObject("""
+        select sum(octet_length(p.cells::text)) from workout_exploration_projection p
+        join workout_session w on p.workout_id = w.id where w.user_id = ?
+        """, Long.class, runner);
+    assertEquals(1501, ready);
+
+    insert(runner, FIRST.minusDays(5), "GPS", UNIQUE);
+    long missingBytes = db.jdbc().queryForObject("""
+        select sum(octet_length(w.path_json::text)) from workout_session w
+        where w.user_id = ? and not exists (
+          select 1 from workout_exploration_projection p where p.workout_id = w.id)
+        """, Long.class, runner);
+    long[] concurrent = new long[3];
+    try (var pool = Executors.newFixedThreadPool(3)) {
+      List<Callable<Long>> requests = java.util.Collections.nCopies(3,
+          () -> timed(() -> assertEquals(1502, explore(runner).workouts().size())));
+      var results = pool.invokeAll(requests);
+      for (int i = 0; i < concurrent.length; i++) concurrent[i] = results.get(i).get();
+    } catch (Exception failure) {
+      throw new AssertionError(failure);
+    }
+    System.out.printf("Exploration projection: warm=%s ms, concurrent after insert=%s ms, projected cells=%d text bytes, missing raw=%d text bytes%n",
+        java.util.Arrays.toString(warm), java.util.Arrays.toString(concurrent), summaryBytes, missingBytes);
+    assertEquals(1, explore(runner).visits().get("435:-137223"));
+    db.jdbc().update("update users set withdrawn_at = now() where id = ?", runner);
+    assertTrue(explore(runner).workouts().isEmpty());
+    assertEquals(0L, db.jdbc().queryForObject("select count(*) from workout_exploration_projection", Long.class));
+  }
+
+  private static long timed(Runnable operation) {
+    long start = System.nanoTime();
+    operation.run();
+    return (System.nanoTime() - start) / 1_000_000;
   }
 
   private Exploration explore(UUID user) {

@@ -3,6 +3,7 @@ package com.runrace.backend.returnrun;
 import com.runrace.backend.activity.domain.UserTimeZones;
 import com.runrace.backend.common.ApiException;
 import com.runrace.backend.goal.service.WeeklyGoalService;
+import com.runrace.backend.goal.dto.WeeklyGoalResponse;
 import com.runrace.backend.push.repository.DeviceTokenRepository;
 import com.runrace.backend.push.service.PushGateway;
 import com.runrace.backend.returnrun.PersonalRunRepository.Plan;
@@ -36,7 +37,9 @@ public class PersonalRunService {
   private final PersonalRunTime time;
 
   public record Overview(Challenge challenge, List<Badge> badges, long runs, long distanceM,
-                         Long ghostId, Growth growth, PlanView plan, UUID planRevision, boolean pushAvailable) {}
+                         Long ghostId, Growth growth, PlanView plan, UUID planRevision, boolean pushAvailable,
+                         WeeklyGoalResponse weeklyGoal) {}
+  public enum View { FULL, HOME, RECORDS, WORKOUT }
   public record PlanView(UUID revision, OffsetDateTime scheduledAt, LocalDate date, LocalTime time, String timeZone,
                          boolean reminderRequested, String status) {}
   public record PlanRequest(UUID revision, UUID previousRevision, LocalDate date, LocalTime time,
@@ -45,6 +48,11 @@ public class PersonalRunService {
   @Transactional(readOnly = true)
   public Overview get(UUID userId) {
     return overview(users.getRequired(userId), time.now());
+  }
+
+  @Transactional(readOnly = true)
+  public Overview get(UUID userId, View view) {
+    return overview(users.getRequired(userId), time.now(), view);
   }
 
   @Transactional
@@ -59,20 +67,53 @@ public class PersonalRunService {
 
   @Transactional
   public List<Badge> claim(UUID userId, long workoutId) {
+    return claim(userId, workoutId, false);
+  }
+
+  @Transactional
+  public List<Badge> claim(UUID userId, long workoutId, boolean receipt) {
     AppUser user = lockUser(userId);
+    if (receipt) {
+      var delivery = repository.badgeDelivery(userId, workoutId);
+      if (!delivery.isEmpty()) return delivery;
+    }
     OffsetDateTime now = time.now();
     LocalDate today = today(user, now);
     var runs = repository.runs(userId, today, now);
-    if (runs.stream().noneMatch(run -> run.id() == workoutId && run.date().equals(today))) return List.of();
+    int count = 0;
+    long distance = 0;
+    PersonalRunning.Run current = null;
+    for (var run : runs) {
+      count++;
+      distance += run.distanceM();
+      if (run.id() == workoutId) {
+        current = run;
+        break;
+      }
+    }
+    if (current == null) return List.of();
     Challenge challenge = PersonalRunning.challenge(runs, repository.restartedOn(userId), today);
-    List<Badge> earned = PersonalRunning.badges(runs, challenge, goals.goalStreak(userId, today).best());
+    int position = count;
+    long total = distance;
+    long previous = distance - current.distanceM();
+    boolean todayWorkout = current.date().equals(today);
+    List<Badge> earned = PersonalRunning.badges(runs, challenge,
+        todayWorkout ? goals.goalStreak(userId, today).best() : 0);
     return earned.stream()
         .filter(badge -> switch (badge) {
           case FIRST_RUN -> runs.getFirst().id() == workoutId;
           case TWO_IN_SEVEN -> Objects.equals(challenge.secondId(), workoutId);
-          default -> true;
+          case THREE_RUNS -> position == 3;
+          case TEN_KILOMETERS -> previous < 10_000 && total >= 10_000;
+          case TWO_GOAL_WEEKS -> todayWorkout;
         })
-        .filter(badge -> repository.claimBadge(userId, badge)).toList();
+        .filter(badge -> repository.claimBadge(userId, badge, receipt ? workoutId : null)).toList();
+  }
+
+  @Transactional
+  public void acknowledgeBadges(UUID userId, long workoutId) {
+    lockUser(userId);
+    repository.acknowledgeBadges(userId, workoutId);
   }
 
   @Transactional
@@ -129,15 +170,26 @@ public class PersonalRunService {
   }
 
   private Overview overview(AppUser user, OffsetDateTime now) {
+    return overview(user, now, View.FULL);
+  }
+
+  private Overview overview(AppUser user, OffsetDateTime now, View view) {
     UUID id = user.getId();
+    if (view == View.WORKOUT) {
+      return new Overview(null, List.of(), 0, 0, repository.ghost(id, now), null, null, null, false, null);
+    }
     LocalDate today = today(user, now);
-    var runs = repository.runs(id, today, now);
-    Challenge challenge = PersonalRunning.challenge(runs, repository.restartedOn(id), today);
-    Plan plan = repository.plan(id);
-    return new Overview(challenge, PersonalRunning.badges(runs, challenge, goals.goalStreak(id, today).best()),
-        runs.size(), runs.stream().mapToLong(PersonalRunning.Run::distanceM).sum(), repository.ghost(id, now),
-        PersonalRunning.growth(runs, today), plan == null || plan.cancelled() ? null : view(id, plan, now),
-        plan == null ? null : plan.revision(), pushAvailable(user));
+    var history = repository.history(id, today, now);
+    Challenge challenge = history.challenge(today);
+    WeeklyGoalResponse week = view == View.HOME ? goals.status(id, today) : null;
+    int bestGoalWeeks = week != null && week.goal() != null ? week.bestGoalWeeks() : goals.goalStreak(id, today).best();
+    boolean records = view == View.RECORDS;
+    Plan plan = records ? null : repository.plan(id);
+    Growth growth = view == View.HOME ? null : PersonalRunning.growth(repository.runs(id, today, now, today.minusDays(13)), today);
+    return new Overview(challenge, PersonalRunning.badges(history.runs(), history.distance(), challenge, bestGoalWeeks),
+        history.runs(), history.distance(), records ? null : repository.ghost(id, now),
+        growth, plan == null || plan.cancelled() ? null : view(id, plan, now),
+        plan == null ? null : plan.revision(), !records && pushAvailable(user), week);
   }
 
   private boolean pushAvailable(AppUser user) {

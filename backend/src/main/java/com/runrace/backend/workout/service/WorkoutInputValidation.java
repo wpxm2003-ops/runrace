@@ -1,5 +1,7 @@
 package com.runrace.backend.workout.service;
 
+import com.runrace.backend.workout.domain.RoutePoint;
+
 import com.runrace.backend.common.ApiException;
 import com.runrace.backend.common.Distance;
 import com.runrace.backend.common.KstTime;
@@ -24,10 +26,6 @@ final class WorkoutInputValidation {
   /** 칼로리를 받지 못했을 때의 추정치(km당 kcal). */
   private static final int KCAL_PER_KM = 65;
   private static final int MIN_DISTANCE_FOR_PACE_M = 10;
-  private static final double MIN_LAT = -90;
-  private static final double MAX_LAT = 90;
-  private static final double MIN_LNG = -180;
-  private static final double MAX_LNG = 180;
   private static final long MIN_UTC_OFFSET_MIN = -12 * 60;
   private static final long MAX_UTC_OFFSET_MIN = 14 * 60;
 
@@ -82,9 +80,7 @@ final class WorkoutInputValidation {
     double firstLat = path.get(0).lat();
     double firstLng = path.get(0).lng();
     for (WorkoutService.PathPoint point : path) {
-      if (!Double.isFinite(point.lat()) || !Double.isFinite(point.lng())
-          || point.lat() < MIN_LAT || point.lat() > MAX_LAT
-          || point.lng() < MIN_LNG || point.lng() > MAX_LNG) {
+      if (!RoutePoint.validCoordinates(point.lat(), point.lng())) {
         throw ApiException.badRequest("path_point_invalid");
       }
       if (point.lat() != firstLat || point.lng() != firstLng) {
@@ -92,7 +88,7 @@ final class WorkoutInputValidation {
       }
       Long time = point.t();
       if (time != null) {
-        if (time < 0 || (previousTime != null && time < previousTime)) {
+        if (!RoutePoint.validTime(time) || (previousTime != null && time < previousTime)) {
           throw ApiException.badRequest("path_point_invalid");
         }
         previousTime = time;

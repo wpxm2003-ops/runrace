@@ -33,6 +33,16 @@ export type WorkoutExploration = {
 };
 
 export const WORKOUT_ROUTES_CHANGED = "runrace-workout-routes-changed";
+let routeChanges: BroadcastChannel | undefined;
+
+export function workoutRouteChannel() {
+  if (typeof window === "undefined" || typeof window.BroadcastChannel === "undefined") return undefined;
+  try {
+    return routeChanges ??= new window.BroadcastChannel(WORKOUT_ROUTES_CHANGED);
+  } catch {
+    return undefined;
+  }
+}
 
 export function fetchWorkoutExploration(user: User, signal: AbortSignal) {
   return apiFetch<WorkoutExploration>("/api/workouts/exploration", { user, signal, redirectOn401: false });
@@ -95,6 +105,7 @@ async function changingWorkouts<T>(
     // A lost response can follow a successful commit. Ask any open exploration card to reread.
     if (affectsExploration && !isAuthStale(generation)) {
       window.dispatchEvent(new CustomEvent(WORKOUT_ROUTES_CHANGED, { detail: uid }));
+      workoutRouteChannel()?.postMessage(uid);
     }
   }
 }
@@ -129,11 +140,11 @@ export function createIndoorRun(body: IndoorRunCreateBody, user: User) {
 }
 
 /** Health Connect 가져오기 미리보기 — 저장하지 않고 항목별 분류만 받는다. */
-export function previewWorkoutImport(items: WorkoutImportItem[], user: User) {
+export function previewWorkoutImport(items: WorkoutImportItem[], user: User, includeMissingRoutes = false) {
   return apiFetch<WorkoutImportResponse>("/api/workouts/import/preview", {
     method: "POST",
     user,
-    body: { items },
+    body: { items, ...(includeMissingRoutes ? { includeMissingRoutes } : {}) },
   });
 }
 

@@ -23,25 +23,82 @@ public class PersonalRunRepository {
   }
 
   List<PersonalRunning.Run> runs(UUID userId, LocalDate today, OffsetDateTime now) {
+    return runs(userId, today, now, LocalDate.of(1, 1, 1));
+  }
+
+  List<PersonalRunning.Run> runs(UUID userId, LocalDate today, OffsetDateTime now, LocalDate since) {
     return jdbc.sql("""
         select w.id, w.started_at_local::date as date, w.distance_m, w.duration_sec
         from workout_session w
-        where w.user_id = :user and w.started_at_local < :until and w.ended_at <= :now
+        where w.user_id = :user and w.started_at_local >= :since and w.started_at_local < :until
+          and w.ended_at <= :now and w.created_at <= :now
           and
         """ + QUALIFYING_SQL + " order by w.created_at, w.id")
-        .param("user", userId).param("until", today.plusDays(1).atStartOfDay()).param("now", now)
+        .param("user", userId).param("since", since.atStartOfDay())
+        .param("until", today.plusDays(1).atStartOfDay()).param("now", now)
         .query(PersonalRunning.Run.class).list();
   }
 
-  Long ghost(UUID userId, OffsetDateTime now) {
-    return jdbc.sql("""
-        select w.id from workout_session w
-        where w.user_id = :user and w.ended_at <= :now and w.distance_m >= 500
-          and case when jsonb_typeof(w.path_json) = 'array' then jsonb_array_length(w.path_json) >= 2 else false end
-          and
-        """ + QUALIFYING_SQL + " order by w.started_at desc, w.id desc limit 1")
-        .param("user", userId).param("now", now).query(Long.class).optional().orElse(null);
+  record History(long runs, long distance, Long firstId, LocalDate firstDay, Long secondId) {
+    PersonalRunning.Challenge challenge(LocalDate today) {
+      if (firstId == null) return new PersonalRunning.Challenge(PersonalRunning.Phase.FIRST_RUN, null, 0, null, null);
+      LocalDate deadline = firstDay.plusDays(7);
+      if (secondId != null) return new PersonalRunning.Challenge(PersonalRunning.Phase.COMPLETE, deadline, 2, firstId, secondId);
+      return new PersonalRunning.Challenge(today.isAfter(deadline)
+          ? PersonalRunning.Phase.EXPIRED : PersonalRunning.Phase.IN_PROGRESS, deadline, 1, firstId, null);
+    }
   }
+
+  History history(UUID userId, LocalDate today, OffsetDateTime now) {
+    return jdbc.sql("""
+        with qualifying as materialized (
+          select w.id, w.created_at, w.started_at_local::date as day, w.distance_m
+          from workout_session w
+          where w.user_id = :user and w.started_at_local < :until
+            and w.ended_at <= :now and w.created_at <= :now and
+        """ + QUALIFYING_SQL + """
+        ), first_run as (
+          select q.* from qualifying q
+          where q.day >= coalesce((select restarted_on from personal_run_challenge where user_id = :user), '-infinity'::date)
+          order by q.created_at, q.id limit 1
+        ), second_run as (
+          select q.id from qualifying q cross join first_run f
+          where (q.created_at, q.id) > (f.created_at, f.id) and q.day between f.day + 1 and f.day + 7
+          order by q.created_at, q.id limit 1
+        )
+        select count(*) as runs, coalesce(sum(distance_m), 0) as distance,
+          (select id from first_run) as first_id, (select day from first_run) as first_day,
+          (select id from second_run) as second_id
+        from qualifying
+        """).param("user", userId).param("until", today.plusDays(1).atStartOfDay()).param("now", now)
+        .query(History.class).single();
+  }
+
+  Long ghost(UUID userId, OffsetDateTime now) {
+    OffsetDateTime before = now;
+    long beforeId = Long.MAX_VALUE;
+    while (true) {
+      var candidates = jdbc.sql("""
+          select w.id, w.started_at, w.duration_sec, w.path_json
+          from workout_session w
+          where w.user_id = :user and w.ended_at <= :now and w.distance_m >= 500
+            and (w.started_at, w.id) < (:before, :beforeId)
+            and case when jsonb_typeof(w.path_json) = 'array' then jsonb_array_length(w.path_json) >= 2 else false end
+            and
+          """ + QUALIFYING_SQL + " order by w.started_at desc, w.id desc limit 8")
+          .param("user", userId).param("now", now).param("before", before).param("beforeId", beforeId)
+          .query((rs, row) -> new GhostCandidate(rs.getLong("id"), rs.getObject("started_at", OffsetDateTime.class),
+              rs.getInt("duration_sec"), rs.getString("path_json"))).list();
+      for (var candidate : candidates) {
+        if (GhostRoute.playable(candidate.path(), candidate.durationSec())) return candidate.id();
+        before = candidate.startedAt();
+        beforeId = candidate.id();
+      }
+      if (candidates.size() < 8) return null;
+    }
+  }
+
+  private record GhostCandidate(long id, OffsetDateTime startedAt, int durationSec, String path) {}
 
   LocalDate restartedOn(UUID userId) {
     return jdbc.sql("select restarted_on from personal_run_challenge where user_id = :user")
@@ -56,10 +113,28 @@ public class PersonalRunRepository {
   }
 
   boolean claimBadge(UUID userId, PersonalRunning.Badge badge) {
+    return claimBadge(userId, badge, null);
+  }
+
+  boolean claimBadge(UUID userId, PersonalRunning.Badge badge, Long workoutId) {
     return jdbc.sql("""
-        insert into personal_run_badge_view (user_id, badge) values (:user, :badge)
+        insert into personal_run_badge_view (user_id, badge, delivery_workout_id) values (:user, :badge, :workout)
         on conflict do nothing
-        """).param("user", userId).param("badge", badge.name()).update() == 1;
+        """).param("user", userId).param("badge", badge.name())
+        .param("workout", workoutId, java.sql.Types.BIGINT).update() == 1;
+  }
+
+  List<PersonalRunning.Badge> badgeDelivery(UUID userId, long workoutId) {
+    return jdbc.sql("select badge from personal_run_badge_view where user_id = :user and delivery_workout_id = :id")
+        .param("user", userId).param("id", workoutId).query(String.class).list().stream()
+        .map(PersonalRunning.Badge::valueOf).sorted().toList();
+  }
+
+  void acknowledgeBadges(UUID userId, long workoutId) {
+    jdbc.sql("""
+        update personal_run_badge_view set delivery_workout_id = null
+        where user_id = :user and delivery_workout_id = :id
+        """).param("user", userId).param("id", workoutId).update();
   }
 
   record Plan(UUID revision, OffsetDateTime scheduledAt, LocalDate localDate, LocalTime localTime,

@@ -69,11 +69,13 @@ async function run(browser, group, kind, exportDir) {
       }
       await expect(card.getByTestId("local-exploration")).toBeVisible();
       await card.getByRole("button", { name: "Pan east" }).tap({ trial: true });
-      const selects = card.getByRole("combobox");
       const pages = kind === "baseline" ? 1 : Math.ceil(group.count / 100);
-      await expect(selects).toHaveCount(pages === 1 ? 1 : 2);
-      await expect(selects.last().locator("option")).toHaveCount(Math.min(100, group.count));
-      if (pages > 1) await expect(selects.first().locator("option")).toHaveCount(pages);
+      if (kind === "baseline") {
+        await expect(card.getByRole("combobox").last().locator("option")).toHaveCount(Math.min(100, group.count));
+      } else {
+        await expect(card.getByTestId("exploration-workout")).toBeVisible();
+        await expect(card.getByTestId("exploration-range")).toHaveCount(pages > 1 ? 1 : 0);
+      }
     };
     const goRecords = () => go("/records");
     const recordsReady = async () => {

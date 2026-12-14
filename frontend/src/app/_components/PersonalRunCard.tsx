@@ -58,8 +58,9 @@ function PlanForm({ data, save, dismiss, tomorrow, busy }: {
   const existingFuture = existing && existing > now ? existing : null;
   const [date, setDate] = useState(dateKey(existingFuture ?? next));
   const [time, setTime] = useState(existingFuture ? timeKey(existingFuture) : "18:00");
-  const [reminder, setReminder] = useState(false);
+  const [reminder, setReminder] = useState(() => Boolean(existingFuture && data.plan?.reminderRequested));
   const [valid, setValid] = useState(true);
+  const [previousRevision] = useState(data.planRevision);
   const request = useRef<{ signature: string; id: string } | null>(null);
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -75,10 +76,10 @@ function PlanForm({ data, save, dismiss, tomorrow, busy }: {
     const reminderRequested = currentPermission === "granted" || (currentPermission === "unsupported" && webPermission());
     const minutes = -local.getTimezoneOffset();
     const offset = `${minutes < 0 ? "-" : "+"}${String(Math.floor(Math.abs(minutes) / 60)).padStart(2, "0")}:${String(Math.abs(minutes) % 60).padStart(2, "0")}`;
-    const signature = `${date} ${time} ${offset} ${reminderRequested} ${data.planRevision ?? ""}`;
+    const signature = `${date} ${time} ${offset} ${reminderRequested}`;
     if (signature !== request.current?.signature) request.current = { signature, id: crypto.randomUUID() };
     await save({
-      revision: request.current.id, previousRevision: data.planRevision,
+      revision: request.current.id, previousRevision,
       date, time, timeZone, offset, reminderRequested,
     });
   }
@@ -110,15 +111,16 @@ function PlanForm({ data, save, dismiss, tomorrow, busy }: {
   );
 }
 
-export function PersonalRunCard({ user, completion = false, earned = [] }: {
+export function PersonalRunCard({ user, completion = false, earned = [], home = false }: {
   user: User;
   completion?: boolean;
   earned?: RunBadge[];
+  home?: boolean;
 }) {
   const { locale } = useLocale();
   const { unit } = useUnit();
   const s = runningText[locale];
-  const { data, error, mutate } = usePersonalRunning(user);
+  const { data, error, mutate } = usePersonalRunning(user, home ? "HOME" : undefined);
   const [form, setForm] = useState<"tomorrow" | "choose" | null>(null);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
@@ -133,7 +135,8 @@ export function PersonalRunCard({ user, completion = false, earned = [] }: {
     setBusy(true);
     setProblem("");
     try {
-      await mutate(await operation(), { revalidate: false });
+      const result = await operation();
+      await mutate((previous) => ({ ...result, weeklyGoal: previous?.weeklyGoal }), { revalidate: false });
       setForm(null);
     } catch (e) {
       const code = apiErrorCode(e);
@@ -170,7 +173,7 @@ export function PersonalRunCard({ user, completion = false, earned = [] }: {
       </div>
       <p className="mt-1 text-sm text-muted">{challengeCopy}</p>
       {earned.length ? (
-        <div className="mt-2 grid gap-1 text-sm font-bold text-emerald-800" role="status">
+        <div className="mt-2 grid gap-1 text-sm font-bold text-emerald-800" role="status" data-testid="earned-run-badges">
           {earned.map((badge) => <span key={badge}>{s.newBadge} · <RunBadgeLabel badge={badge} /></span>)}
         </div>
       ) : null}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { PageLayout } from "@/app/_components/PageLayout";
 import { WorkoutAggregateStats } from "@/app/_components/WorkoutAggregateStats";
 import { RecordsStatsPanel } from "@/app/records/_components/RecordsStatsPanel";
@@ -179,8 +179,10 @@ export default function RecordsPage() {
         onSelectDay={selectDay}
       />
 
-      <RunningGrowthCard key={user.uid} user={user} />
-      <ExplorationCard key={user.uid} user={user} />
+      <Fragment key={user.uid}>
+        <RunningGrowthCard user={user} />
+        <ExplorationCard user={user} />
+      </Fragment>
 
       {statsOpen ? (
         <RecordsStatsPanel

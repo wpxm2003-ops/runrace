@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -24,8 +25,9 @@ public class PersonalRunController {
   private final PersonalRunService service;
 
   @GetMapping
-  public ResponseEntity<Overview> get(AuthPrincipal principal) {
-    return privateResponse(service.get(principal.userId()));
+  public ResponseEntity<Overview> get(AuthPrincipal principal,
+                                     @RequestParam(defaultValue = "FULL") PersonalRunService.View view) {
+    return privateResponse(service.get(principal.userId(), view));
   }
 
   @PostMapping("/restart")
@@ -34,8 +36,15 @@ public class PersonalRunController {
   }
 
   @PostMapping("/badges/{workoutId}")
-  public ResponseEntity<List<Badge>> claim(AuthPrincipal principal, @PathVariable long workoutId) {
-    return privateResponse(service.claim(principal.userId(), workoutId));
+  public ResponseEntity<List<Badge>> claim(AuthPrincipal principal, @PathVariable long workoutId,
+                                          @RequestParam(defaultValue = "false") boolean receipt) {
+    return privateResponse(service.claim(principal.userId(), workoutId, receipt));
+  }
+
+  @PostMapping("/badges/{workoutId}/acknowledge")
+  public ResponseEntity<Void> acknowledge(AuthPrincipal principal, @PathVariable long workoutId) {
+    service.acknowledgeBadges(principal.userId(), workoutId);
+    return ResponseEntity.noContent().build();
   }
 
   @PutMapping("/plan")

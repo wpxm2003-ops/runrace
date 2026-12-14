@@ -5,14 +5,14 @@
   "scripts": {
     "dev": "next dev",
     "dev:mobile": "next dev --hostname 0.0.0.0",
-    "build": "node ../scripts/write-firebase-init.mjs && next build && node ../scripts/localize-html-lang.mjs",
+    "build": "node ../scripts/write-firebase-init.mjs && next build && node ../scripts/localize-html-lang.mjs && node ../scripts/release-contract.mjs stamp-web",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
     "test:mobile-layout": "node --test tests/browser/mobile-layout.mjs",
     "test:dependencies": "node --test ../scripts/tests/dependency-compat.test.mjs",
     "test:watch": "vitest",
-    "cap:sync:android": "node ../scripts/ensure-cap-webdir.mjs && npx cap sync android && node ../scripts/verify-android-background-tracking.mjs",
+    "cap:sync:android": "node ../scripts/ensure-cap-webdir.mjs && npx cap sync android && node ../scripts/verify-android-background-tracking.mjs && node ../scripts/release-contract.mjs sync-android",
     "frontend:deploy": "node ../scripts/deploy.mjs",
     "backend:deploy": "node ../scripts/deploy-backend.mjs"
   },

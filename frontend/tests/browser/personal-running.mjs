@@ -98,14 +98,30 @@ test("GPS save, reservation, timed push, ghost return and mobile layout", { skip
   assert.equal((await (await apiGet("/personal-running", otherJwt)).json()).challenge.progress, 0);
 
   await card.getByRole("button", { name: "Plan a run tomorrow" }).click();
+  await expect(card.getByRole("checkbox")).not.toBeChecked();
   await card.getByText("Send me a reminder at this time").click();
   await card.getByRole("button", { name: "Save plan" }).click();
   await expect(card).toContainText("18:00");
   await card.getByRole("button", { name: "Change plan" }).click();
   await card.locator('input[type="time"]').fill("18:10");
-  await card.getByText("Send me a reminder at this time").click();
+  await expect(card.getByRole("checkbox")).toBeChecked();
   await card.getByRole("button", { name: "Save plan" }).click();
   await expect(card).toContainText("18:10");
+  assert.equal((await (await apiGet("/personal-running")).json()).plan.reminderRequested, true);
+  await card.getByRole("button", { name: "Change plan" }).click();
+  await card.getByRole("checkbox").uncheck();
+  await card.locator('input[type="time"]').fill("18:11");
+  await card.getByRole("button", { name: "Save plan" }).click();
+  await expect(card).toContainText("18:11");
+  assert.equal((await (await apiGet("/personal-running")).json()).plan.reminderRequested, false);
+  await card.getByRole("button", { name: "Change plan" }).click();
+  await card.getByRole("checkbox").check();
+  await card.locator('input[type="time"]').fill("18:12");
+  await context.clearPermissions();
+  await card.getByRole("button", { name: "Save plan" }).click();
+  await expect(card).toContainText("18:12");
+  assert.equal((await (await apiGet("/personal-running")).json()).plan.reminderRequested, false);
+  await context.grantPermissions(["notifications", "geolocation"]);
   await card.getByRole("button", { name: "Cancel plan" }).click();
   await expect(card.getByRole("button", { name: "Cancel plan" })).toHaveCount(0);
   await card.getByRole("button", { name: "Plan a run tomorrow" }).click();
@@ -132,9 +148,16 @@ test("GPS save, reservation, timed push, ghost return and mobile layout", { skip
   await expect(card).toContainText("1/2");
   await card.getByRole("button", { name: "Race your previous run" }).click();
   await expect(page.getByText(/Racing/)).toBeVisible();
+  // Save a D+1 GPS workout after the account's local date has advanced, and lose the first badge response.
+  await control("time", { now: "2026-10-29T12:55:00Z" });
+  await page.route(/\/api\/personal-running\/badges\/\d+\?receipt=true$/, async (route) => {
+    const response = await route.fetch({ url: api + new URL(route.request().url()).pathname + "?receipt=true" });
+    assert.deepEqual(await response.json(), ["TWO_IN_SEVEN"]);
+    await route.abort("failed");
+  }, { times: 1 });
   const second = await record(page, true);
   await expect(page.getByRole("dialog")).toContainText("2/2");
-  await expect(page.getByRole("dialog")).toContainText("Second run");
+  await expect(page.getByRole("dialog").getByText("Badge earned · Second run", { exact: true })).toHaveCount(1);
   assert.ok(second.submitted.ghostResult, "The saved GPS payload should include the ghost comparison");
   await expect(page.getByText(/Vs [0-9]/)).toBeVisible();
   await page.screenshot({ path: resolve(artifacts, "03-ghost-complete-360.png") });
@@ -187,6 +210,7 @@ test("GPS save, reservation, timed push, ghost return and mobile layout", { skip
         await mobile.page.getByRole("button", { name: new RegExp(retry) }).click();
         const completion = mobile.page.getByRole("dialog");
         await expect(completion.getByTestId("personal-run-card")).toContainText("2/2");
+        await expect(completion.getByTestId("earned-run-badges")).toHaveCount(0);
         await checkControls(mobile.page, completion, `${locale}/${width} completion`);
         if (width === 320) await mobile.page.screenshot({ path: resolve(artifacts, `completion-${locale}-320.png`) });
       } finally {

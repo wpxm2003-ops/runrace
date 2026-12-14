@@ -1,16 +1,8 @@
 import { creditedSegmentMeters, haversineMeters, isPathBreak } from "./workoutPath";
 import type { LatLng } from "./workoutSessionModels";
+import { hasRouteTime as hasTime, validRouteCoordinates as validPoint } from "./routePoint";
 
 export const wrapLongitude = (degrees: number) => ((degrees + 540) % 360) - 180;
-
-function validPoint(point: LatLng) {
-  return Number.isFinite(point.lat) && Math.abs(point.lat) <= 90
-    && Number.isFinite(point.lng) && Math.abs(point.lng) <= 180;
-}
-
-function hasTime(point: LatLng): point is LatLng & { t: number } {
-  return Number.isFinite(point.t) && point.t! >= 0;
-}
 
 export function interpolatePoint(a: LatLng, b: LatLng, fraction: number): LatLng {
   return {
