@@ -77,6 +77,7 @@ public class PersonalRunRepository {
   Long ghost(UUID userId, OffsetDateTime now) {
     OffsetDateTime before = now;
     long beforeId = Long.MAX_VALUE;
+    int pageSize = 1;
     while (true) {
       var candidates = jdbc.sql("""
           select w.id, w.started_at, w.duration_sec, w.path_json
@@ -85,8 +86,9 @@ public class PersonalRunRepository {
             and (w.started_at, w.id) < (:before, :beforeId)
             and case when jsonb_typeof(w.path_json) = 'array' then jsonb_array_length(w.path_json) >= 2 else false end
             and
-          """ + QUALIFYING_SQL + " order by w.started_at desc, w.id desc limit 8")
+          """ + QUALIFYING_SQL + " order by w.started_at desc, w.id desc limit :pageSize")
           .param("user", userId).param("now", now).param("before", before).param("beforeId", beforeId)
+          .param("pageSize", pageSize)
           .query((rs, row) -> new GhostCandidate(rs.getLong("id"), rs.getObject("started_at", OffsetDateTime.class),
               rs.getInt("duration_sec"), rs.getString("path_json"))).list();
       for (var candidate : candidates) {
@@ -94,7 +96,9 @@ public class PersonalRunRepository {
         before = candidate.startedAt();
         beforeId = candidate.id();
       }
-      if (candidates.size() < 8) return null;
+      if (candidates.size() < pageSize) return null;
+      // Typical accounts use their newest route. Only batch older raw paths after a rejection.
+      pageSize = 8;
     }
   }
 
