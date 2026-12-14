@@ -22,10 +22,10 @@ const mocks = vi.hoisted(() => ({
   acknowledgeBadges: vi.fn(),
 }));
 vi.mock("@/lib/api/workouts", () => ({ createWorkout: mocks.create }));
-vi.mock("@/lib/api/personalRunning", async (original) => ({
-  ...await original<typeof import("@/lib/api/personalRunning")>(),
+vi.mock("@/lib/api/personalRunning", () => ({
   claimRunBadges: mocks.receiveBadges,
   acknowledgeRunBadges: mocks.acknowledgeBadges,
+  newBadgesForDisplay: (_uid: string, earned: unknown[]) => earned,
 }));
 vi.mock("@/lib/api/training", () => ({ logNsmSession: mocks.log }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn(), distanceBucket: vi.fn() }));
