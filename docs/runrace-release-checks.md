@@ -4,6 +4,7 @@ Node, Java 21, Chrome 또는 Playwright Chromium, PostgreSQL 16이 필요하다.
 
 ```sh
 node scripts/test-backend-postgres.mjs --all --browser --pg-bin /path/to/postgres/bin
+node scripts/test-backend-postgres.mjs --browser --tests 'PersonalRunBrowserPostgresTest#runsExplorationAndGrowthInMobileBrowser' --pg-bin /path/to/postgres/bin
 node --test scripts/tests/release-contract.test.mjs scripts/tests/dependency-compat.test.mjs
 bash scripts/tests/deploy-remote.test.sh
 ```

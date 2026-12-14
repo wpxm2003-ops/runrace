@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { chromium, expect } from "playwright/test";
-import { fixture } from "./personal-running-fixture.mjs";
+import { completeFixtureRequest, fixture } from "./personal-running-fixture.mjs";
 
 const api = process.env.RUNRACE_BROWSER_API;
 const jwt = process.env.RUNRACE_EXPLORATION_JWT;
@@ -141,7 +141,8 @@ test("Korean growth card stays unique across records navigation and conditional 
         await path.getByRole("link", { name: "기록", exact: true }).tap();
         await sample();
         const yearList = (url) => url.pathname === "/api/workouts" && url.searchParams.has("year");
-        await page.route(yearList, (route) => route.fulfill({ status: 503, json: { error: "fixture_year_list" } }), { times: 1 });
+        await page.route(yearList, (route) => completeFixtureRequest(() =>
+          route.fulfill({ status: 503, json: { error: "fixture_year_list" } })), { times: 1 });
         await go("/records");
         await expect(page.locator("main .bg-red-50")).toBeVisible();
         await sample();
@@ -192,6 +193,10 @@ async function assertHistory(card) {
     }).length;
   });
   assert.ok(visibleRows >= 4);
+  await card.page().keyboard.press("End");
+  await expect(options.last()).toBeFocused();
+  await card.page().keyboard.press("Home");
+  await expect(options.first()).toBeFocused();
   await card.page().keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(selection).toBeFocused();
@@ -225,7 +230,7 @@ test("account-wide exploration restores unread routes and never shows the previo
   t.after(() => browser.close());
   const requests = [];
   const mobile = await fixture(browser, 360, "en", now, {
-    notify: false, uid, token: jwt, meters: requests, mockTokenExchange: true,
+    notify: false, uid, token: jwt, meters: requests,
   });
   const { page, context, go } = mobile;
   const errors = [];
@@ -366,25 +371,35 @@ test("account-wide exploration restores unread routes and never shows the previo
   await expect(card.getByRole("button", { name: titles.en })).toHaveAttribute("aria-expanded", "false");
   releaseReply();
   await expect(card.getByTestId("local-exploration")).toHaveCount(0);
-  // Reenter the records tab after the other tab has finished exchanging credentials.
-  // The original document already proved the old response cannot repopulate its map.
-  await tab.evaluate(({ profile, otherJwt }) => window.fixtureSwitchUser({ nextProfile: profile, nextToken: otherJwt }), {
-    profile: session("browser-other"), otherJwt,
+  // The original document proved the old reply cannot repopulate its map. Model a
+  // completed sign-in before the next records document starts Firebase restoration.
+  await tab.close();
+  await page.evaluate((account) => window.fixtureRestoreUserOnReentry(account), {
+    nextProfile: session("browser-other"), nextToken: otherJwt,
   });
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("runrace_auth_uid"))).toBe("browser-other");
   await go("/records");
-  const [other] = await Promise.all([
-    page.waitForResponse((r) => new URL(r.url()).pathname === endpoint),
-    open(page),
-  ]);
+  await page.bringToFront();
+  const mapButton = card.getByRole("button", { name: titles.en });
+  const pendingOther = page.waitForResponse((r) => new URL(r.url()).pathname === endpoint, { timeout: 8_000 })
+    .then((response) => ({ response }), (failure) => ({ failure }));
+  await mapButton.tap();
+  await expect(mapButton).toHaveAttribute("aria-expanded", "true");
+  const observed = await pendingOther;
+  if (!observed.response) {
+    throw new Error(JSON.stringify({
+      location: new URL(page.url()).pathname,
+      card: await card.innerText(),
+      requests: requests.slice(-18).map(({ host, path, method }) => ({ host, path, method })),
+      authUid: await page.evaluate(() => localStorage.getItem("runrace_auth_uid")),
+    }), { cause: observed.failure });
+  }
+  const other = observed.response;
   assert.equal(other.status(), 200);
   assert.equal((await other.request().allHeaders()).authorization, `Bearer ${otherJwt}`);
   await expect(card).toContainText("Your account has no workouts with a usable GPS route yet.");
   await expect(card.getByTestId("local-exploration")).toHaveCount(0);
-  await tab.close();
-
-  await page.evaluate(({ profile, jwt }) => window.fixtureSwitchUser({ nextProfile: profile, nextToken: jwt }), {
-    profile: session(uid), jwt,
+  await page.evaluate((account) => window.fixtureRestoreUserOnReentry(account), {
+    nextProfile: session(uid), nextToken: jwt,
   });
   await go("/my/settings");
   await page.getByRole("button", { name: "Delete account", exact: true }).tap();

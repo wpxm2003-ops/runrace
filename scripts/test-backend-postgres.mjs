@@ -9,8 +9,9 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const { values } = parseArgs({
-  options: { "pg-bin": { type: "string" }, all: { type: "boolean" }, browser: { type: "boolean" } },
+  options: { "pg-bin": { type: "string" }, all: { type: "boolean" }, browser: { type: "boolean" }, tests: { type: "string" } },
 });
+if (values.tests && !/^[a-zA-Z0-9.*_#,]+$/.test(values.tests)) throw new Error("Invalid Maven test selector");
 const backend = fileURLToPath(new URL("../backend/", import.meta.url));
 const frontend = fileURLToPath(new URL("../frontend/", import.meta.url));
 const windows = process.platform === "win32";
@@ -92,7 +93,8 @@ async function startDockerPostgres() {
 }
 
 function mavenTest(port) {
-  const args = ["test", ...(values.all ? [] : ["-Dtest=*PostgresTest"])];
+  const selector = values.tests ?? (values.all ? null : "*PostgresTest");
+  const args = ["test", ...(selector ? ["-Dtest=" + selector] : [])];
   const [program, ...commandArgs] = windows ? ["cmd.exe", "/d", "/c", ".\\mvnw.cmd", ...args]
     : ["bash", "./mvnw", ...args];
   const env = {
