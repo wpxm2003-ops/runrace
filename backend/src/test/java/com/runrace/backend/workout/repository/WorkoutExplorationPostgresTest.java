@@ -114,7 +114,7 @@ class WorkoutExplorationPostgresTest {
     db.jdbc().update("""
         insert into workout_exploration_projection (workout_id, algorithm_version, route_revision, cells, lines)
         select id, version, exploration_revision, '{}'::text[], '{}'::text[]
-        from workout_session cross join (values (2), (3)) as old_versions(version)
+        from workout_session cross join (values (2), (3), (4)) as old_versions(version)
         where user_id = ?
         """, runner);
 
@@ -139,7 +139,7 @@ class WorkoutExplorationPostgresTest {
     assertTrue(summary.discovered().isEmpty());
     assertEquals(cold, explore(runner));
     assertEquals(4L, db.jdbc().queryForObject("""
-        select count(*) from workout_exploration_projection where algorithm_version = 4
+        select count(*) from workout_exploration_projection where algorithm_version = 5
         """, Long.class));
     assertTrue(db.jdbc().queryForObject("""
         select path_json = ?::jsonb and distance_m = 5000 from workout_session where id = ?
@@ -147,7 +147,7 @@ class WorkoutExplorationPostgresTest {
   }
 
   @Test
-  void conservativelyUsesDenseAccuracyEvidenceForAnOtherwiseAmbiguousShortDetour() {
+  void colorsAShortDetourNavyEvenWhenDenseAccuracySupportsIt() {
     UUID runner = user();
     insert(runner, FIRST, "GPS", route(1, 0, 0, 400, 0));
     double[] detour = {0, 0, 96, 0, 102, 5, 108, 0, 400, 0};
@@ -156,9 +156,12 @@ class WorkoutExplorationPostgresTest {
 
     assertEquals(0, select(runner, unknown).workout().newMeters());
     Exploration supported = select(runner, precise);
-    assertEquals(16, supported.workout().newMeters());
-    assertEquals(1, supported.discovered().size());
-    assertTrue(supported.network().stream().noneMatch(line -> line.contains("!")));
+    assertEquals(0, supported.workout().newMeters());
+    assertEquals(400, supported.totalMeters());
+    assertEquals(1, supported.network().size());
+    assertEquals(1, supported.previous().size());
+    assertTrue(supported.discovered().isEmpty());
+    assertTrue(supported.previous().stream().noneMatch(line -> line.contains("!") || line.contains(":")));
     assertEquals(supported, select(runner, precise));
     // Use a separate owner for the independent parallel route, without the intervening detour.
     UUID parallelRunner = user();
@@ -173,12 +176,12 @@ class WorkoutExplorationPostgresTest {
     UUID runner = user();
     String reference = route(null, 0, 0, 300, 0);
     String shifted = route(null, 0, 6, 300, 6);
-    String drift = route(null, 0, 0, 100, 0, 125, 12, 145, 12, 170, 0, 300, 0);
+    String drift = route(null, 0, 0, 100, 0, 125, 12, 157, 12, 182, 0, 300, 0);
     insert(runner, FIRST, "GPS", reference);
     insert(runner, FIRST.plusDays(1), "GPS", shifted);
     long target = insert(runner, FIRST.plusDays(3), "GPS", drift);
     Exploration original = select(runner, target);
-    assertTrue(original.workout().newMeters() > 30);
+    assertTrue(original.workout().newMeters() >= 50);
     insert(runner, FIRST.plusDays(4), "GPS", shifted);
     assertEquals(original, select(runner, target));
 

@@ -16,7 +16,7 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 @RequiredArgsConstructor
 public class WorkoutExplorationService {
-  private static final int ALGORITHM_VERSION = 4;
+  private static final int ALGORITHM_VERSION = 5;
   private static final String ROUTES = """
       select w.id, w.started_at_local, w.distance_m, w.exploration_revision, p.lines,
         case when p.workout_id is null then coalesce(w.imported_route_json, w.path_json) end as route

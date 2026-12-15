@@ -16,6 +16,96 @@ class StreetCoverageTest {
   private final ObjectMapper mapper = new ObjectMapper();
 
   @Test
+  void appliesTheInclusiveThresholdBeforeMeterAndCoordinateRounding() {
+    for (double length : new double[]{49.9, 50, 50.1}) {
+      var coverage = new StreetCoverage();
+      // This start offset makes the displayed 50 m path slightly shorter after polyline encoding.
+      var result = discover(coverage, spacedPath(exactPoint(.07, 0), exactPoint(.07 + length, 0)));
+      assertEquals(length < 50 ? 0 : 1, result.fresh.size());
+      assertEquals(length < 50 ? 1 : 0, result.old.size());
+      assertEquals(length < 50 ? 0 : length, coverage.meters(), 1e-8);
+      assertEquals(length, length(length < 50 ? result.old : result.fresh), .12);
+      assertEquals(result.fresh, result.network);
+    }
+  }
+
+  @Test
+  void countsAContinuousNewRunAcrossVerticesFromTheStartAndOnlyOnce() {
+    var coverage = new StreetCoverage();
+    Point start = p(0, 0);
+    Point end = p(60, 0);
+    var first = discover(coverage, spacedPath(start, p(10, 6), p(20, 0), p(30, 6),
+        p(40, 0), p(50, 6), end));
+    assertEquals(1, first.fresh.size());
+    assertTrue(first.old.isEmpty());
+    var line = ExplorationTrack.decode(first.fresh.getFirst());
+    assertEquals(start, line.getFirst());
+    assertEquals(60, length(List.of(ExplorationTrack.encode(List.of(start, line.getLast())))), .12);
+    assertEquals(6 * Math.hypot(10, 6), coverage.meters(), .01);
+
+    var revisit = discover(coverage, spacedPath(end, p(50, 6), p(40, 0), p(30, 6),
+        p(20, 0), p(10, 6), start));
+    assertTrue(revisit.fresh.isEmpty());
+    assertEquals(1, revisit.old.size());
+    assertEquals(6 * Math.hypot(10, 6), coverage.meters(), .01);
+  }
+
+  @Test
+  void keepsTwoShortDiscoveriesApartAndDrawsBothInNavy() {
+    var coverage = new StreetCoverage();
+    discover(coverage, spacedPath(p(30, 0), p(130, 0)));
+    var result = discover(coverage, spacedPath(p(0, 0), p(160, 0)));
+    assertTrue(result.fresh.isEmpty());
+    assertTrue(result.network.isEmpty());
+    assertEquals(1, result.old.size());
+    assertEquals(160, length(result.old), .2);
+    assertEquals(100, coverage.meters(), .01);
+  }
+
+  @Test
+  void doesNotJoinShortGpsChainsEvenWhenTheBreakHasIdenticalEndpoints() {
+    var coverage = new StreetCoverage();
+    var result = discover(coverage, mapper.writeValueAsString(List.of(
+        timed(p(0, 0), 0, false), timed(p(30, 0), 10_000, false),
+        timed(p(30, 0), 90_000, true), timed(p(60, 0), 100_000, false))));
+    assertTrue(result.fresh.isEmpty());
+    assertEquals(0, coverage.meters());
+    assertEquals(2, result.old.size());
+    for (String line : result.old) assertEquals(30, length(List.of(line)), .2);
+  }
+
+  @Test
+  void shortSideStreetContributesEvidenceWithoutEarningCredit() {
+    var coverage = new StreetCoverage();
+    discover(coverage, spacedPath(p(0, 0), p(100, 0)));
+    var alley = discover(coverage, spacedPath(p(0, 0), p(50, 0), p(50, 26), p(50, 0), p(100, 0)));
+    assertEquals(1, alley.old.size());
+    assertEquals(152, length(alley.old), .2);
+    assertTrue(alley.fresh.isEmpty());
+    assertEquals(100, coverage.meters(), .01);
+
+    var extension = discover(coverage, spacedPath(p(50, 0), p(50, 96)));
+    assertEquals(1, extension.fresh.size());
+    assertEquals(70, length(extension.fresh), 2.2);
+    assertEquals(170, coverage.meters(), 2.2);
+  }
+
+  private record ColoredLines(List<String> network, List<String> old, List<String> fresh) {}
+
+  private ColoredLines discover(StreetCoverage coverage, String json) {
+    var fresh = new StreetCoverage.Lines();
+    var old = new StreetCoverage.Lines();
+    var network = new StreetCoverage.Lines();
+    for (String line : ExplorationTrack.project(mapper, json)) coverage.add(line, network, old, fresh);
+    coverage.finishWorkout();
+    return new ColoredLines(network.encoded(), old.encoded(), fresh.encoded());
+  }
+
+  private static Point exactPoint(double east, double north) {
+    return new Point(Math.toDegrees(north / 6_371_000), Math.toDegrees(east / 6_371_000));
+  }
+
+  @Test
   void keepsAShortConnectorBetweenTwoSeparateKnownStreets() {
     var coverage = new StreetCoverage();
     classify(coverage, path(p(0, 0), p(100, 0)));
@@ -118,7 +208,7 @@ class StreetCoverageTest {
   private List<String> classify(StreetCoverage coverage, String json) {
     var discovered = new StreetCoverage.Lines();
     for (String line : ExplorationTrack.project(mapper, json)) {
-      coverage.add(line, null, null, discovered);
+      coverage.add(line, null, null, discovered, 0);
     }
     coverage.finishWorkout();
     return discovered.encoded();

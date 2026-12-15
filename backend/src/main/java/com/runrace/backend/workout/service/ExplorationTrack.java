@@ -18,10 +18,15 @@ final class ExplorationTrack {
   static final int UNKNOWN_ACCURACY = 0;
   static final int LOW_ACCURACY = 9;
   private static final char ACCURACY_SEPARATOR = '!';
+  private static final char LENGTH_SEPARATOR = ':';
 
-  record Track(List<Point> points, String accuracy) {
+  record Track(List<Point> points, String accuracy, String[] lengths) {
     int accuracyAt(int edge) {
       return accuracy.isEmpty() ? UNKNOWN_ACCURACY : accuracy.charAt(edge) - '0';
+    }
+
+    double lengthAt(int edge, double projectedLength) {
+      return lengths.length == 0 ? projectedLength : Double.parseDouble(lengths[edge]);
     }
   }
 
@@ -91,6 +96,7 @@ final class ExplorationTrack {
     var keep = simplify(vectors);
     String line = encode(keep.stream().mapToObj(points::get).toList());
     var accuracy = new StringBuilder();
+    var lengths = new StringBuilder();
     boolean hasAccuracy = false;
     for (int start = 0, end = keep.nextSetBit(1); end >= 0; start = end, end = keep.nextSetBit(end + 1)) {
       int worst = accuracy(chain.get(start));
@@ -105,9 +111,12 @@ final class ExplorationTrack {
       int edgeAccuracy = worst != LOW_ACCURACY && sparseOrUnknown ? UNKNOWN_ACCURACY : worst;
       accuracy.append((char) ('0' + edgeAccuracy));
       hasAccuracy |= edgeAccuracy != UNKNOWN_ACCURACY;
+      if (!lengths.isEmpty()) lengths.append(',');
+      lengths.append(chain.get(start).distanceTo(chain.get(end)));
     }
-    // Only the private projection has the optional per-edge accuracy. API lines are plain polylines.
-    lines.add(hasAccuracy ? line + ACCURACY_SEPARATOR + accuracy : line);
+    // Keep full-precision lengths for discovery credit and the existing geometry for GPS matching.
+    if (hasAccuracy) line += ACCURACY_SEPARATOR + accuracy.toString();
+    lines.add(line + LENGTH_SEPARATOR + lengths);
   }
 
   private static int accuracy(RoutePoint point) {
@@ -122,14 +131,23 @@ final class ExplorationTrack {
   }
 
   static String publicLine(String line) {
+    line = matchingLine(line);
     int separator = line.indexOf(ACCURACY_SEPARATOR);
     return separator < 0 ? line : line.substring(0, separator);
   }
 
+  static String matchingLine(String line) {
+    int separator = line.indexOf(LENGTH_SEPARATOR);
+    return separator < 0 ? line : line.substring(0, separator);
+  }
+
   static Track decodeTrack(String line) {
-    int separator = line.indexOf(ACCURACY_SEPARATOR);
-    return separator < 0 ? new Track(decode(line), "")
-        : new Track(decode(line.substring(0, separator)), line.substring(separator + 1));
+    String matching = matchingLine(line);
+    String[] lengths = matching.length() == line.length() ? new String[0]
+        : line.substring(matching.length() + 1).split(",");
+    int separator = matching.indexOf(ACCURACY_SEPARATOR);
+    return separator < 0 ? new Track(decode(matching), "", lengths)
+        : new Track(decode(matching.substring(0, separator)), matching.substring(separator + 1), lengths);
   }
 
   private record Range(int start, int end) {}

@@ -17,6 +17,9 @@ import java.util.List;
 import java.util.Map;
 
 final class StreetCoverage {
+  static final double MIN_DISCOVERY_METERS = 50;
+  // Allow for floating-point arithmetic on the unrounded spherical distances.
+  private static final double DISTANCE_EPSILON = 1e-9;
   private static final double SAMPLE_METERS = 4;
   private static final double CROSS_TRACK_METERS = 7;
   private static final double NEAR_TRACK_METERS = 9;
@@ -49,38 +52,45 @@ final class StreetCoverage {
   }
 
   void add(String line, Lines network, Lines old, Lines discovered) {
-    if (exactReplays.containsKey(line)) {
-      var recorded = exactReplays.get(line);
+    add(line, network, old, discovered, MIN_DISCOVERY_METERS);
+  }
+
+  void add(String line, Lines network, Lines old, Lines discovered, double minimumMeters) {
+    String matchingLine = ExplorationTrack.matchingLine(line);
+    if (exactReplays.containsKey(matchingLine)) {
+      var recorded = exactReplays.get(matchingLine);
       if (recorded == null) {
         // The second pass can observe all the geometry credited on the first pass.
         recorded = new IdentityHashMap<>();
         classify(segments(ExplorationTrack.decodeTrack(line)), recorded);
-        exactReplays.put(line, recorded);
+        exactReplays.put(matchingLine, recorded);
       }
       recorded.forEach(pendingObservations::putIfAbsent);
       if (old != null) old.encoded().add(ExplorationTrack.publicLine(line));
       return;
     }
-    exactReplays.put(line, null);
+    exactReplays.put(matchingLine, null);
     var segments = segments(ExplorationTrack.decodeTrack(line));
     var previous = classify(segments, pendingObservations);
-    double metersBeforeTrack = meters;
+    var run = new DiscoveryRun();
+    boolean hasAdded = false;
     int offset = 0;
     for (Segment segment : segments) {
-      // Also recognize retracing within this chain, using only sections already credited.
-      boolean hasAdded = meters > metersBeforeTrack;
+      // Recognize retracing exactly as before, including observations below the credit threshold.
       boolean sameStreet = isPrevious(segment, 0, previous, offset, hasAdded);
       int start = 0;
       for (int j = 1; j < segment.count; j++) {
         boolean next = isPrevious(segment, j, previous, offset, hasAdded);
         if (next == sameStreet) continue;
-        append(segment, start, j, sameStreet, network, old, discovered);
+        append(segment, start, j, sameStreet, network, old, discovered, run, minimumMeters);
         sameStreet = next;
         start = j;
       }
-      append(segment, start, segment.count, sameStreet, network, old, discovered);
+      append(segment, start, segment.count, sameStreet, network, old, discovered, run, minimumMeters);
+      hasAdded |= start > 0 || !sameStreet;
       offset += segment.count;
     }
+    flush(run, network, old, discovered, minimumMeters);
     if (network != null) network.finish();
     if (old != null) old.finish();
     if (discovered != null) discovered.finish();
@@ -96,7 +106,7 @@ final class StreetCoverage {
       Vector vector = b.vector().minus(a.vector());
       Vector direction = vector.times(1 / Math.sqrt(vector.squared()));
       segments.add(new Segment(a, b, direction, length, (int) Math.ceil(length / SAMPLE_METERS),
-          track.accuracyAt(i - 1)));
+          track.accuracyAt(i - 1), track.lengthAt(i - 1, length)));
     }
 
     return segments;
@@ -144,23 +154,26 @@ final class StreetCoverage {
         || hasAdded && aligned(segment, segment.at(i + .5).vector()) != null;
   }
 
-  private record Segment(Point a, Point b, Vector direction, double length, int count, int accuracy) {
+  private record Segment(Point a, Point b, Vector direction, double length, int count, int accuracy,
+                         double observedLength) {
     Point at(double sample) {
       return a.interpolate(b, sample / count);
     }
   }
 
   private void append(Segment segment, int start, int end,
-      boolean sameStreet, Lines network, Lines old, Lines discovered) {
+      boolean sameStreet, Lines network, Lines old, Lines discovered, DiscoveryRun run, double minimumMeters) {
     Point from = segment.at(start);
     Point to = segment.at(end);
     if (sameStreet) {
+      flush(run, network, old, discovered, minimumMeters);
       if (old != null) old.add(from, to);
       return;
     }
-    meters += segment.length * (end - start) / segment.count;
-    if (network != null) network.add(from, to);
-    if (discovered != null) discovered.add(from, to);
+    run.meters += (minimumMeters == 0 ? segment.length : segment.observedLength) * (end - start) / segment.count;
+    if (network != null || old != null || discovered != null) run.spans.add(new Span(from, to));
+    // Matching and corroboration use all of the geometry the GPS classifier found.
+    // Discovery credit and map color are decided together after the continuous run ends.
     var edge = new Edge(from.vector(), to.vector(), segment.accuracy);
     long previous = Long.MIN_VALUE;
     for (int i = start; i < end; i++) {
@@ -169,6 +182,31 @@ final class StreetCoverage {
       if (key != previous) index.computeIfAbsent(key, unused -> new ArrayList<>()).add(edge);
       previous = key;
     }
+  }
+
+  private record Span(Point from, Point to) {}
+
+  private static final class DiscoveryRun {
+    private final List<Span> spans = new ArrayList<>();
+    private double meters;
+  }
+
+  private void flush(DiscoveryRun run, Lines network, Lines old, Lines discovered, double minimumMeters) {
+    if (run.meters == 0) return;
+    if (run.meters + DISTANCE_EPSILON >= minimumMeters) {
+      meters += run.meters;
+      if (old != null) old.finish();
+      for (Span span : run.spans) {
+        if (network != null) network.add(span.from, span.to);
+        if (discovered != null) discovered.add(span.from, span.to);
+      }
+      if (network != null) network.finish();
+      if (discovered != null) discovered.finish();
+    } else if (old != null) {
+      for (Span span : run.spans) old.add(span.from, span.to);
+    }
+    run.spans.clear();
+    run.meters = 0;
   }
 
   private void remember(Hit hit, Vector point, Map<Observation, Vector> observations) {

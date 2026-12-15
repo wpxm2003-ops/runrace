@@ -13,6 +13,7 @@ const importer = process.env.RUNRACE_IMPORT_JWT;
 const baseline = process.env.RUNRACE_EXPLORATION_UI_BASELINE;
 const basemap = process.env.RUNRACE_EXPLORATION_FIXTURE_MAP;
 const beforeContinuity = process.env.RUNRACE_EXPLORATION_CAPTURE_BASELINE === "1";
+const beforeMinimum = process.env.RUNRACE_EXPLORATION_CAPTURE_BEFORE_50M === "1";
 const output = resolve("../backend/target/workout-exploration-screens");
 const endpoint = "/api/workouts/exploration/streets";
 const now = new Date(Date.now() - 30 * 60_000).toISOString();
@@ -357,6 +358,83 @@ test("the mobile map excludes corroborated drift and still credits an independen
     discoveryMeters: data.workout.newMeters, totalMeters: data.totalMeters,
     discoveredLines: data.discovered.length, calls: requests(meters), toggleRequests,
   }, null, 2));
+});
+
+test("Korean mobile map joins short discoveries in navy and keeps the full 96 m detour orange", {
+  skip: !api || !otherToken, timeout: 60_000,
+}, async (t) => {
+  mkdirSync(output, { recursive: true });
+  const degreesPerMeter = 180 / (Math.PI * 6_371_000);
+  const knots = (...xy) => Array.from({ length: xy.length / 2 }, (_, i) =>
+    [xy[i * 2 + 1] * degreesPerMeter, xy[i * 2] * degreesPerMeter]);
+  const start = Date.parse(now) - 30 * 86_400_000;
+  const paths = [
+    knots(0, 0, 400, 0),
+    knots(0, 0, 70, 0, 70, 26, 70, 0, 240, 0, 274, 34, 308, 0, 400, 0),
+    knots(0, 0, 350, 0, 350, -26, 350, 0, 400, 0),
+  ];
+  const ids = [];
+  for (const [i, points] of paths.entries()) {
+    // Shift this synthetic route away from the phase 2 fixture for the same account.
+    ids.push(await seed(points.map(([lat, lng]) => [lat + .01, lng]),
+      new Date(start + i * 86_400_000).toISOString(), 550, otherToken, "Asia/Seoul"));
+  }
+  const query = `?workoutId=${ids[1]}`;
+  const prior = await read(otherToken, `?workoutId=${ids[0]}`);
+  const data = await read(otherToken, query);
+  const summary = await read(otherToken, query + "&summary=true");
+  assert.equal(data.workout.distanceMeters, 550);
+  assert.equal(data.discovered.length, beforeMinimum ? 2 : 1);
+  assert.equal(data.workout.newMeters, beforeMinimum ? 122 : 96);
+  assert.equal(prior.totalMeters, 400);
+  assert.equal(data.totalMeters, prior.totalMeters + data.workout.newMeters);
+  assert.deepEqual(summary.workout, data.workout);
+  assert.equal(summary.totalMeters, data.totalMeters);
+
+  const browser = await chromium.launch({
+    channel: process.env.RUNRACE_LAYOUT_BROWSER_CHANNEL || "chrome",
+    args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  });
+  t.after(() => browser.close());
+  const meters = [];
+  const { context, page, go } = await fixture(browser, 390, "ko", now, {
+    uid: "browser-other", token: otherToken, initial: [.01, 0], notify: false, meters, deviceScaleFactor: 2,
+  });
+  t.after(() => context.close());
+  await mountOfflineBasemap(page, meters, null);
+  await go(`/workouts/${ids[1]}?exploration=1`);
+  const region = page.getByRole("region", { name: titles[0] });
+  const canvas = region.locator(".mapboxgl-canvas");
+  const distance = region.getByTestId("street-distance");
+  const bubble = region.locator(".street-map-bubble");
+  await expect(distance).toHaveText(`${data.workout.newMeters} m`);
+  await expect(bubble).toBeVisible();
+  await expect.poll(async () => Boolean(await orangeBounds(page, canvas))).toBe(true);
+  const [left] = await orangeBounds(page, canvas);
+  const midpoint = await canvas.evaluate((element) => element.clientWidth * devicePixelRatio / 2);
+  assert.ok(beforeMinimum ? left < midpoint : left > midpoint, "Only the before capture has orange in the left half");
+  await expect.poll(async () => Boolean(await colorBounds(page, canvas, [65, 78, 125]))).toBe(true);
+  const variant = beforeMinimum ? "before" : "after";
+  await capture(region, `minimum-50m-${variant}-discovery.png`);
+  await page.waitForLoadState("networkidle");
+  const beforeToggle = meters.length;
+  await region.getByRole("button", { name: "지금까지 달린 길" }).tap();
+  await expect(distance).toHaveText(`${data.totalMeters} m`);
+  await expect(bubble).toHaveCount(0);
+  await expect.poll(async () => Boolean(await orangeBounds(page, canvas))).toBe(true);
+  await capture(region, `minimum-50m-${variant}-cumulative.png`);
+  assert.deepEqual(requests(meters.slice(beforeToggle)), { app: [], maps: [] });
+  assert.equal(await page.evaluate(() => window.fixtureMapInstances), 1);
+
+  if (!beforeMinimum) {
+    await go(`/workouts/${ids[2]}?exploration=1`);
+    await expect(distance).toHaveText("0 m");
+    await expect(region.getByText("이번 운동에서 새로 달린 길은 없어요")).toBeVisible();
+    await expect(bubble).toHaveCount(0);
+    await expect.poll(async () => Boolean(await colorBounds(page, canvas, [65, 78, 125]))).toBe(true);
+    assert.equal(await orangeBounds(page, canvas), null);
+    await capture(region, "minimum-50m-after-zero.png");
+  }
 });
 
 test("Korean mobile app saves a run, renders the actual street overlay, and reuses the map across modes", {
