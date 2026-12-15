@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "dev:mobile": "next dev --hostname 0.0.0.0",
-    "build": "node ../scripts/write-firebase-init.mjs && next build && node ../scripts/localize-html-lang.mjs && node ../scripts/release-contract.mjs stamp-web",
+    "build": "node ../scripts/write-firebase-init.mjs && next build && node ../scripts/normalize-next-export.mjs && node ../scripts/localize-html-lang.mjs && node ../scripts/release-contract.mjs stamp-web",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",

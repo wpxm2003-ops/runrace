@@ -353,6 +353,8 @@ for (const [locale, [dashboardLabel, settingsLabel]] of Object.entries(dashboard
     const access = Promise.withResolvers();
     try {
       let activeUser = admin;
+      let adminAccessStatus = 204;
+      let permissionRequests = 0;
       await installFixtures(context, locale, "km", admin);
       await context.route("**/accounts:lookup?*", (route) => route.fulfill({ json: { users: [activeUser] } }));
       await context.route(`${origin}/fixture-auth`, (route) =>
@@ -361,8 +363,9 @@ for (const [locale, [dashboardLabel, settingsLabel]] of Object.entries(dashboard
         const { pathname } = new URL(route.request().url());
         const authorized = route.request().headers().authorization === `Bearer ${admin.localId}`;
         if (pathname === "/api/admin/access") {
+          permissionRequests += 1;
           if (authorized) await access.promise;
-          return route.fulfill({ status: authorized ? 204 : 403 });
+          return route.fulfill({ status: authorized ? adminAccessStatus : 403 });
         }
         if (!authorized) return route.fulfill({ status: 403 });
         if (pathname === "/api/admin/dashboard") {
@@ -385,6 +388,7 @@ for (const [locale, [dashboardLabel, settingsLabel]] of Object.entries(dashboard
       assert.equal(await dashboard.count(), 0, "pending permission stays hidden");
       access.resolve();
       await visible(dashboard);
+      assert.equal(permissionRequests, 1, "first profile entry shares the permission check with analytics");
       await checkLayout(page, "profile dashboard");
       const [buttonBox, gearBox] = await Promise.all([dashboard.boundingBox(), settings.boundingBox()]);
       assert.ok(buttonBox && gearBox);
@@ -408,6 +412,14 @@ for (const [locale, [dashboardLabel, settingsLabel]] of Object.entries(dashboard
       await visible(page.getByRole("heading", { name: settingsLabel }));
       await page.goBack();
       await visible(dashboard);
+
+      for (const status of [403, 503, 204]) {
+        adminAccessStatus = status;
+        const decision = page.waitForResponse((res) => res.url().endsWith("/api/admin/access") && res.status() === status);
+        await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+        await decision;
+        await dashboard.waitFor({ state: status === 204 ? "visible" : "hidden" });
+      }
 
       const accountDriver = await context.newPage();
       await accountDriver.goto(`${origin}/fixture-auth`);

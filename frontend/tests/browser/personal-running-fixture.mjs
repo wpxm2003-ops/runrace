@@ -99,7 +99,7 @@ export async function fixture(browser, width, locale, now, { notify = true, toke
         return route.fulfill({ response });
       });
     }
-    const pathname = url.pathname.replace(/^\/workouts\/\d+(?=\/share$|$)/, "/workouts/view");
+    const pathname = url.pathname.replace(/^\/workouts\/\d+(?=\/share$|\/__next\.[A-Za-z0-9_.$!-]+\.txt$|$)/, "/workouts/view");
     for (const candidate of [pathname, pathname + ".html", pathname.replace(/\/$/, "") + "/index.html"]) {
       const path = resolve(exportDir, "." + decodeURIComponent(candidate));
       if (path.startsWith(exportDir + sep) && existsSync(path) && statSync(path).isFile()) {

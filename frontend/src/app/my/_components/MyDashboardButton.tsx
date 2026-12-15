@@ -4,6 +4,7 @@ import type { User } from "firebase/auth";
 import { useEffect, useState } from "react";
 import { checkAdminAccess } from "@/lib/api/admin";
 import { useLocale } from "@/lib/i18n";
+import { detectInternalTraffic } from "@/lib/internalTraffic";
 import { nativeNavigate } from "@/lib/nativeNav";
 
 export function MyDashboardButton({ user }: { user: User }) {
@@ -11,16 +12,39 @@ export function MyDashboardButton({ user }: { user: User }) {
   const [allowedUser, setAllowedUser] = useState<User | null>(null);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void checkAdminAccess(user, controller.signal).then(
-      () => {
-        if (!controller.signal.aborted) setAllowedUser(user);
-      },
-      () => {
-        if (!controller.signal.aborted) setAllowedUser(null);
-      },
-    );
-    return () => controller.abort();
+    let active = true;
+    let pending: AbortController | undefined;
+    const recheck = () => {
+      if (pending) return;
+      const controller = new AbortController();
+      pending = controller;
+      setAllowedUser(null);
+      const access = checkAdminAccess(user, controller.signal).finally(() => {
+        pending = undefined;
+      });
+      void detectInternalTraffic(user, access);
+      void access.then(
+        () => {
+          if (active) setAllowedUser(user);
+        },
+        () => {},
+      );
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") recheck();
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) recheck();
+    };
+    recheck();
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      active = false;
+      pending?.abort();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pageshow", onPageShow);
+    };
   }, [user]);
 
   if (allowedUser !== user) return null;

@@ -56,7 +56,8 @@ export function AnalyticsBootstrap() {
     if (!user || isNsmReportPath(pathname)) return;
     void reportAcquisition(user);
     void reportRaceInvite(user);
-    void detectInternalTraffic(user);
+    // The profile shortcut supplies this page's server result to analytics.
+    if (pathname !== "/my" && pathname !== "/my.html") void detectInternalTraffic(user);
   }, [user, pathname]);
 
   useEffect(() => {

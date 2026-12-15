@@ -1,6 +1,6 @@
 import type { User } from "firebase/auth";
 import { ApiError } from "./api/apiError";
-import { apiFetch } from "./api/client";
+import { checkAdminAccess } from "./api/admin";
 import { internalTrafficState, markInternalTraffic } from "./analytics";
 import { localText } from "./safeStorage";
 
@@ -13,14 +13,14 @@ const checkedUidStore = localText("runrace_internal_traffic_checked");
  * 이미 판정된 기기(내부·운영자가 끔)와 운영자가 아니라고 확인된 계정은 서버에 묻지 않는다.
  * 네트워크 오류면 기록하지 않아 다음 부팅 때 다시 묻는다.
  */
-export async function detectInternalTraffic(user: User): Promise<void> {
+export async function detectInternalTraffic(user: User, access?: Promise<void>): Promise<void> {
   if (internalTrafficState() !== "unknown") return;
-  if (checkedUidStore.get() === user.uid) return;
+  if (!access && checkedUidStore.get() === user.uid) return;
   try {
-    await apiFetch<void>("/api/admin/access", { user, redirectOn401: false });
+    await (access ?? checkAdminAccess(user));
   } catch (error) {
     if (error instanceof ApiError && error.status === 403) checkedUidStore.set(user.uid);
     return;
   }
-  await markInternalTraffic();
+  if (internalTrafficState() === "unknown") await markInternalTraffic();
 }
