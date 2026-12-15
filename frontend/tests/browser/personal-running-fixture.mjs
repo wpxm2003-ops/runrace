@@ -2,12 +2,13 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve, sep } from "node:path";
 
 const exportedOrigin = process.env.RUNRACE_BROWSER_EXPORT_ORIGIN;
+const exportedDir = process.env.RUNRACE_BROWSER_EXPORT_DIR;
 const origin = exportedOrigin ? new URL(exportedOrigin).origin : "https://runrace-personal-running.test";
 const api = process.env.RUNRACE_BROWSER_API;
-if (exportedOrigin && (!api || !/^http:\/\/127\.0\.0\.1:\d+$/.test(api))) {
+if ((exportedOrigin || exportedDir) && (!api || !/^http:\/\/127\.0\.0\.1:\d+$/.test(api))) {
   throw new Error("Replaying the production export requires an isolated loopback API");
 }
-const output = resolve("out");
+const output = resolve(exportedDir ?? "out");
 const jwt = process.env.RUNRACE_BROWSER_JWT;
 
 export async function completeFixtureRequest(complete) {

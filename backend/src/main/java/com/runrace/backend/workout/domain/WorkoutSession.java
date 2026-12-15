@@ -71,6 +71,11 @@ public class WorkoutSession {
   @Column(name = "path_json", nullable = false)
   private String pathJson;
 
+  /** Null for pre-validation records and workouts from other save paths. */
+  @Enumerated(EnumType.STRING)
+  @Column(name = "gps_distance_check", length = 32)
+  private GpsDistanceCheck gpsDistanceCheck;
+
   @Column(name = "created_at", nullable = false)
   private OffsetDateTime createdAt;
 

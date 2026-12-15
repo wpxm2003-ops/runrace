@@ -151,6 +151,7 @@ public class WorkoutService {
         .calories(calories)
         .avgPaceSecPerKm(avgPaceSecPerKm)
         .pathJson(toJson(path))
+        .gpsDistanceCheck(WorkoutInputValidation.checkGpsDistance(distanceM, path))
         .ghostWorkoutId(ghostRace.workoutId())
         .ghostResultJson(ghostRace.resultJson())
         .createdAt(OffsetDateTime.now())

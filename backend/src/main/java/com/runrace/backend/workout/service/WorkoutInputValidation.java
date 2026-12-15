@@ -1,5 +1,6 @@
 package com.runrace.backend.workout.service;
 
+import com.runrace.backend.workout.domain.GpsDistanceCheck;
 import com.runrace.backend.workout.domain.RoutePoint;
 
 import com.runrace.backend.common.ApiException;
@@ -18,6 +19,9 @@ final class WorkoutInputValidation {
   private static final int MAX_DURATION_SEC = Distance.MAX_DURATION_SEC;
   static final int MAX_CALORIES = 100_000;
   private static final int MAX_PATH_POINTS = 100_000;
+  // Half of a 1e-6 degree grid cell on both axes, bounded at the equator.
+  private static final double ROUNDED_POINT_ERROR_M = 0.079;
+  private static final double DISTANCE_FLOAT_ERROR_M = 1e-5;
   /** 시계 오차 허용 — 기기 시계가 조금 빨라도 방금 시작·종료한 운동을 받는다. */
   static final Duration FUTURE_SKEW = Duration.ofMinutes(10);
   private static final int MAX_PATH_POINT_SPACING_M = 50;
@@ -72,6 +76,54 @@ final class WorkoutInputValidation {
       throw ApiException.badRequest("path_too_sparse");
     }
     validatePathPoints(path);
+  }
+
+  static GpsDistanceCheck checkGpsDistance(int distanceM, List<WorkoutService.PathPoint> path) {
+    // The tracker decides which fixes to append first, then credits each unbroken edge up
+    // to 120 m. Exploration applies its own elapsed-time and speed filters after this check.
+    double credited = 0;
+    double precisionError = 0;
+    boolean ambiguousGap = false;
+    double edgeError = path.stream().allMatch(WorkoutInputValidation::hasStoragePrecision)
+        ? 2 * ROUNDED_POINT_ERROR_M : 0;
+    WorkoutService.PathPoint previous = path.getFirst();
+    for (int i = 1; i < path.size(); i++) {
+      WorkoutService.PathPoint point = path.get(i);
+      if (!Boolean.TRUE.equals(point.breakBefore())) {
+        double meters = RoutePoint.distance(previous.lat(), previous.lng(), point.lat(), point.lng());
+        if (meters <= RoutePoint.GAP_METERS) {
+          credited += meters;
+          precisionError += edgeError;
+        }
+        // Distance exclusions from vehicle detection, resume and GPS re-anchoring are encoded
+        // in breakBefore. A gap near 120 m can also change sides when the database rounds the
+        // coordinates. Don't pass a possibly excluded connection to either exploration reader.
+        if (meters + edgeError + DISTANCE_FLOAT_ERROR_M > RoutePoint.GAP_METERS
+            && storedEdgeMeters(previous, point) <= RoutePoint.GAP_METERS) {
+          ambiguousGap = true;
+        }
+      }
+      previous = point;
+    }
+    if (ambiguousGap) return GpsDistanceCheck.V1_AMBIGUOUS_GAP;
+    // The tracker rounds its final sum to whole meters. Already rounded coordinates allow
+    // additional uncertainty, but the worst-case per-edge bound can grow by kilometers on
+    // long inputs. Allow up to one more half-meter for a route used as matching evidence.
+    double difference = Math.abs(credited - distanceM);
+    double rounding = 0.5 + DISTANCE_FLOAT_ERROR_M;
+    if (difference <= rounding + Math.min(0.5, precisionError)) return GpsDistanceCheck.V1_MATCHED;
+    return difference <= rounding + precisionError
+        ? GpsDistanceCheck.V1_AMBIGUOUS_PRECISION : GpsDistanceCheck.V1_MISMATCH;
+  }
+
+  private static boolean hasStoragePrecision(WorkoutService.PathPoint point) {
+    return point.lat() == WorkoutPathSupport.roundCoord(point.lat())
+        && point.lng() == WorkoutPathSupport.roundCoord(point.lng());
+  }
+
+  private static double storedEdgeMeters(WorkoutService.PathPoint a, WorkoutService.PathPoint b) {
+    return RoutePoint.distance(WorkoutPathSupport.roundCoord(a.lat()), WorkoutPathSupport.roundCoord(a.lng()),
+        WorkoutPathSupport.roundCoord(b.lat()), WorkoutPathSupport.roundCoord(b.lng()));
   }
 
   private static void validatePathPoints(List<WorkoutService.PathPoint> path) {

@@ -24,6 +24,7 @@ public class WorkoutExplorationService {
       left join workout_exploration_projection p on p.workout_id = w.id
         and p.algorithm_version = ? and p.route_revision = w.exploration_revision
       where w.user_id = ?
+        and (w.gps_distance_check is null or w.gps_distance_check = 'V1_MATCHED')
         and (cast(? as bigint) is null or (w.started_at, w.id) <= (
           select target.started_at, target.id from workout_session target
           where target.id = ? and target.user_id = ?))

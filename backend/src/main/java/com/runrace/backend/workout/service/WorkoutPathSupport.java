@@ -78,7 +78,7 @@ final class WorkoutPathSupport {
     return index;
   }
 
-  private static double roundCoord(double value) {
+  static double roundCoord(double value) {
     return Math.round(value * COORD_SCALE) / COORD_SCALE;
   }
 

@@ -31,6 +31,7 @@ public class LegacyWorkoutExplorationService {
       left join workout_exploration_projection p on p.workout_id = w.id
         and p.algorithm_version = ? and p.route_revision = w.exploration_revision
       where w.user_id = ?
+        and (w.gps_distance_check is null or w.gps_distance_check = 'V1_MATCHED')
         and exists (select 1 from users where id = w.user_id and withdrawn_at is null)
         and (p.workout_id is not null or w.imported_route_json is not null
           or (jsonb_typeof(w.path_json) = 'array' and w.path_json <> '[]'::jsonb))

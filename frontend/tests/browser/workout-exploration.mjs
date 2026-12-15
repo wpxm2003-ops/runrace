@@ -155,15 +155,26 @@ function interpolate(waypoints) {
   });
 }
 
-async function seed(waypoints, startedAt, distanceM, token, timeZone) {
+function routeDistanceM(points) {
+  const rad = (degrees) => degrees * Math.PI / 180;
+  return Math.round(points.slice(1).reduce((sum, b, i) => {
+    const a = points[i];
+    const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2
+      + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+    return sum + 12_742_000 * Math.asin(Math.sqrt(h));
+  }, 0));
+}
+
+async function seed(waypoints, startedAt, token, timeZone) {
   const date = new Date(startedAt);
   const startedAtLocal = date.toLocaleString("sv-SE", { timeZone }).replace(" ", "T");
+  const points = interpolate(waypoints);
   const response = await fetch(api + "/api/workouts", {
     method: "POST", headers: auth(token), body: JSON.stringify({
       clientWorkoutId: crypto.randomUUID(), startedAt, startedAtLocal,
       endedAt: new Date(date.getTime() + 600_000).toISOString(),
-      path: interpolate(waypoints).map((p, i) => ({ ...p, t: i * 5000 })),
-      durationSec: 600, distanceM,
+      path: points.map((p, i) => ({ ...p, t: i * 5000 })),
+      durationSec: 600, distanceM: routeDistanceM(points),
     }),
   });
   assert.ok(response.ok, await response.clone().text());
@@ -172,14 +183,15 @@ async function seed(waypoints, startedAt, distanceM, token, timeZone) {
 
 async function seedRecentStreetRuns(token, timeZone, synchronize) {
   const runs = [
-    { daysAgo: 2, points: [northWest, northEast, [37.773637, -122.463766]], distanceM: 380 },
-    { daysAgo: 1, points: [[37.773211, -122.470182], northWest, [37.772780, -122.468133], southWest], distanceM: 290 },
+    { daysAgo: 2, points: [northWest, northEast, [37.773637, -122.463766]] },
+    { daysAgo: 1, points: [[37.773211, -122.470182], northWest, [37.772780, -122.468133], southWest] },
   ];
-  for (const { daysAgo, points, distanceM } of runs) {
+  for (const { daysAgo, points } of runs) {
     const start = Date.parse(now) - daysAgo * 86_400_000;
     if (synchronize) await setServerTime(new Date(start + 601_000).toISOString());
-    await seed(points, new Date(start).toISOString(), distanceM, token, timeZone);
+    await seed(points, new Date(start).toISOString(), token, timeZone);
   }
+  return routeDistanceM(interpolate(runs[0].points));
 }
 
 async function mountOfflineBasemap(page, meters = [], raster = basemap) {
@@ -273,7 +285,7 @@ test("the earlier export also reports zero on a successful GPS save observed wit
 }, async (t) => {
   const serverTime = "2026-10-26T12:00:00Z";
   await setServerTime(serverTime);
-  await seedRecentStreetRuns(otherToken, "Asia/Seoul", false);
+  const priorDistance = await seedRecentStreetRuns(otherToken, "Asia/Seoul", false);
   const browser = await chromium.launch({ channel: process.env.RUNRACE_LAYOUT_BROWSER_CHANNEL || "chrome" });
   t.after(() => browser.close());
   const { context, page, go } = await fixture(browser, 390, "ko", now, {
@@ -294,7 +306,7 @@ test("the earlier export also reports zero on a successful GPS save observed wit
   assert.deepEqual(settled, immediate);
   await setServerTime(saved.observedAt);
   const caughtUp = await progress(otherToken);
-  assert.deepEqual(caughtUp, { phase: "COMPLETE", progress: 2, runs: 2, distanceM: 380 + saved.submitted.distanceM });
+  assert.deepEqual(caughtUp, { phase: "COMPLETE", progress: 2, runs: 2, distanceM: priorDistance + saved.submitted.distanceM });
   mkdirSync(output, { recursive: true });
   writeFileSync(resolve(output, "completion-clock-baseline.json"),
     JSON.stringify({ serverTime, ...saved, immediate, settled, caughtUp }, null, 2));
@@ -316,10 +328,10 @@ test("the mobile map excludes corroborated drift and still credits an independen
   ];
   let id;
   for (const [i, points] of paths.entries()) {
-    id = await seed(points, new Date(start + i * 86_400_000).toISOString(), 550, otherToken, "Asia/Seoul");
+    id = await seed(points, new Date(start + i * 86_400_000).toISOString(), otherToken, "Asia/Seoul");
   }
   const data = await read(otherToken, `?workoutId=${id}`);
-  assert.equal(data.workout.distanceMeters, 550);
+  assert.equal(data.workout.distanceMeters, routeDistanceM(interpolate(paths.at(-1))));
   assert.equal(data.discovered.length, beforeContinuity ? 2 : 1);
   if (beforeContinuity) assert.ok(data.workout.newMeters > 130);
   else assert.equal(data.workout.newMeters, 96);
@@ -374,16 +386,16 @@ test("Korean mobile map joins short discoveries in navy and keeps the full 96 m 
     knots(0, 0, 350, 0, 350, -26, 350, 0, 400, 0),
   ];
   const ids = [];
-  for (const [i, points] of paths.entries()) {
-    // Shift this synthetic route away from the phase 2 fixture for the same account.
-    ids.push(await seed(points.map(([lat, lng]) => [lat + .01, lng]),
-      new Date(start + i * 86_400_000).toISOString(), 550, otherToken, "Asia/Seoul"));
+  // Shift this synthetic route away from the phase 2 fixture for the same account.
+  const shiftedPaths = paths.map((points) => points.map(([lat, lng]) => [lat + .01, lng]));
+  for (const [i, points] of shiftedPaths.entries()) {
+    ids.push(await seed(points, new Date(start + i * 86_400_000).toISOString(), otherToken, "Asia/Seoul"));
   }
   const query = `?workoutId=${ids[1]}`;
   const prior = await read(otherToken, `?workoutId=${ids[0]}`);
   const data = await read(otherToken, query);
   const summary = await read(otherToken, query + "&summary=true");
-  assert.equal(data.workout.distanceMeters, 550);
+  assert.equal(data.workout.distanceMeters, routeDistanceM(interpolate(shiftedPaths[1])));
   assert.equal(data.discovered.length, beforeMinimum ? 2 : 1);
   assert.equal(data.workout.newMeters, beforeMinimum ? 122 : 96);
   assert.equal(prior.totalMeters, 400);
@@ -441,10 +453,10 @@ test("Korean mobile app saves a run, renders the actual street overlay, and reus
   skip: !api || !runner, timeout: 120_000,
 }, async (t) => {
   mkdirSync(output, { recursive: true });
-  await seedRecentStreetRuns(runner, "Asia/Kolkata", true);
+  const priorDistance = await seedRecentStreetRuns(runner, "Asia/Kolkata", true);
   await setServerTime(now);
   const beforeSave = await progress(runner);
-  assert.deepEqual(beforeSave, { phase: "IN_PROGRESS", progress: 1, runs: 1, distanceM: 380 });
+  assert.deepEqual(beforeSave, { phase: "IN_PROGRESS", progress: 1, runs: 1, distanceM: priorDistance });
   const browser = await chromium.launch({
     channel: process.env.RUNRACE_LAYOUT_BROWSER_CHANNEL || "chrome",
     args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
@@ -464,7 +476,7 @@ test("Korean mobile app saves a run, renders the actual street overlay, and reus
   const { id } = saved.response;
   const immediate = await progress(runner);
   assert.deepEqual(immediate, {
-    phase: "COMPLETE", progress: 2, runs: 2, distanceM: 380 + saved.submitted.distanceM,
+    phase: "COMPLETE", progress: 2, runs: 2, distanceM: priorDistance + saved.submitted.distanceM,
   });
   const data = await read(runner, `?workoutId=${id}`);
   assert.ok(data.workout.newMeters > 160 && data.workout.newMeters < 410, JSON.stringify(data.workout));
@@ -559,4 +571,99 @@ test("Korean mobile app saves a run, renders the actual street overlay, and reus
       await phone.context.close();
     }
   }
+});
+
+test("a pending 1,070 m run with a 1,188 m unmarked path saves once and stays out of both exploration APIs", {
+  skip: !api || !otherToken, timeout: 60_000,
+}, async (t) => {
+  const start = Date.parse(now) - 90 * 60_000;
+  const offsets = Array.from({ length: 117 }, (_, i) => i > 0 && i <= 90 && i % 10 === 0
+    ? i === 90 ? 14 : 13 : i === 0 ? 0 : 10);
+  let north = 0;
+  const marked = offsets.map((step, i) => {
+    north += step;
+    return {
+      lat: 15 + north * 180 / (Math.PI * 6_371_000), lng: -120, t: i * 5000,
+      ...(i > 0 && i <= 90 && i % 10 === 0 ? { breakBefore: true } : {}),
+    };
+  });
+  assert.equal(routeDistanceM(marked), 1188);
+  const snapshot = {
+    clientWorkoutId: crypto.randomUUID(), startedAt: new Date(start).toISOString(),
+    endedAt: new Date(start + 600_000).toISOString(), durationSec: 600, distanceM: 1070,
+    calories: 70, avgPaceSecPerKm: 561, path: marked.map(({ breakBefore, ...point }) => point),
+  };
+  const before = await read(otherToken);
+  const legacy = async () => (await fetch(api + "/api/workouts/exploration", { headers: auth(otherToken) })).json();
+  const oldBefore = await legacy();
+  const browser = await chromium.launch({ channel: process.env.RUNRACE_LAYOUT_BROWSER_CHANNEL || "chrome" });
+  t.after(() => browser.close());
+  const ownerUid = "browser-other";
+  const { context, page, go } = await fixture(browser, 390, "en", now, {
+    uid: ownerUid, token: otherToken, notify: false,
+  });
+  t.after(() => context.close());
+  const key = `runrace_workout_pending_save:${ownerUid}:${snapshot.clientWorkoutId}`;
+  await go("/workout");
+  await page.evaluate(({ key, ownerUid, snapshot }) => {
+    localStorage.setItem(key, JSON.stringify({
+      ownerUid, snapshot, ghostWorkoutId: null, ghostResult: null, ghostLabel: null,
+      showNsmCta: false, nsmLog: null,
+    }));
+  }, { key, ownerUid, snapshot });
+  await go("/workout");
+  let attempts = 0;
+  let originalId;
+  await page.route("**/api/workouts", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    attempts++;
+    if (attempts === 2 || attempts === 3) return route.abort("internetdisconnected");
+    const response = await route.fetch({ url: api + "/api/workouts" });
+    assert.equal(response.status(), 200);
+    if (attempts === 1) {
+      originalId = (await response.json()).id;
+      return route.abort("connectionreset"); // Server committed, but the browser lost the response.
+    }
+    return route.fulfill({ response });
+  });
+  const retry = page.getByRole("button", { name: /Try again/ });
+  await retry.tap();
+  for (const expected of [1, 2, 3]) {
+    await expect.poll(() => attempts).toBe(expected);
+    await page.clock.runFor(3100);
+  }
+  await expect(retry).toBeEnabled();
+  assert.ok(await page.evaluate((key) => localStorage.getItem(key) != null, key));
+  const saved = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/workouts" && r.request().method() === "POST");
+  await retry.tap();
+  assert.equal((await (await saved).json()).id, originalId);
+  await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), key)).toBeNull();
+  assert.equal(attempts, 4);
+
+  const detail = await (await fetch(api + "/api/workouts/" + originalId, { headers: auth(otherToken) })).json();
+  assert.equal(detail.distanceM, 1070);
+  assert.equal(detail.path.length, marked.length);
+  assert.deepEqual(await read(otherToken), before);
+  assert.deepEqual(await legacy(), oldBefore);
+  assert.equal((await read(otherToken, `?workoutId=${originalId}`)).workout, null);
+
+  const response = await fetch(api + "/api/workouts", {
+    method: "POST", headers: auth(otherToken),
+    body: JSON.stringify({
+      ...snapshot, clientWorkoutId: crypto.randomUUID(), path: marked,
+      startedAt: new Date(start + 900_000).toISOString(), endedAt: new Date(start + 1_500_000).toISOString(),
+    }),
+  });
+  assert.equal(response.status, 200);
+  const { id } = await response.json();
+  const query = `?workoutId=${id}`;
+  const data = await read(otherToken, query);
+  assert.equal(data.workout.newMeters, 1070);
+  assert.equal(data.totalMeters, before.totalMeters + 1070);
+  assert.equal(data.discovered.length, 10);
+  assert.deepEqual(await read(otherToken, query), data);
+  const summary = await read(otherToken, query + "&summary=true");
+  assert.deepEqual(summary.workout, data.workout);
+  assert.equal(summary.totalMeters, data.totalMeters);
+  assert.equal((await legacy()).workouts[0].id, id);
 });
