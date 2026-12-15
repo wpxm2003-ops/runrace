@@ -10,6 +10,10 @@ import com.runrace.backend.auth.AuthPrincipal;
 import com.runrace.backend.auth.JwtService;
 import com.runrace.backend.push.service.PushGateway;
 import com.runrace.backend.upload.ImageUploadService;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.nio.file.Files;
 import java.sql.DriverManager;
@@ -80,6 +84,7 @@ class PersonalRunBrowserPostgresTest {
         "--spring.datasource.username=" + username,
         "--spring.datasource.password=" + password,
         "--runrace.auth.jwt.secret=synthetic-browser-only-secret-never-used-in-production",
+        "--runrace.admin.firebase-uids=" + (verifyReturnRun ? "browser-runner" : ""),
         "--runrace.auth.firebase.enabled=false", "--runrace.personal-running.reminder-cron=-",
         "--app.aws.access-key=isolated-fixture-key", "--app.aws.secret-key=isolated-fixture-secret",
         "--spring.main.banner-mode=off")) {
@@ -108,6 +113,9 @@ class PersonalRunBrowserPostgresTest {
           """, RUNNER);
       var jwt = app.getBean(JwtService.class);
       int port = ((WebServerApplicationContext) app).getWebServer().getPort();
+      if (verifyReturnRun) {
+        verifyAdminAccess(jdbc, jwt, port);
+      }
       Path log = Path.of("target/" + suite + "-browser.tap").toAbsolutePath();
       var node = new ProcessBuilder("node", "--test", "tests/browser/" + suite + ".mjs")
           .directory(Path.of("..", "frontend").toFile()).redirectErrorStream(true).redirectOutput(log.toFile());
@@ -146,6 +154,26 @@ class PersonalRunBrowserPostgresTest {
         if (browser.isAlive()) browser.destroyForcibly();
       }
     }
+  }
+
+  private static void verifyAdminAccess(JdbcTemplate jdbc, JwtService jwt, int port) throws Exception {
+    jdbc.update("update users set display_name = ? where id = ?", "노광고", OTHER);
+    String allowed = jwt.issue(new AuthPrincipal(RUNNER, "browser-runner"));
+    String namesake = jwt.issue(new AuthPrincipal(OTHER, "browser-other"));
+    try (var client = HttpClient.newHttpClient()) {
+      for (String endpoint : List.of("access", "dashboard", "retention", "acquisition", "invites")) {
+        var uri = URI.create("http://127.0.0.1:" + port + "/api/admin/" + endpoint);
+        assertEquals(endpoint.equals("access") ? 204 : 200, adminStatus(client, uri, allowed), endpoint);
+        assertEquals(403, adminStatus(client, uri, namesake), endpoint);
+        assertEquals(401, adminStatus(client, uri, null), endpoint);
+      }
+    }
+  }
+
+  private static int adminStatus(HttpClient client, URI uri, String token) throws Exception {
+    var request = HttpRequest.newBuilder(uri);
+    if (token != null) request.header("Authorization", "Bearer " + token);
+    return client.send(request.build(), HttpResponse.BodyHandlers.discarding()).statusCode();
   }
 
   private static void seedExploration(JdbcTemplate jdbc) {

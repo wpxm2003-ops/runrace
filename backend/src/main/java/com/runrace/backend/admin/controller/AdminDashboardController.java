@@ -26,6 +26,7 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -36,10 +37,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class AdminDashboardController {
   /**
-   * 대시보드 목록에서 감출 운영자 이름. 운동·활동 두 조회가 같은 목록을 써야 한 쪽만
-   * 갱신돼 어긋나지 않는다(이전에는 동일 내용의 상수가 두 벌이었다).
+   * 대시보드 목록과 집계에서 운영 활동을 제외하는 기준.
    */
-  private static final List<String> EXCLUDED_DISPLAY_NAMES = List.of("노광고", "방지훈", "배하영");
+  private static final List<String> STATISTICS_EXCLUDED_DISPLAY_NAMES = List.of("노광고", "방지훈", "배하영");
 
   private final AppUserRepository appUserRepository;
   private final WorkoutSessionRepository workoutSessionRepository;
@@ -50,20 +50,24 @@ public class AdminDashboardController {
   private final RaceInviteService raceInviteService;
   private final ObjectMapper objectMapper;
 
-  @Value("${runrace.admin.firebase-uids:}")
-  private String adminFirebaseUids;
+  private Set<String> allowedFirebaseUids = Set.of();
 
-  @Value("${runrace.admin.display-names:노광고,방지훈,배하영}")
-  private String adminDisplayNames;
+  @Value("${runrace.admin.firebase-uids:}")
+  void setAllowedFirebaseUids(String configuredUids) {
+    allowedFirebaseUids = Arrays.stream(configuredUids.split(","))
+        .map(String::trim)
+        .filter(value -> !value.isEmpty())
+        .collect(Collectors.toUnmodifiableSet());
+  }
 
   /**
    * 운영자인지만 확인한다(본문 없음). 운영자면 204, 아니면 403.
-   * 프론트가 이 결과로 기기를 GA4 내부 트래픽(traffic_type=internal)으로 표시한다.
+   * 내정보 버튼과 분석의 기기 표시에서 같은 서버 판정을 사용한다.
    */
   @GetMapping("/access")
   public ResponseEntity<Void> access(AuthPrincipal principal) {
     ensureAdmin(principal);
-    return ResponseEntity.noContent().build();
+    return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
   }
 
   @GetMapping("/dashboard")
@@ -77,7 +81,7 @@ public class AdminDashboardController {
     // Health Connect에서 가져온 운동(IMPORTED)과 개인별 가져오기 활동은 운영 화면에 싣지 않는다
     // (건강 데이터의 사람 열람을 막는 Limited Use 요건). 개별 열람 경로도 두지 않는다.
     List<WorkoutRow> workouts = workoutSessionRepository
-        .findRecentForAdmin(EXCLUDED_DISPLAY_NAMES, WorkoutType.IMPORTED, pageable).stream()
+        .findRecentForAdmin(STATISTICS_EXCLUDED_DISPLAY_NAMES, WorkoutType.IMPORTED, pageable).stream()
         .map(WorkoutRow::from)
         .toList();
     List<FeedbackRow> feedback = feedbackRepository
@@ -85,7 +89,7 @@ public class AdminDashboardController {
         .map(this::toFeedbackRow)
         .toList();
     List<ActivityRow> activities = userActivityHistoryRepository
-        .findRecentForAdmin(EXCLUDED_DISPLAY_NAMES, ActivityAction.WORKOUT_IMPORTED, pageable).stream()
+        .findRecentForAdmin(STATISTICS_EXCLUDED_DISPLAY_NAMES, ActivityAction.WORKOUT_IMPORTED, pageable).stream()
         .map(ActivityRow::from)
         .toList();
     return new DashboardResponse(members, workouts, activities, feedback);
@@ -98,7 +102,7 @@ public class AdminDashboardController {
   @GetMapping("/retention")
   public RetentionMetricsResponse retention(AuthPrincipal principal) {
     ensureAdmin(principal);
-    return retentionMetricsService.compute(EXCLUDED_DISPLAY_NAMES);
+    return retentionMetricsService.compute(STATISTICS_EXCLUDED_DISPLAY_NAMES);
   }
 
   /**
@@ -108,7 +112,7 @@ public class AdminDashboardController {
   @GetMapping("/acquisition")
   public SignupSourceMetricsResponse acquisition(AuthPrincipal principal) {
     ensureAdmin(principal);
-    return signupSourceService.metrics(EXCLUDED_DISPLAY_NAMES);
+    return signupSourceService.metrics(STATISTICS_EXCLUDED_DISPLAY_NAMES);
   }
 
   /**
@@ -118,29 +122,15 @@ public class AdminDashboardController {
   @GetMapping("/invites")
   public Totals invites(AuthPrincipal principal) {
     ensureAdmin(principal);
-    return raceInviteService.totals(EXCLUDED_DISPLAY_NAMES);
+    return raceInviteService.totals(STATISTICS_EXCLUDED_DISPLAY_NAMES);
   }
 
   private void ensureAdmin(AuthPrincipal principal) {
-    Set<String> allowed = Arrays.stream(adminFirebaseUids.split(","))
-        .map(String::trim)
-        .filter(value -> !value.isEmpty())
-        .collect(Collectors.toSet());
-    boolean allowedByUid = allowed.contains(principal.firebaseUid());
-    String displayName = appUserRepository.findById(principal.userId())
-        .map(AppUser::getDisplayName)
-        .orElse(null);
-    boolean allowedByDisplayName = displayName != null && adminDisplayNamesSet().contains(displayName);
-    if (!allowedByUid && !allowedByDisplayName) {
+    if (!allowedFirebaseUids.contains(principal.firebaseUid())
+        || !appUserRepository.existsByIdAndFirebaseUidAndWithdrawnAtIsNull(
+            principal.userId(), principal.firebaseUid())) {
       throw ApiException.forbidden("admin_access_required");
     }
-  }
-
-  private Set<String> adminDisplayNamesSet() {
-    return Arrays.stream(adminDisplayNames.split(","))
-        .map(String::trim)
-        .filter(value -> !value.isEmpty())
-        .collect(Collectors.toSet());
   }
 
   public record DashboardResponse(

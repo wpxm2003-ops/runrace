@@ -23,10 +23,8 @@ import com.runrace.backend.user.repository.AppUserRepository;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.ObjectMapper;
 
 class AdminDashboardControllerTest {
@@ -49,49 +47,62 @@ class AdminDashboardControllerTest {
         signupSourceService,
         raceInviteService,
         mock(ObjectMapper.class));
-    ReflectionTestUtils.setField(controller, "adminFirebaseUids", adminUids);
-    ReflectionTestUtils.setField(controller, "adminDisplayNames", "운영자");
+    controller.setAllowedFirebaseUids(adminUids);
     return controller;
+  }
+
+  private AuthPrincipal activeAdmin() {
+    var principal = new AuthPrincipal(UUID.randomUUID(), "admin-uid");
+    when(appUserRepository.existsByIdAndFirebaseUidAndWithdrawnAtIsNull(
+        principal.userId(), principal.firebaseUid())).thenReturn(true);
+    return principal;
   }
 
   @Test
   void accessAllowsAdminByUid() {
-    UUID userId = UUID.randomUUID();
-    when(appUserRepository.findById(userId)).thenReturn(Optional.empty());
-
-    var response = controller("admin-uid").access(new AuthPrincipal(userId, "admin-uid"));
+    var response = controller(" , admin-uid, ").access(activeAdmin());
 
     assertEquals(204, response.getStatusCode().value());
+    assertEquals("no-store", response.getHeaders().getCacheControl());
   }
 
   @Test
-  void accessAllowsAdminByDisplayName() {
-    UUID userId = UUID.randomUUID();
-    when(appUserRepository.findById(userId))
-        .thenReturn(Optional.of(AppUser.builder().id(userId).displayName("운영자").build()));
+  void emptyAllowListDeniesAccess() {
+    var error = assertThrows(ApiException.class,
+        () -> controller(" , ").access(new AuthPrincipal(UUID.randomUUID(), "admin-uid")));
+    assertEquals("admin_access_required", error.code());
+    verifyNoInteractions(appUserRepository);
+  }
 
-    var response = controller("").access(new AuthPrincipal(userId, "someone"));
-
-    assertEquals(204, response.getStatusCode().value());
+  @Test
+  void accessRejectsInactiveOrMismatchedAccountEvenWithAllowedUid() {
+    var error = assertThrows(ApiException.class,
+        () -> controller("admin-uid").access(new AuthPrincipal(UUID.randomUUID(), "admin-uid")));
+    assertEquals("admin_access_required", error.code());
   }
 
   @Test
   void accessRejectsNonAdmin() {
     UUID userId = UUID.randomUUID();
-    when(appUserRepository.findById(userId))
-        .thenReturn(Optional.of(AppUser.builder().id(userId).displayName("일반회원").build()));
 
     ApiException e = assertThrows(ApiException.class,
         () -> controller("admin-uid").access(new AuthPrincipal(userId, "someone")));
 
     assertEquals("admin_access_required", e.code());
+    verifyNoInteractions(appUserRepository);
+  }
+
+  @Test
+  void dashboardRejectsNonAdminBeforeReadingData() {
+    var error = assertThrows(ApiException.class,
+        () -> controller("admin-uid").dashboard(new AuthPrincipal(UUID.randomUUID(), "someone")));
+    assertEquals("admin_access_required", error.code());
+    verifyNoInteractions(appUserRepository, workoutSessionRepository, feedbackRepository, activityRepository);
   }
 
   @Test
   void retentionRejectsNonAdmin() {
     UUID userId = UUID.randomUUID();
-    when(appUserRepository.findById(userId))
-        .thenReturn(Optional.of(AppUser.builder().id(userId).displayName("일반회원").build()));
 
     ApiException e = assertThrows(ApiException.class,
         () -> controller("admin-uid").retention(new AuthPrincipal(userId, "someone")));
@@ -103,13 +114,11 @@ class AdminDashboardControllerTest {
   /** 운영자 계정은 다른 대시보드 목록과 같은 이름 목록으로 집계에서 뺀다. */
   @Test
   void retentionExcludesOperatorAccounts() {
-    UUID userId = UUID.randomUUID();
-    when(appUserRepository.findById(userId)).thenReturn(Optional.empty());
     RetentionMetricsResponse metrics =
         new RetentionMetricsResponse("2026-11-25", "Asia/Seoul", null, null, 0, null, null, List.of(), List.of());
     when(retentionMetricsService.compute(List.of("노광고", "방지훈", "배하영"))).thenReturn(metrics);
 
-    var result = controller("admin-uid").retention(new AuthPrincipal(userId, "admin-uid"));
+    var result = controller("admin-uid").retention(activeAdmin());
 
     assertSame(metrics, result);
   }
@@ -117,8 +126,6 @@ class AdminDashboardControllerTest {
   @Test
   void acquisitionRejectsNonAdmin() {
     UUID userId = UUID.randomUUID();
-    when(appUserRepository.findById(userId))
-        .thenReturn(Optional.of(AppUser.builder().id(userId).displayName("일반회원").build()));
 
     ApiException e = assertThrows(ApiException.class,
         () -> controller("admin-uid").acquisition(new AuthPrincipal(userId, "someone")));
@@ -130,13 +137,11 @@ class AdminDashboardControllerTest {
   /** 가입 경로 표도 운영자 계정을 같은 이름 목록으로 뺀다. */
   @Test
   void acquisitionExcludesOperatorAccounts() {
-    UUID userId = UUID.randomUUID();
-    when(appUserRepository.findById(userId)).thenReturn(Optional.empty());
     SignupSourceMetricsResponse metrics =
         new SignupSourceMetricsResponse("2026-12-04T03:00Z", 0, List.of());
     when(signupSourceService.metrics(List.of("노광고", "방지훈", "배하영"))).thenReturn(metrics);
 
-    var result = controller("admin-uid").acquisition(new AuthPrincipal(userId, "admin-uid"));
+    var result = controller("admin-uid").acquisition(activeAdmin());
 
     assertSame(metrics, result);
   }
@@ -144,8 +149,6 @@ class AdminDashboardControllerTest {
   @Test
   void invitesRejectsNonAdmin() {
     UUID userId = UUID.randomUUID();
-    when(appUserRepository.findById(userId))
-        .thenReturn(Optional.of(AppUser.builder().id(userId).displayName("일반회원").build()));
 
     ApiException e = assertThrows(ApiException.class,
         () -> controller("admin-uid").invites(new AuthPrincipal(userId, "someone")));
@@ -156,12 +159,10 @@ class AdminDashboardControllerTest {
 
   @Test
   void invitesUseOperatorExclusionList() {
-    UUID userId = UUID.randomUUID();
-    when(appUserRepository.findById(userId)).thenReturn(Optional.empty());
     Totals totals = new Totals(2, 1, 1);
     when(raceInviteService.totals(List.of("노광고", "방지훈", "배하영"))).thenReturn(totals);
 
-    var result = controller("admin-uid").invites(new AuthPrincipal(userId, "admin-uid"));
+    var result = controller("admin-uid").invites(activeAdmin());
 
     assertSame(totals, result);
   }
@@ -169,7 +170,7 @@ class AdminDashboardControllerTest {
   /** 운영 화면의 최근 운동·활동에서 가져온 운동(IMPORTED)과 개인별 가져오기 활동을 뺀다. */
   @Test
   void dashboardExcludesImportedWorkoutsAndImportActivity() {
-    controller("admin-uid").dashboard(new AuthPrincipal(UUID.randomUUID(), "admin-uid"));
+    controller("admin-uid").dashboard(activeAdmin());
 
     org.mockito.Mockito.verify(workoutSessionRepository).findRecentForAdmin(
         org.mockito.ArgumentMatchers.anyList(),
