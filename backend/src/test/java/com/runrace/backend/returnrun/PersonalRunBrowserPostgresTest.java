@@ -88,6 +88,7 @@ class PersonalRunBrowserPostgresTest {
       insertRunner(jdbc, OTHER, "browser-other", "Asia/Seoul", false);
       if (suite.equals("workout-exploration")) {
         seedExploration(jdbc);
+        seedExplorationMap(jdbc);
         insertRunner(jdbc, IMPORTER, "browser-importer", "Asia/Seoul", false);
       }
       jdbc.execute("""
@@ -156,7 +157,9 @@ class PersonalRunBrowserPostgresTest {
         select ?, started, started at time zone 'Asia/Seoul', started + interval '15 minutes', started + interval '16 minutes',
           900, 2500, 70,
           jsonb_build_array(jsonb_build_object('lat', lane + 0.0002, 'lng', -137.2225, 't', 0),
-            jsonb_build_object('lat', lane + 0.0008, 'lng', -137.2225, 't', 10000)),
+            jsonb_build_object('lat', lane + 0.0008, 'lng', -137.2225, 't', 10000))
+            || case when n = 132 then jsonb_build_array(
+              jsonb_build_object('lat', lane + 0.0016, 'lng', -137.2225, 't', 20000)) else '[]'::jsonb end,
           case when n = 0 then 'IMPORTED' else 'GPS' end,
           case when n = 0 then 'HEALTH_CONNECT' end, case when n = 0 then started end
         from generate_series(0, 132) n
@@ -171,6 +174,21 @@ class PersonalRunBrowserPostgresTest {
           push_enabled, push_preference_initialized, row_version)
         values (?, ?, 'Browser Fixture Runner', 'en', ?, ?, true, 0)
         """, id, uid, zone, enabled);
+  }
+
+  private static void seedExplorationMap(JdbcTemplate jdbc) {
+    // Generated tracks pass through two new cells and one old cell near the offline basemap.
+    jdbc.update("""
+        insert into workout_session(user_id, started_at, started_at_local, ended_at, created_at,
+          duration_sec, distance_m, calories, path_json, workout_type)
+        select ?, started, started at time zone 'Asia/Kolkata', started + interval '15 minutes',
+          started + interval '16 minutes', 900, 2500, 70,
+          (select jsonb_agg(jsonb_build_object('lat', 37.7682 + i * 0.0006,
+            'lng', -122.4665 + i * 0.00006, 't', i * 10000) order by i)
+           from generate_series(0, samples) i), 'GPS'
+        from (values ('2020-05-12T03:00:00Z'::timestamptz, 1),
+          ('2020-05-13T03:00:00Z'::timestamptz, 4)) fixture(started, samples)
+        """, RUNNER);
   }
 
   @TestConfiguration(proxyBeanMethods = false)

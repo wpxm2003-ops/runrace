@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { chromium, expect } from "playwright/test";
@@ -11,11 +11,22 @@ const uid = "browser-history";
 const otherJwt = process.env.RUNRACE_BROWSER_OTHER_JWT;
 const importer = process.env.RUNRACE_IMPORT_JWT;
 const output = resolve("../backend/target/workout-exploration-screens");
+const comparison = process.env.RUNRACE_EXPLORATION_UI_BASELINE;
+const basemap = process.env.RUNRACE_EXPLORATION_FIXTURE_MAP;
+const mapToken = process.env.RUNRACE_BROWSER_JWT;
 const now = "2026-10-26T12:00:00Z";
 const endpoint = "/api/workouts/exploration";
 const titles = {
   ko: "동네 탐험 지도", en: "Neighborhood exploration", ja: "近所の探索マップ",
   es: "Mapa de exploración del barrio", zh: "街区探索地图",
+};
+const actions = {
+  ko: "달린 동네 살펴보기", en: "See where you ran", ja: "走ったエリアを見る",
+  es: "Mira por dónde corriste", zh: "看看跑过的街区",
+};
+const controls = {
+  ko: "운동 선택 및 격자 미리보기", en: "Choose a workout or preview the grid", ja: "運動の選択・マスのプレビュー",
+  es: "Elegir entrenamiento o ver la cuadrícula", zh: "选择运动或预览格子",
 };
 
 const getExploration = (token = jwt) =>
@@ -69,12 +80,8 @@ test("distance-only Health Connect history gains a private route without a dupli
 
 async function open(page, locale = "en") {
   const card = page.getByTestId("exploration-card");
-  await card.getByRole("button", { name: titles[locale] }).tap();
+  await card.getByRole("button", { name: actions[locale] }).tap();
   return card;
-}
-
-function counters(card) {
-  return card.locator("dd");
 }
 
 test("Korean growth card stays unique across records navigation and conditional sections", {
@@ -130,7 +137,7 @@ test("Korean growth card stays unique across records navigation and conditional 
         await page.keyboard.press("Escape");
         await go("/records");
         const card = await open(page, "ko");
-        await expect(card.getByTestId("local-exploration")).toBeVisible();
+        await expect(card.getByTestId("exploration-result")).toBeVisible();
         await sample();
         await card.getByRole("button", { name: titles.ko }).tap();
         await sample();
@@ -171,15 +178,17 @@ test("Korean growth card stays unique across records navigation and conditional 
   }
 });
 
-async function assertHistory(card) {
-  const values = counters(card);
-  await expect(values.first()).toHaveText("3");
-  await expect(values.last()).toHaveText("1");
+async function assertHistory(card, locale = "en") {
+  const result = card.getByTestId("exploration-result");
+  await expect(result).toContainText("2");
+  const mapControls = card.getByText(controls[locale], { exact: true });
+  if (await mapControls.locator("..").getAttribute("open") === null) await mapControls.tap();
   const ranges = card.getByTestId("exploration-range");
   const selection = card.getByTestId("exploration-workout");
   const dialog = card.getByRole("dialog");
   const options = dialog.getByRole("option");
   await ranges.tap();
+  await expect(dialog).toHaveAccessibleName(await dialog.getByRole("listbox").getAttribute("aria-label"));
   await expect(options).toHaveCount(2);
   await options.first().tap();
   await expect(ranges).toBeFocused();
@@ -207,14 +216,170 @@ async function assertHistory(card) {
   await options.last().tap();
   await expect(selection).toBeFocused();
   await expect(card.getByTestId("local-exploration").locator("text")).toHaveText("2");
+  await expect(card.getByTestId("exploration-new-cell")).toHaveCount(0);
+  await expect(result).toContainText("2");
   await selection.tap();
   await expect(options.last()).toHaveAttribute("aria-selected", "true");
   await dialog.getByRole("button").first().tap();
   await expect(selection).toBeFocused();
 }
 
+const captureCard = (card, name) => card.screenshot({
+  path: resolve(output, `${name}.png`),
+  style: "header, nav { visibility: hidden !important; }",
+});
+
+async function compareKoreanCards(browser) {
+  const results = {};
+  for (const version of comparison ? ["before", "after"] : ["after"]) {
+    const before = version === "before";
+    const meters = [];
+    const device = await fixture(browser, 320, "ko", now, {
+      notify: false, uid, token: jwt, meters, exportDir: before ? comparison : undefined,
+    });
+    const { page, context, go } = device;
+    try {
+      const card = page.getByTestId("exploration-card");
+      const toggle = card.getByRole("button", { name: before ? titles.ko : actions.ko });
+      async function measure(action) {
+        meters.length = 0;
+        await action();
+        await page.waitForLoadState("networkidle");
+        return meters.map(({ kind, path, method }) => `${kind} ${method} ${path}`).sort();
+      }
+      results[version] = {
+        home: await measure(async () => { await go("/"); await expect(page.getByTestId("weekly-goal-card")).toBeVisible(); }),
+        closed: await measure(async () => { await go("/records"); await expect(toggle).toBeVisible(); }),
+      };
+      await captureCard(card, `${version}-ko-320-closed`);
+      const maps = await page.evaluate(() => window.fixtureMapInstances);
+      results[version].open = await measure(async () => {
+        await toggle.focus();
+        await page.keyboard.press("Enter");
+        await expect(card.getByTestId(before ? "local-exploration" : "exploration-result")).toBeVisible();
+      });
+      assert.deepEqual(results[version].open, [`api GET ${endpoint}`]);
+      assert.equal(await page.evaluate(() => window.fixtureMapInstances), maps);
+      if (!before) {
+        await expect(card.getByTestId("local-exploration")).toBeHidden();
+        await expect(card.getByTestId("exploration-result")).toHaveText("이번 러닝에서 새 구역 2칸");
+        await expect(card.getByTestId("exploration-new-cell")).toHaveCount(2);
+      }
+      await captureCard(card, `${version}-ko-320-latest`);
+      await card.getByRole("button", { name: titles.ko }).tap();
+      results[version].reopen = await measure(async () => {
+        await toggle.tap();
+        await expect(card.getByTestId(before ? "local-exploration" : "exploration-result")).toBeVisible();
+      });
+      assert.deepEqual(results[version].reopen, []);
+    } finally {
+      await context.close();
+    }
+  }
+  if (comparison) assert.deepEqual(results.after, results.before);
+  writeFileSync(resolve(output, "before-after-requests.json"), JSON.stringify(results, null, 2));
+}
+
+test("the existing detail map draws exploration cells over an offline street map", {
+  skip: !api || !basemap || !mapToken, timeout: 65_000,
+}, async (t) => {
+  const browser = await chromium.launch({
+    channel: process.env.RUNRACE_LAYOUT_BROWSER_CHANNEL || "chrome",
+    args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  });
+  t.after(() => browser.close());
+  const response = await getExploration(mapToken);
+  assert.ok(response.ok);
+  const { latestNew, workouts } = await response.json();
+  assert.equal(latestNew.length, 2);
+  const { id } = workouts[0];
+  const meters = [];
+  const { page, context, go } = await fixture(browser, 320, "ko", now, { notify: false, token: mapToken, meters });
+  t.after(() => context.close());
+  const external = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (/^https?:$/.test(url.protocol) && url.hostname !== "runrace-personal-running.test") {
+      external.push(url.hostname);
+    }
+  });
+
+  let styleRequests = 0;
+  const png = readFileSync(basemap).toString("base64");
+  await page.route("https://api.mapbox.com/styles/v1/mapbox/streets-v12**", (route) => {
+    styleRequests++;
+    return route.fulfill({ json: {
+      version: 8,
+      sources: { "offline-streets": {
+        type: "image", url: `data:image/png;base64,${png}`,
+        coordinates: [[-122.472, 37.774], [-122.463, 37.774], [-122.463, 37.766], [-122.472, 37.766]],
+        attribution: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
+      } },
+      layers: [
+        { id: "block-background", type: "background", paint: { "background-color": "#e9e6e0" } },
+        { id: "offline-streets", type: "raster", source: "offline-streets", paint: { "raster-fade-duration": 0 } },
+      ],
+    } });
+  });
+
+  await go(`/workouts/${id}`);
+  const detailMap = page.getByRole("region", { name: titles.ko });
+  const toggle = detailMap.getByRole("button", { name: "탐험 구역 표시" });
+  const legend = detailMap.getByRole("list", { name: "탐험 구역 범례" });
+  const canvas = detailMap.locator(".mapboxgl-canvas");
+  await expect(canvas).toBeVisible();
+  await expect.poll(() => styleRequests).toBe(1);
+  await page.waitForLoadState("networkidle");
+  await page.clock.runFor(1500);
+  const beforeSize = await canvas.boundingBox();
+  const before = await canvas.screenshot();
+  await captureCard(detailMap, "before-ko-320-street-map");
+  const externalBefore = external.length;
+  const apiBefore = meters.length;
+  assert.equal(await page.evaluate(() => window.fixtureMapInstances), 1);
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(legend).toContainText("실선: 최근 운동에서 새로 방문");
+  await expect(legend).toContainText("점선: 이미 방문");
+  await page.clock.runFor(1500);
+  await expect.poll(async () => (await canvas.screenshot()).equals(before)).toBe(false);
+  await captureCard(detailMap, "after-ko-320-street-map");
+  await toggle.tap();
+  await expect(legend).toHaveCount(0);
+  await expect.poll(async () => (await canvas.screenshot()).equals(before)).toBe(true);
+  await toggle.tap();
+  await expect(legend).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  assert.deepEqual(await canvas.boundingBox(), beforeSize);
+  assert.deepEqual(meters.slice(apiBefore).map(({ kind, path }) => ({ kind, path })), [{ kind: "api", path: endpoint }]);
+  assert.equal(external.length - externalBefore, 0);
+  assert.equal(styleRequests, 1);
+  assert.equal(await page.evaluate(() => window.fixtureMapInstances), 1);
+  const painted = await canvas.screenshot();
+  await canvas.focus();
+  await page.keyboard.press("ArrowRight");
+  await page.clock.runFor(1000);
+  await expect.poll(async () => (await canvas.screenshot()).equals(painted)).toBe(false);
+  writeFileSync(resolve(output, "street-map-requests.json"), JSON.stringify({
+    existingMapInstances: 1, existingStyleRequests: 1, overlayMapInstances: 0,
+    overlayExternalAttempts: 0, overlayAggregateRequests: 1, cachedToggleRequests: 0,
+  }, null, 2));
+  const overlayNames = {
+    en: "Exploration zones", ja: "探索エリアを表示", es: "Mostrar zonas de exploración", zh: "显示探索区域",
+  };
+  for (const [locale, name] of Object.entries(overlayNames)) {
+    await page.goto(new URL(`/workouts/${id}?lang=${locale}&exploration=1`, page.url()).href);
+    const panel = page.getByRole("region", { name: titles[locale] });
+    await expect(panel.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
+    await expect(panel.getByRole("list")).toBeVisible();
+    assert.ok(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth &&
+      document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+  }
+});
+
 test("account-wide exploration restores unread routes and never shows the previous account", {
-  skip: !api || !jwt || !otherJwt, timeout: 150_000,
+  skip: !api || !jwt || !otherJwt, timeout: 180_000,
 }, async (t) => {
   // The local harness seeds 130 repeated, two oldest imported/revisited and one latest unique route.
   assert.equal(new URL(api).hostname, "127.0.0.1");
@@ -222,12 +387,17 @@ test("account-wide exploration restores unread routes and never shows the previo
   const response = await getExploration();
   assert.equal(response.status, 200);
   assert.match(response.headers.get("cache-control"), /no-store/);
+  const history = await response.clone().json();
+  assert.equal(history.workouts.length, 133);
+  assert.equal(Object.keys(history.visits).length, 4);
+  assert.equal(history.latestNew.length, 2);
   const bytes = (await response.arrayBuffer()).byteLength;
   assert.deepEqual(await (await getExploration(otherJwt)).json(), { visits: {}, latestNew: [], workouts: [] });
   mkdirSync(output, { recursive: true });
 
   const browser = await chromium.launch({ channel: process.env.RUNRACE_LAYOUT_BROWSER_CHANNEL || "chrome" });
   t.after(() => browser.close());
+  await compareKoreanCards(browser);
   const requests = [];
   const mobile = await fixture(browser, 360, "en", now, {
     notify: false, uid, token: jwt, meters: requests,
@@ -235,6 +405,9 @@ test("account-wide exploration restores unread routes and never shows the previo
   const { page, context, go } = mobile;
   const errors = [];
   page.on("pageerror", ({ message }) => errors.push(message));
+  await go("/");
+  await page.waitForLoadState("networkidle");
+  assert.equal(requests.filter(({ path }) => path === endpoint).length, 0);
   await go("/records");
   await expect(page.getByTestId("exploration-card")).toBeVisible();
   await page.waitForLoadState("networkidle");
@@ -243,12 +416,14 @@ test("account-wide exploration restores unread routes and never shows the previo
   const mapCount = await page.evaluate(() => window.fixtureMapInstances);
   const started = performance.now();
   const card = await open(page);
-  await assertHistory(card);
+  await expect(card.getByTestId("exploration-result")).toHaveText("New cells this run: 2");
+  await expect(card.getByTestId("exploration-new-cell")).toHaveCount(2);
   const firstOpenMs = Math.round(performance.now() - started);
+  await assertHistory(card);
   await card.getByRole("button", { name: "Pan north" }).tap();
   await card.getByRole("button", { name: "Pan south" }).tap();
   await card.getByRole("button", { name: "Jump to another visited area" }).tap();
-  await expect(card.getByTestId("local-exploration").locator("text")).toHaveText("1");
+  await expect(card.getByTestId("local-exploration").locator("text")).toHaveText(["1", "1"]);
   await page.waitForLoadState("networkidle");
   assert.deepEqual(requests.slice(start).map(({ kind, path, method }) => ({ kind, path, method })),
     [{ kind: "api", path: endpoint, method: "GET" }]);
@@ -258,7 +433,8 @@ test("account-wide exploration restores unread routes and never shows the previo
   await expect(card.getByTestId("local-exploration")).toBeVisible();
   assert.equal(requests.slice(start).filter(({ path }) => path === endpoint).length, 1);
   writeFileSync(resolve(output, "network.json"), JSON.stringify({
-    firstOpenMs, responseBytes: bytes, accountRequests: 1, detailRequests: 0,
+    firstOpenMs, responseBytes: bytes, homeExplorationRequests: 0, closedExplorationRequests: 0,
+    accountRequests: 1, cachedReopenRequests: 0, detailRequests: 0,
     externalRequests: 0, mapInstancesAdded: 0,
   }, null, 2));
 
@@ -270,7 +446,7 @@ test("account-wide exploration restores unread routes and never shows the previo
   await page.evaluate((account) => window.dispatchEvent(
     new CustomEvent("runrace-workout-routes-changed", { detail: account })), uid);
   await expect.poll(() => requests.slice(start).filter(({ path }) => path === endpoint).length).toBe(3);
-  await expect(card.getByTestId("local-exploration")).toBeVisible();
+  await expect(card.getByTestId("exploration-result")).toBeVisible();
   const writer = await context.newPage();
   await writer.goto(new URL("/privacy", page.url()).href);
   await writer.evaluate((account) => {
@@ -281,14 +457,20 @@ test("account-wide exploration restores unread routes and never shows the previo
   await expect.poll(() => requests.slice(start).filter(({ path }) => path === endpoint).length).toBe(4);
   await writer.close();
 
-  for (const [locale, title] of Object.entries(titles)) {
+  for (const locale of Object.keys(titles)) {
     const device = await fixture(browser, 320, locale, now, { notify: false, uid, token: jwt });
     try {
       await device.go("/records");
-      await expect(device.page.getByRole("button", { name: title })).toBeVisible();
+      await expect(device.page.getByRole("button", { name: actions[locale] })).toBeVisible();
       const newCard = await open(device.page, locale);
-      await assertHistory(newCard);
+      await assertHistory(newCard, locale);
       if (locale === "ko") {
+        await expect(newCard.getByTestId("exploration-focus")).toContainText("이전 운동");
+        await expect(newCard.getByTestId("exploration-result")).toHaveText("이번 러닝에서 새 구역 2칸");
+        await expect(newCard.getByRole("link", { name: "운동 지도에서 탐험 구역 보기" }))
+          .toHaveAttribute("href", `/workouts/${history.workouts.at(-1).id}?exploration=1`);
+        await expect(newCard.getByRole("img", { name: "격자 미리보기" })).toHaveAccessibleDescription(/이전 운동.*숫자 = 방문 횟수/);
+        await captureCard(newCard, "after-ko-320-earlier");
         await newCard.getByTestId("exploration-workout").tap();
         await device.page.screenshot({ path: resolve(output, "open-workout-ko-320.png") });
         await device.page.keyboard.press("Escape");
@@ -368,7 +550,7 @@ test("account-wide exploration restores unread routes and never shows the previo
   await tab.evaluate(({ profile, otherJwt }) => window.fixtureSwitchUser({ nextProfile: profile, nextToken: otherJwt }), {
     profile: session("browser-other"), otherJwt,
   });
-  await expect(card.getByRole("button", { name: titles.en })).toHaveAttribute("aria-expanded", "false");
+  await expect(card.getByRole("button", { name: actions.en })).toHaveAttribute("aria-expanded", "false");
   releaseReply();
   await expect(card.getByTestId("local-exploration")).toHaveCount(0);
   // The original document proved the old reply cannot repopulate its map. Model a
@@ -379,11 +561,11 @@ test("account-wide exploration restores unread routes and never shows the previo
   });
   await go("/records");
   await page.bringToFront();
-  const mapButton = card.getByRole("button", { name: titles.en });
+  const mapButton = card.getByRole("button", { name: actions.en });
   const pendingOther = page.waitForResponse((r) => new URL(r.url()).pathname === endpoint, { timeout: 8_000 })
     .then((response) => ({ response }), (failure) => ({ failure }));
   await mapButton.tap();
-  await expect(mapButton).toHaveAttribute("aria-expanded", "true");
+  await expect(card.getByRole("button", { name: titles.en })).toHaveAttribute("aria-expanded", "true");
   const observed = await pendingOther;
   if (!observed.response) {
     throw new Error(JSON.stringify({
@@ -396,8 +578,54 @@ test("account-wide exploration restores unread routes and never shows the previo
   const other = observed.response;
   assert.equal(other.status(), 200);
   assert.equal((await other.request().allHeaders()).authorization, `Bearer ${otherJwt}`);
-  await expect(card).toContainText("Your account has no workouts with a usable GPS route yet.");
+  await expect(card).toContainText("Record an outdoor GPS run to fill cells as you pass through them.");
   await expect(card.getByTestId("local-exploration")).toHaveCount(0);
+
+  const empty = await fixture(browser, 320, "ko", now, { notify: false, uid: "browser-other", token: otherJwt });
+  try {
+    await empty.go("/records");
+    const emptyCard = await open(empty.page, "ko");
+    const startWorkout = emptyCard.getByRole("link", { name: "운동 시작하기" });
+    await expect(startWorkout).toHaveAttribute("href", "/workout");
+    await captureCard(emptyCard, "after-ko-320-empty");
+    await startWorkout.tap();
+    await empty.page.waitForURL((url) => url.pathname === "/workout");
+  } finally {
+    await empty.context.close();
+  }
+
+  // Delete the latest workout in its own detail page while the Korean map is open.
+  const korean = await fixture(browser, 320, "ko", now, { notify: false, uid, token: jwt });
+  try {
+    await korean.go("/records");
+    const koreanCard = await open(korean.page, "ko");
+    await expect(koreanCard.getByTestId("exploration-result")).toHaveText("이번 러닝에서 새 구역 2칸");
+    const latest = history.workouts[0].id;
+    const detail = koreanCard.getByRole("link", { name: "운동 지도에서 탐험 구역 보기" });
+    await expect(detail).toHaveAttribute("href", `/workouts/${latest}?exploration=1`);
+    const reader = await korean.context.newPage();
+    await reader.goto(korean.page.url());
+    const readerCard = await open(reader, "ko");
+    await expect(readerCard.getByTestId("exploration-result")).toHaveText("이번 러닝에서 새 구역 2칸");
+    await korean.page.bringToFront();
+    await detail.tap();
+    await korean.page.waitForURL((url) => url.pathname === `/workouts/${latest}`);
+    await expect(korean.page.getByRole("button", { name: "탐험 구역 표시" })).toHaveAttribute("aria-pressed", "true");
+    await korean.page.getByRole("button", { name: "삭제하기", exact: true }).tap();
+    const deleted = korean.page.waitForResponse((r) => new URL(r.url()).pathname === `/api/workouts/${latest}/delete`);
+    await korean.page.getByRole("alertdialog").getByRole("button", { name: "삭제", exact: true }).tap();
+    assert.ok((await deleted).ok());
+    await expect(readerCard.getByTestId("exploration-result")).toHaveText("이번 러닝에서 새 구역 0칸");
+    await korean.go("/records");
+    await open(korean.page, "ko");
+    await expect(koreanCard.getByTestId("exploration-result")).toHaveText("이번 러닝에서 새 구역 0칸");
+    await expect(koreanCard).toContainText("이번 운동도 GPS 기록에 남았어요.");
+    await expect(koreanCard.getByTestId("exploration-new-cell")).toHaveCount(0);
+    await expect(detail).not.toHaveAttribute("href", `/workouts/${latest}?exploration=1`);
+    await captureCard(koreanCard, "after-ko-320-zero");
+  } finally {
+    await korean.context.close();
+  }
   await page.evaluate((account) => window.fixtureRestoreUserOnReentry(account), {
     nextProfile: session(uid), nextToken: jwt,
   });

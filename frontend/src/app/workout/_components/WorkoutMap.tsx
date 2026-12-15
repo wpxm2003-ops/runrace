@@ -1,6 +1,7 @@
 "use client";
 
 import { isInKorea, type LatLng } from "@/lib/workoutTrack";
+import type { ExplorationLayer } from "@/lib/explorationCells";
 import { useLocale } from "@/lib/i18n";
 import dynamic from "next/dynamic";
 
@@ -11,6 +12,7 @@ export type WorkoutMapProps = {
   /** 유령 레이스 — 카카오·Mapbox 지도 모두 동일하게 렌더링한다. */
   ghostPath?: LatLng[] | null;
   ghostElapsedMs?: number;
+  exploration?: ExplorationLayer;
 };
 
 const KakaoWorkoutMap = dynamic(() => import("./KakaoWorkoutMap"), { ssr: false });

@@ -79,7 +79,7 @@ export function SelectSheet({
   }
 
   return (
-    <BottomSheet onClose={onClose} zIndexClass={zIndexClass} panelClassName={panelClassName}
+    <BottomSheet onClose={onClose} zIndexClass={zIndexClass} panelClassName={panelClassName} ariaLabel={title}
       onKeyDown={focusSelection ? onKeyDown : undefined}>
       {title ? (
         <SheetHeader title={title} onClose={onClose} bordered closeLabel={t.close} closeIcon={<CloseIcon />} />

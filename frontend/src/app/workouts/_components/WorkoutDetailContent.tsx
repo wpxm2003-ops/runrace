@@ -23,6 +23,7 @@ import { WorkoutPhotoButton } from "@/app/_components/WorkoutPhotoButton";
 import { WorkoutMemoButton } from "@/app/_components/WorkoutMemoButton";
 import { KmSplitSection } from "./KmSplitSection";
 import { WorkoutInsights } from "./WorkoutInsights";
+import { WorkoutExplorationMedia } from "./WorkoutExplorationMedia";
 import type { WorkoutDetail } from "@/lib/api/types";
 import { useRequireAuth } from "@/lib/useRequireAuth";
 import { useLocale } from "@/lib/i18n";
@@ -31,6 +32,8 @@ import { nativeNavigate } from "@/lib/nativeNav";
 import { toast } from "sonner";
 import { useRouteId } from "@/lib/useRouteId";
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { workoutInsightsCopy } from "@/lib/i18n/workoutInsightsCopy";
 import { getAppUrl } from "@/lib/appUrl";
 import { ACTION_ICON_CLASS, ShareIcon } from "@/app/_components/ShareIcon";
 
@@ -144,6 +147,7 @@ export default function WorkoutDetailContent() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const id = useRouteId(parseWorkoutIdFromPath);
+  const fromExploration = useSearchParams().get("exploration") === "1";
   const returnPath = id != null ? `/workouts/${id}` : undefined;
   const { user } = useRequireAuth(returnPath);
 
@@ -195,22 +199,30 @@ export default function WorkoutDetailContent() {
   ) : null;
 
   const error = firstErrorMessage(deleteError, fetchErrorMessage(fetchError, t.workout_not_found));
+  const media = detail && {
+    isIndoor,
+    importedLabel,
+    imageUrl: detail.imageUrl ?? null,
+    path: detail.path,
+    heightClass: "h-64 sm:h-80",
+  };
 
   return (
     <PageLayout title={t.workout_detail_title} actions={pageActions}>
       {error ? <Alert className="mb-4">{error}</Alert> : null}
 
-      {isLoading || !detail ? (
+      {isLoading || !detail || !media ? (
         <LoadingCard />
       ) : (
         <>
-          <WorkoutMedia
-            isIndoor={isIndoor}
-            importedLabel={importedLabel}
-            imageUrl={detail.imageUrl ?? null}
-            path={detail.path}
-            heightClass="h-64 sm:h-80"
-          />
+          {user && !isIndoor && !importedLabel && detail.path.length >= 2 ? (
+            <WorkoutExplorationMedia key={`${user.uid}:${detail.id}`} user={user} media={media} initiallyOpen={fromExploration} />
+          ) : (
+            <>
+              <WorkoutMedia {...media} />
+              {fromExploration && <p role="status" className="mt-2 text-sm text-muted">{workoutInsightsCopy[locale].noDetailMap}</p>}
+            </>
+          )}
 
           <div className="mt-4">
             <WorkoutStatGrid

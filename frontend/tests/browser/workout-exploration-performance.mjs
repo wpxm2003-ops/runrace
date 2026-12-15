@@ -28,7 +28,8 @@ async function run(browser, group, kind, exportDir) {
     const cdp = await context.newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
     const card = page.getByTestId("exploration-card");
-    const button = card.getByRole("button", { name: "Neighborhood exploration" });
+    const button = card.getByRole("button", { name: kind === "baseline" ? "Neighborhood exploration" : "See where you ran" });
+    const close = card.getByRole("button", { name: "Neighborhood exploration" });
     const metrics = {};
     let buffers = [];
     page.on("response", (response) => {
@@ -67,6 +68,10 @@ async function run(browser, group, kind, exportDir) {
         await expect(card).toContainText("Save or open an outdoor GPS run");
         return;
       }
+      if (kind !== "baseline") {
+        const controls = card.getByText("Choose a workout or preview the grid", { exact: true });
+        if (await controls.locator("..").getAttribute("open") === null) await controls.tap();
+      }
       await expect(card.getByTestId("local-exploration")).toBeVisible();
       await card.getByRole("button", { name: "Pan east" }).tap({ trial: true });
       const pages = kind === "baseline" ? 1 : Math.ceil(group.count / 100);
@@ -85,7 +90,7 @@ async function run(browser, group, kind, exportDir) {
     await measure("home", () => go("/"), () => page.getByTestId("weekly-goal-card").tap({ trial: true }));
     await measure("recordsClosed", goRecords, recordsReady);
     await measure("firstOpen", () => button.tap(), () => mapReady(false));
-    await button.tap();
+    await close.tap();
     await measure("reopen", () => button.tap(), () => mapReady(false));
 
     // Model the previously viewed local sample for the old build, with accurate cells and dates

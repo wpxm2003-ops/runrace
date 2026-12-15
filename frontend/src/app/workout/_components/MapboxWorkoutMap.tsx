@@ -1,12 +1,14 @@
 "use client";
 
 import { ghostPositionAtElapsed, ghostTrailAtElapsed } from "@/lib/ghostRace";
+import { explorationCellBounds, EXPLORATION_COLORS, type ExplorationLayer } from "@/lib/explorationCells";
 import { pathBoundsKey, splitPathAtGaps, type LatLng } from "@/lib/workoutTrack";
-import type { Feature, FeatureCollection, LineString, Point } from "geojson";
+import type { Feature, FeatureCollection, LineString, Point, Polygon } from "geojson";
 import mapboxgl, {
   type GeoJSONSource,
 } from "mapbox-gl";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import type { WorkoutMapProps } from "./WorkoutMap";
 
 import "mapbox-gl/dist/mapbox-gl.css";
 
@@ -32,13 +34,60 @@ const SOURCE_IDS = {
   ghostTrail: "ghost-trail",
 } as const;
 
-type WorkoutMapProps = {
-  path: LatLng[];
-  position: LatLng | null;
-  follow: boolean;
-  ghostPath?: LatLng[] | null;
-  ghostElapsedMs?: number;
-};
+const CELL_SOURCE = "workout-exploration-cells";
+const CELL_FILL = "workout-exploration-fill";
+const CELL_VISITED = "workout-exploration-visited";
+const CELL_NEW = "workout-exploration-new";
+
+function explorationGeoJson(exploration: ExplorationLayer): FeatureCollection<Polygon, { latest: boolean }> {
+  const latest = new Set(exploration.latestNew);
+  return {
+    type: "FeatureCollection",
+    features: Object.keys(exploration.visits).map((key) => {
+      const [row, col] = key.split(":").map(Number);
+      const { sw, ne } = explorationCellBounds(row, col);
+      return {
+        type: "Feature",
+        properties: { latest: latest.has(key) },
+        geometry: { type: "Polygon", coordinates: [[
+          [sw.lng, sw.lat], [ne.lng, sw.lat], [ne.lng, ne.lat], [sw.lng, ne.lat], [sw.lng, sw.lat],
+        ]] },
+      };
+    }),
+  };
+}
+
+function updateExploration(map: mapboxgl.Map, data: ReturnType<typeof explorationGeoJson> | undefined) {
+  const source = map.getSource<GeoJSONSource>(CELL_SOURCE);
+  if (!data) {
+    if (source) {
+      map.removeLayer(CELL_NEW).removeLayer(CELL_VISITED).removeLayer(CELL_FILL).removeSource(CELL_SOURCE);
+    }
+    return;
+  }
+  if (source) {
+    source.setData(data);
+    return;
+  }
+
+  const before = map.getStyle().layers.find(({ type }) => type === "symbol")?.id ?? SOURCE_IDS.ghostRoute;
+  map.addSource(CELL_SOURCE, { type: "geojson", data });
+  map.addLayer({
+    id: CELL_FILL, type: "fill", source: CELL_SOURCE,
+    paint: {
+      "fill-color": ["case", ["get", "latest"], EXPLORATION_COLORS.latestNew, EXPLORATION_COLORS.visited],
+      "fill-opacity": ["case", ["get", "latest"], 0.26, 0.12],
+    },
+  }, before);
+  map.addLayer({
+    id: CELL_VISITED, type: "line", source: CELL_SOURCE, filter: ["==", ["get", "latest"], false],
+    paint: { "line-color": EXPLORATION_COLORS.visited, "line-width": 1.2, "line-opacity": 0.8, "line-dasharray": [2, 2] },
+  }, before);
+  map.addLayer({
+    id: CELL_NEW, type: "line", source: CELL_SOURCE, filter: ["==", ["get", "latest"], true],
+    paint: { "line-color": EXPLORATION_COLORS.latestNew, "line-width": 2.2 },
+  }, before);
+}
 
 type MapData = {
   route: FeatureCollection<LineString>;
@@ -186,6 +235,7 @@ export default function MapboxWorkoutMap({
   follow,
   ghostPath,
   ghostElapsedMs = 0,
+  exploration,
 }: WorkoutMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
@@ -193,6 +243,9 @@ export default function MapboxWorkoutMap({
   const latestDataRef = useRef<MapData | null>(null);
   const latestViewportRef = useRef({ path, position, follow });
   const token = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN?.trim();
+  const explorationData = useMemo(() => exploration && explorationGeoJson(exploration), [exploration]);
+  const latestExploration = useRef(explorationData);
+  latestExploration.current = explorationData;
 
   const data = useMemo<MapData>(() => {
     const segments = splitPathAtGaps(path);
@@ -241,6 +294,7 @@ export default function MapboxWorkoutMap({
     map.on("load", () => {
       if (!latestDataRef.current) return;
       addMapData(map, latestDataRef.current);
+      updateExploration(map, latestExploration.current);
       syncGhostMarker(map, ghostMarkerRef, latestDataRef.current.ghostPoint);
       const viewport = latestViewportRef.current;
       if (viewport.follow && viewport.position) {
@@ -272,6 +326,11 @@ export default function MapboxWorkoutMap({
       mapRef.current = null;
     };
   }, [token]);
+
+  useLayoutEffect(() => {
+    const map = mapRef.current;
+    if (map?.getLayer(SOURCE_IDS.route)) updateExploration(map, explorationData);
+  }, [explorationData]);
 
   useEffect(() => {
     const map = mapRef.current;

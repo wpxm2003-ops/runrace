@@ -18,12 +18,14 @@ export function BottomSheet({
   panelClassName = "w-full max-w-md rounded-t-hero border border-line bg-panel shadow-float sm:rounded-hero",
   children,
   onKeyDown,
+  ariaLabel,
 }: {
   onClose: () => void;
   zIndexClass?: string;
   panelClassName?: string;
   children: ReactNode;
   onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
+  ariaLabel?: string;
 }) {
   useNativeBack(onClose);
 
@@ -36,6 +38,7 @@ export function BottomSheet({
       <div
         role="dialog"
         aria-modal="true"
+        aria-label={ariaLabel}
         className={panelClassName}
         onKeyDown={onKeyDown}
         onClick={(e) => e.stopPropagation()}

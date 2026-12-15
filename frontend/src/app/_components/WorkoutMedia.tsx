@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import type { LatLng } from "@/lib/workoutTrack";
+import type { ExplorationLayer } from "@/lib/explorationCells";
 import { useLocale } from "@/lib/i18n";
 
 function MapLoading() {
@@ -29,6 +30,7 @@ export function WorkoutMedia({
   path,
   heightClass,
   importedLabel = null,
+  exploration,
 }: {
   isIndoor: boolean;
   /** 가져온 기록이면 플레이스홀더 문구(예: "Samsung Health에서 가져온 기록"). */
@@ -37,6 +39,7 @@ export function WorkoutMedia({
   path: LatLng[];
   /** 카드 높이 (예: "h-48 sm:h-64", "h-64 sm:h-80") */
   heightClass: string;
+  exploration?: ExplorationLayer;
 }) {
   const { t } = useLocale();
   const lastPosition = path[path.length - 1] ?? null;
@@ -52,7 +55,7 @@ export function WorkoutMedia({
             </div>
           )
         ) : (
-          <WorkoutMap path={path} position={lastPosition} follow={false} />
+          <WorkoutMap path={path} position={lastPosition} follow={false} exploration={exploration} />
         )}
       </div>
     </div>

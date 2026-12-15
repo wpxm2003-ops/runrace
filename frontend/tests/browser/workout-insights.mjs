@@ -16,11 +16,11 @@ const step = 0.00017;
 const points = 200;
 const prefix = "runrace_route_insights_v1:";
 const copy = {
-  en: ["Ghost replay", "Neighborhood exploration", "Km Splits", "Show splits"],
-  ko: ["고스트 리플레이", "동네 탐험 지도", "구간 기록", "펼치기"],
-  ja: ["ゴーストリプレイ", "近所の探索マップ", "区間記録", "展開する"],
-  es: ["Repetición fantasma", "Mapa de exploración del barrio", "Segmentos", "Ver segmentos"],
-  zh: ["幽灵回放", "街区探索地图", "分段记录", "展开"],
+  en: ["Ghost replay", "See where you ran", "Km Splits", "Show splits"],
+  ko: ["고스트 리플레이", "달린 동네 살펴보기", "구간 기록", "펼치기"],
+  ja: ["ゴーストリプレイ", "走ったエリアを見る", "区間記録", "展開する"],
+  es: ["Repetición fantasma", "Mira por dónde corriste", "Segmentos", "Ver segmentos"],
+  zh: ["幽灵回放", "看看跑过的街区", "分段记录", "展开"],
 };
 
 async function record({ page, go }, day, { reverse = false, varied = false, pause = false, lng = longitude } = {}) {
@@ -159,8 +159,10 @@ test("GPS saves, active-time replay, private exploration and original splits in 
   await openExplore();
   const map = explore.getByTestId("local-exploration");
   await expect(map.locator("text").first()).toHaveText("2");
-  const total = await explore.locator("dd").first().innerText();
-  await expect(explore.locator("dd").last()).toHaveText("0");
+  await explore.getByText("How cells are counted", { exact: true }).tap();
+  const total = await explore.getByText(/^Visited cells/).innerText();
+  await expect(explore.getByTestId("exploration-result")).toHaveText("New cells this run: 0");
+  await explore.getByText("Choose a workout or preview the grid", { exact: true }).tap();
   await explore.getByRole("button", { name: "Pan north" }).tap();
   await explore.getByRole("button", { name: "Pan south" }).tap();
   await explore.getByTestId("exploration-workout").tap();
@@ -181,7 +183,8 @@ test("GPS saves, active-time replay, private exploration and original splits in 
   assert.equal((await retried.json()).id, second);
   await go("/records");
   await openExplore();
-  await expect(explore.locator("dd").first()).toHaveText(total);
+  await explore.getByText("How cells are counted", { exact: true }).tap();
+  await expect(explore.getByText(/^Visited cells/)).toHaveText(total);
   await expect(map.locator("text").first()).toHaveText("2");
 
   // Compare identical page entry and elapsed settle time on the two static exports.
@@ -252,7 +255,7 @@ test("GPS saves, active-time replay, private exploration and original splits in 
         await localized.go("/records");
         const localExplore = local.getByTestId("exploration-card");
         await localExplore.getByRole("button", { name: exploreTitle }).tap();
-        await expect(local.getByTestId("local-exploration")).toBeVisible();
+        await expect(localExplore.getByTestId("exploration-result")).toBeVisible();
         await checkLayout(local, localExplore);
         if (width === 320) await capture(localExplore, `explore-${locale}-320.png`);
       } finally {
@@ -270,7 +273,7 @@ test("GPS saves, active-time replay, private exploration and original splits in 
   await expect(panel).toContainText(/route differs/);
   await go("/records");
   await openExplore();
-  assert.ok(Number(await explore.locator("dd").last().innerText()) > 0);
+  await expect(explore.getByTestId("exploration-result")).toHaveText(/New cells this run: [1-9]/);
 
   const indoor = await fetch(api + "/api/workouts/indoor", {
     method: "POST", headers: { Authorization: `Bearer ${jwt}`, "Content-Type": "application/json" },
@@ -295,7 +298,7 @@ test("GPS saves, active-time replay, private exploration and original splits in 
   await page.evaluate(({ profile, otherJwt }) => window.fixtureSwitchUser({ nextProfile: profile, nextToken: otherJwt }), { profile, otherJwt });
   await go("/records");
   await openExplore();
-  await expect(explore).toContainText("Your account has no workouts with a usable GPS route yet.");
+  await expect(explore).toContainText("Record an outdoor GPS run to fill cells as you pass through them.");
   assert.deepEqual(await entryKeys(page), []);
   const denied = page.waitForResponse((response) =>
     new URL(response.url()).pathname === `/api/workouts/${second}` && response.request().method() === "GET");
