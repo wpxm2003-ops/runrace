@@ -697,6 +697,7 @@ export const ko = {
 
     // ── 내 정보 ───────────────────────────
     my_title: "내정보",
+    my_dashboard_btn: "대시보드",
     my_settings_btn: "내정보 설정",
     my_settings_title: "내정보 설정",
     my_nickname_label: "닉네임",

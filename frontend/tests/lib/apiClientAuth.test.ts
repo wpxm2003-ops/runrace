@@ -1,5 +1,6 @@
 import type { User } from "firebase/auth";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { checkAdminAccess } from "@/lib/api/admin";
 import {
   apiUrl,
   apiFetch,
@@ -165,5 +166,27 @@ describe("API JWT 소유자 검증", () => {
 
     await expect(request).rejects.toMatchObject({ name: "AbortError" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("대시보드 접근 확인", () => {
+  it("현재 사용자로 기존 권한 확인 API에 요청하고 204를 허용한다", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const signal = new AbortController().signal;
+
+    await expect(checkAdminAccess(fakeUser("admin"), signal)).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledWith("/api/admin/access", expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: "Bearer firebase-admin" }),
+      cache: "no-store",
+      signal,
+    }));
+  });
+
+  it.each([200, 403, 500])("204가 아닌 %i 응답은 허용하지 않는다", async (status) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status })));
+
+    await expect(checkAdminAccess(fakeUser("admin"), new AbortController().signal))
+      .rejects.toMatchObject({ status });
   });
 });

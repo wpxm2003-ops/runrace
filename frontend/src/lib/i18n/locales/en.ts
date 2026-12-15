@@ -698,6 +698,7 @@ export const en: Translations = {
 
     // ── 내 정보 ───────────────────────────
     my_title: "Profile",
+    my_dashboard_btn: "Dashboard",
     my_settings_btn: "Profile settings",
     my_settings_title: "Profile settings",
     my_nickname_label: "Nickname",

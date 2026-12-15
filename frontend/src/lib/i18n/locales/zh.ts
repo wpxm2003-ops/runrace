@@ -697,6 +697,7 @@ export const zh: Translations = {
 
     // ── 我的 ──────────────────────────────
     my_title: "我的",
+    my_dashboard_btn: "仪表板",
     my_settings_btn: "个人设置",
     my_settings_title: "个人设置",
     my_nickname_label: "昵称",

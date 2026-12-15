@@ -383,6 +383,7 @@ export async function apiFetch<T>(
     body?: unknown;
     redirectOn401?: boolean;
     returnTo?: string;
+    expectedStatus?: number;
     /** 응답이 오지 않는 요청을 끊는다. 뒤에 줄 서 있는 요청이 무한정 막히는 걸 막을 때 쓴다. */
     signal?: AbortSignal;
   } = {},
@@ -437,6 +438,11 @@ export async function apiFetch<T>(
       throw conflict;
     }
     throw new ApiError(res.status, `API ${res.status}: ${cleanErrorText(res.status, text)}`);
+  }
+
+  if (opts.expectedStatus !== undefined && res.status !== opts.expectedStatus) {
+    checkAuth();
+    throw new ApiError(res.status, `Unexpected API status: ${res.status}`);
   }
 
   // 응답 본문을 받는 사이 계정이 바뀌었으면 이전 계정 데이터(프로필·경품 결과 등)를 돌려주지 않는다 —

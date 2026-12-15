@@ -1,6 +1,10 @@
 import type { User } from "firebase/auth";
 import { apiFetch } from "./client";
 
+export function checkAdminAccess(user: User, signal: AbortSignal) {
+  return apiFetch<void>("/api/admin/access", { user, signal, redirectOn401: false, expectedStatus: 204 });
+}
+
 export type AdminMember = {
   displayName: string | null;
   nickname: string | null;

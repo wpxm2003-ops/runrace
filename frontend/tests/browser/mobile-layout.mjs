@@ -70,6 +70,8 @@ function fixture(url, locale) {
       };
     case "/api/me":
       return { id: userId, firebaseUid: userId, nickname: runner, langCd: locale, distanceUnit: "km", timeZone: "Asia/Seoul" };
+    case "/api/workouts/summary":
+      return { workoutCount: 0 };
     case "/api/weekly-goal":
       return { goal: { type: "DISTANCE", target: 35000 }, weekStart: "2026-09-21", distanceM: 12345, runs: 1, currentStreakDays: 1, suggestion: { distanceM: 35000, runs: 2 } };
     case "/api/personal-running":
@@ -112,25 +114,36 @@ function fixture(url, locale) {
   }
 }
 
-async function installFixtures(context, locale, unit) {
-  await context.addInitScript(({ apiKey, profile, unit }) => {
-    // Prefer the same local persistence as the app. Only the fixture auth endpoint sees the token.
+function writeFixtureUser({ apiKey, profile, unit }) {
+  if (unit) {
+    // Prefer the same local persistence as the app. All outbound requests are intercepted.
     Object.defineProperty(window, "indexedDB", { get: () => undefined });
+    localStorage.setItem("runrace_unit", unit);
+    if (sessionStorage.getItem("layout-auth-seeded")) return;
+    sessionStorage.setItem("layout-auth-seeded", "1");
+  }
+  const key = `firebase:authUser:${apiKey}:[DEFAULT]`;
+  if (profile) {
     const jwt = btoa(JSON.stringify({ sub: profile.localId, exp: 2_000_000_000, iat: 1_786_000_000 }));
-    localStorage.setItem(`firebase:authUser:${apiKey}:[DEFAULT]`, JSON.stringify({
+    localStorage.setItem(key, JSON.stringify({
       ...profile, uid: profile.localId, providerData: [], apiKey, appName: "[DEFAULT]", isAnonymous: false,
       stsTokenManager: { accessToken: `fixture.${jwt}.fixture`, refreshToken: "fixture", expirationTime: 2_000_000_000_000 },
     }));
-    localStorage.setItem("runrace_access_token", "layout-fixture");
+    localStorage.setItem("runrace_access_token", profile.localId);
     localStorage.setItem("runrace_auth_uid", profile.localId);
     localStorage.setItem("runrace_onboarded", "1");
-    localStorage.setItem("runrace_unit", unit);
-  }, { apiKey, profile, unit });
+  } else {
+    localStorage.removeItem(key);
+  }
+}
+
+async function installFixtures(context, locale, unit, initialUser = profile) {
+  await context.addInitScript(writeFixtureUser, { apiKey, profile: initialUser, unit });
 
   await context.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.hostname === "identitytoolkit.googleapis.com" && url.pathname.endsWith("accounts:lookup")) {
-      return route.fulfill({ json: { users: [profile] } });
+      return route.fulfill({ json: { users: [initialUser] } });
     }
     if (url.origin !== origin) return route.abort();
     if (url.pathname === "/api/training-plan/report/shared" && route.request().method() === "POST") {
@@ -320,4 +333,105 @@ for (const locale of Object.keys(copy)) {
       }
     });
   }
+}
+
+const dashboardCopy = {
+  ko: ["대시보드", "내정보 설정"],
+  en: ["Dashboard", "Profile settings"],
+  es: ["Panel", "Ajustes del perfil"],
+  ja: ["ダッシュボード", "マイページ設定"],
+  zh: ["仪表板", "个人设置"],
+};
+
+for (const [locale, [dashboardLabel, settingsLabel]] of Object.entries(dashboardCopy)) {
+  test(`${locale} 320px profile dashboard access`, { timeout: 60_000 }, async () => {
+    const admin = { ...profile, localId: "layout-admin", email: "admin@example.test" };
+    const context = await browser.newContext({
+      viewport: { width: 320, height: 800 }, isMobile: true, hasTouch: true,
+      deviceScaleFactor: 1, locale, timezoneId: "Asia/Seoul", serviceWorkers: "block",
+    });
+    const access = Promise.withResolvers();
+    try {
+      let activeUser = admin;
+      await installFixtures(context, locale, "km", admin);
+      await context.route("**/accounts:lookup?*", (route) => route.fulfill({ json: { users: [activeUser] } }));
+      await context.route(`${origin}/fixture-auth`, (route) =>
+        route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Fixture account switch</title>" }));
+      await context.route(`${origin}/api/admin/**`, async (route) => {
+        const { pathname } = new URL(route.request().url());
+        const authorized = route.request().headers().authorization === `Bearer ${admin.localId}`;
+        if (pathname === "/api/admin/access") {
+          if (authorized) await access.promise;
+          return route.fulfill({ status: authorized ? 204 : 403 });
+        }
+        if (!authorized) return route.fulfill({ status: 403 });
+        if (pathname === "/api/admin/dashboard") {
+          return route.fulfill({ json: { members: [], workouts: [], activities: [], feedback: [] } });
+        }
+        if (pathname === "/api/admin/acquisition") return route.fulfill({ json: { totalSignups: 0, rows: [] } });
+        if (pathname === "/api/admin/invites") return route.fulfill({ json: { invited: 0, inviters: 0, joined: 0 } });
+        const activity = { dau: 0, avgDau7d: 0, avgDauDays: 0, wau: 0, mau: 0 };
+        return route.fulfill({ json: {
+          referenceDate: "2026-09-22", referenceTimeZone: "Asia/Seoul", newSignups7d: 0,
+          visits: activity, runs: activity, cohorts: [],
+        } });
+      });
+
+      const page = await context.newPage();
+      const dashboard = page.getByRole("button", { name: dashboardLabel, exact: true });
+      const settings = page.getByRole("button", { name: settingsLabel, exact: true });
+      await page.goto(`${origin}/my?lang=${locale}`);
+      await visible(settings);
+      assert.equal(await dashboard.count(), 0, "pending permission stays hidden");
+      access.resolve();
+      await visible(dashboard);
+      await checkLayout(page, "profile dashboard");
+      const [buttonBox, gearBox] = await Promise.all([dashboard.boundingBox(), settings.boundingBox()]);
+      assert.ok(buttonBox && gearBox);
+      assert.equal(buttonBox.y, gearBox.y);
+      assert.equal(buttonBox.x + buttonBox.width + 8, gearBox.x);
+      assert.ok(buttonBox.height >= 44 && gearBox.height >= 44);
+
+      if (locale !== "ko") return;
+      if (process.env.RUNRACE_DASHBOARD_CAPTURE) {
+        await page.screenshot({ path: resolve(process.env.RUNRACE_DASHBOARD_CAPTURE, "내정보-관리자.png") });
+      }
+      await dashboard.click();
+      await page.waitForURL(`${origin}/sb`);
+      await visible(page.getByRole("heading", { name: "운영 대시보드", exact: true }));
+      await page.goBack();
+      await page.waitForURL(`${origin}/my?lang=ko`);
+      await visible(dashboard);
+
+      await settings.click();
+      await page.waitForURL(`${origin}/my/settings`);
+      await visible(page.getByRole("heading", { name: settingsLabel }));
+      await page.goBack();
+      await visible(dashboard);
+
+      const accountDriver = await context.newPage();
+      await accountDriver.goto(`${origin}/fixture-auth`);
+      activeUser = profile;
+      const denied = page.waitForResponse((res) => res.url().endsWith("/api/admin/access") && res.status() === 403);
+      await accountDriver.evaluate(writeFixtureUser, { apiKey, profile });
+      await denied;
+      await visible(page.getByText(profile.email, { exact: true }));
+      assert.equal(await dashboard.count(), 0, "previous administrator approval is gone after account switch");
+      await visible(settings);
+      if (process.env.RUNRACE_DASHBOARD_CAPTURE) {
+        await page.screenshot({ path: resolve(process.env.RUNRACE_DASHBOARD_CAPTURE, "내정보-일반.png") });
+      }
+
+      await page.goto(`${origin}/sb`);
+      await visible(page.getByText("관리자 권한이 필요합니다.", { exact: true }));
+      await page.goto(`${origin}/my?lang=ko`);
+      await visible(settings);
+      await accountDriver.evaluate(writeFixtureUser, { apiKey, profile: null });
+      await page.waitForURL((url) => url.pathname === "/login");
+      assert.equal(await dashboard.count(), 0, "signed-out users cannot see the shortcut");
+    } finally {
+      access.resolve();
+      await context.close();
+    }
+  });
 }

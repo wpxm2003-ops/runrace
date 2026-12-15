@@ -697,6 +697,7 @@ export const ja: Translations = {
 
     // ── マイページ ────────────────────────
     my_title: "マイページ",
+    my_dashboard_btn: "ダッシュボード",
     my_settings_btn: "マイページ設定",
     my_settings_title: "マイページ設定",
     my_nickname_label: "ニックネーム",

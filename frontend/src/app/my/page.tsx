@@ -3,6 +3,7 @@
 import type { User } from "firebase/auth";
 import { PageLayout } from "@/app/_components/PageLayout";
 import { pageLoading } from "@/app/_components/pageLoading";
+import { MyDashboardButton } from "@/app/my/_components/MyDashboardButton";
 import { MyRacesSection } from "@/app/my/_components/MyRacesSection";
 import { MySettingsGear } from "@/app/my/_components/MySettingsGear";
 import { WorkoutSummarySection } from "@/app/my/_components/WorkoutSummarySection";
@@ -83,7 +84,16 @@ function MyPageContent({ user }: { user: User }) {
   const invitedCount = invites?.invitedCount ?? 0;
 
   return (
-    <PageLayout title={t.my_title} actions={<MySettingsGear />} className="pb-10">
+    <PageLayout
+      title={t.my_title}
+      actions={
+        <>
+          <MyDashboardButton key={user.uid} user={user} />
+          <MySettingsGear />
+        </>
+      }
+      className="pb-10"
+    >
       <ProfileCard
         email={user.email ?? ""}
         nickname={nickname}

@@ -698,6 +698,7 @@ export const es: Translations = {
 
     // ── Perfil ────────────────────────────
     my_title: "Perfil",
+    my_dashboard_btn: "Panel",
     my_settings_btn: "Ajustes del perfil",
     my_settings_title: "Ajustes del perfil",
     my_nickname_label: "Apodo",
