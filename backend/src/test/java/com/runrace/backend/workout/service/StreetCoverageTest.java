@@ -15,6 +15,16 @@ class StreetCoverageTest {
   private final ObjectMapper mapper = new ObjectMapper();
 
   @Test
+  void keepsAShortConnectorBetweenTwoSeparateKnownStreets() {
+    var coverage = new StreetCoverage();
+    classify(coverage, path(p(0, 0), p(100, 0)));
+    classify(coverage, path(p(0, 12), p(100, 12)));
+    var connector = classify(coverage, path(p(0, 0), p(50, 0), p(50, 12), p(100, 12)));
+    assertEquals(1, connector.size());
+    assertEquals(12, length(connector), .2);
+  }
+
+  @Test
   void repeatedAndReversedPathsWithGpsDriftShareTheSameDistance() {
     var coverage = new StreetCoverage();
     var first = classify(coverage, path(p(0, 0), p(100, 0), p(0, 0), p(100, 0)));
@@ -61,7 +71,7 @@ class StreetCoverageTest {
   private List<String> classify(StreetCoverage coverage, String json) {
     var discovered = new StreetCoverage.Lines();
     for (String line : ExplorationTrack.project(mapper, json)) {
-      coverage.add(ExplorationTrack.decode(line), null, null, discovered);
+      coverage.add(ExplorationTrack.decodeTrack(line), null, null, discovered);
     }
     return discovered.encoded();
   }

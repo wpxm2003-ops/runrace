@@ -284,7 +284,8 @@ function WorkoutDiscovery({ user, recordId, onExplore }: { user: User; recordId:
       {workout && (
         <div className="mt-1" role="status">
           <p className="text-sm text-[#414961]">{workout.newMeters > 0 ? copy.fresh : copy.none}</p>
-          <strong data-testid="completion-street-distance" className="text-[26px] font-extrabold tracking-tight text-[#c6440a]">
+          <strong data-testid="completion-street-distance"
+            className={`text-[26px] font-extrabold tracking-tight ${workout.newMeters > 0 ? "text-[#c6440a]" : "text-[#414e7d]"}`}>
             {streetDistance(workout.newMeters, unit, locale)}
           </strong>
           <p className="text-xs text-[#646b7e]">{copy.approximate}</p>

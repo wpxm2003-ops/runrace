@@ -3,9 +3,13 @@ package com.runrace.backend.workout.domain;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 
-/** Stored route coordinates, optional elapsed milliseconds, and a break before this point. */
-public record RoutePoint(double lat, double lng, double time, boolean breakBefore) {
+/** Stored route coordinates and optional elapsed time, break marker and horizontal accuracy. */
+public record RoutePoint(double lat, double lng, double time, boolean breakBefore, double accuracyMeters) {
   public static final int GAP_METERS = 120;
+
+  public RoutePoint(double lat, double lng, double time, boolean breakBefore) {
+    this(lat, lng, time, breakBefore, Double.NaN);
+  }
 
   public static boolean validCoordinates(double lat, double lng) {
     return Double.isFinite(lat) && Double.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
@@ -35,6 +39,7 @@ public record RoutePoint(double lat, double lng, double time, boolean breakBefor
     double lat = Double.NaN;
     double lng = Double.NaN;
     double time = Double.NaN;
+    double accuracy = Double.NaN;
     boolean gap = false;
     boolean invalid = false;
     while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
@@ -43,6 +48,12 @@ public record RoutePoint(double lat, double lng, double time, boolean breakBefor
       switch (field) {
         case "lat" -> { if (value.isNumeric()) lat = parser.getDoubleValue(); }
         case "lng" -> { if (value.isNumeric()) lng = parser.getDoubleValue(); }
+        case "accuracy", "accuracyM" -> {
+          if (value.isNumeric()) {
+            double meters = parser.getDoubleValue();
+            if (Double.isFinite(meters) && meters > 0) accuracy = Math.max(Double.isNaN(accuracy) ? 0 : accuracy, meters);
+          }
+        }
         case "t" -> {
           if (value == JsonToken.VALUE_NUMBER_INT) time = parser.getDoubleValue();
           if (value != JsonToken.VALUE_NULL && !validTime(time)) invalid = true;
@@ -56,6 +67,6 @@ public record RoutePoint(double lat, double lng, double time, boolean breakBefor
       parser.skipChildren();
     }
     if (!validCoordinates(lat, lng) || strict && invalid) return null;
-    return new RoutePoint(lat, lng, validTime(time) ? time : Double.NaN, gap);
+    return new RoutePoint(lat, lng, validTime(time) ? time : Double.NaN, gap, accuracy);
   }
 }

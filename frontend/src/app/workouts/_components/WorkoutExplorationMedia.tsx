@@ -121,7 +121,8 @@ export function WorkoutExplorationMedia({
             <p className="text-sm font-medium text-[#414961]">
               {cumulative ? copy.once : workout.newMeters > 0 ? copy.fresh : copy.none}
             </p>
-            <strong data-testid="street-distance" className="text-[26px] leading-tight font-extrabold tracking-tight text-[#c6440a]">
+            <strong data-testid="street-distance"
+              className={`text-[26px] leading-tight font-extrabold tracking-tight ${!cumulative && workout.newMeters > 0 ? "text-[#c6440a]" : "text-[#414e7d]"}`}>
               {streetDistance(cumulative ? data.totalMeters : workout.newMeters, unit, locale)}
             </strong>
           </div>

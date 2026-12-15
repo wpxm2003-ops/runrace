@@ -17,7 +17,7 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 @RequiredArgsConstructor
 public class WorkoutExplorationService {
-  private static final int ALGORITHM_VERSION = 2;
+  private static final int ALGORITHM_VERSION = 3;
   private static final String ROUTES = """
       select w.id, w.started_at_local, w.distance_m, w.exploration_revision, p.lines,
         case when p.workout_id is null then coalesce(w.imported_route_json, w.path_json) end as route
@@ -102,10 +102,10 @@ public class WorkoutExplorationService {
       if (focused) priorLineCount = network.encoded().size();
       for (String line : lines) {
         if (!identical.add(line)) {
-          if (old != null) old.encoded().add(line);
+          if (old != null) old.encoded().add(ExplorationTrack.publicLine(line));
           continue;
         }
-        coverage.add(ExplorationTrack.decode(line), summary ? null : network, old, fresh);
+        coverage.add(ExplorationTrack.decodeTrack(line), summary ? null : network, old, fresh);
       }
       if (focused) {
         selected = new Workout(id, rows.getObject("started_at_local", LocalDateTime.class).toString(),

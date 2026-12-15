@@ -14,6 +14,16 @@ final class ExplorationTrack {
   private static final double SIMPLIFY_METERS = 3;
   private static final int START_MOVEMENT_METERS = 12;
   private static final int SIMPLIFY_WINDOW = 256;
+  private static final double MAX_PRECISE_FIX_SPACING_METERS = 8;
+  static final int UNKNOWN_ACCURACY = 0;
+  static final int LOW_ACCURACY = 9;
+  private static final char ACCURACY_SEPARATOR = '!';
+
+  record Track(List<Point> points, String accuracy) {
+    int accuracyAt(int edge) {
+      return accuracy.isEmpty() ? UNKNOWN_ACCURACY : accuracy.charAt(edge) - '0';
+    }
+  }
 
   record Point(double lat, double lng) {
     Point interpolate(Point other, double fraction) {
@@ -32,6 +42,7 @@ final class ExplorationTrack {
   }
 
   record Vector(double x, double y, double z) {
+    Vector plus(Vector b) { return new Vector(x + b.x, y + b.y, z + b.z); }
     Vector minus(Vector b) { return new Vector(x - b.x, y - b.y, z - b.z); }
     Vector times(double factor) { return new Vector(x * factor, y * factor, z * factor); }
     double dot(Vector b) { return x * b.x + y * b.y + z * b.z; }
@@ -40,7 +51,7 @@ final class ExplorationTrack {
 
   static String[] project(ObjectMapper mapper, String json) {
     var lines = new ArrayList<String>();
-    var chain = new ArrayList<Point>();
+    var chain = new ArrayList<RoutePoint>();
     try (var parser = mapper.createParser(json)) {
       if (parser.nextToken() != JsonToken.START_ARRAY) return new String[0];
       RoutePoint previous = null;
@@ -51,8 +62,9 @@ final class ExplorationTrack {
           chain.clear();
         }
         if (point != null) {
-          var position = new Point(point.lat(), point.lng());
-          if (chain.isEmpty() || !chain.getLast().equals(position)) chain.add(position);
+          RoutePoint last = chain.isEmpty() ? null : chain.getLast();
+          if (last == null || last.lat() != point.lat() || last.lng() != point.lng()) chain.add(point);
+          else if (accuracyRank(point) > accuracyRank(last)) chain.set(chain.size() - 1, point);
         }
         previous = point;
       }
@@ -70,23 +82,65 @@ final class ExplorationTrack {
     return elapsed >= 0 && elapsed <= 60_000 && meters <= elapsed * .012;
   }
 
-  private static void finish(List<Point> chain, List<String> lines) {
+  private static void finish(List<RoutePoint> chain, List<String> lines) {
     if (chain.size() < 2) return;
-    Vector first = chain.getFirst().vector();
-    if (chain.stream().noneMatch(p -> p.vector().minus(first).squared() >= START_MOVEMENT_METERS * START_MOVEMENT_METERS)) return;
-    lines.add(encode(simplify(chain)));
+    var points = chain.stream().map(p -> new Point(p.lat(), p.lng())).toList();
+    var vectors = points.stream().map(Point::vector).toList();
+    Vector first = vectors.getFirst();
+    if (vectors.stream().noneMatch(p -> p.minus(first).squared() >= START_MOVEMENT_METERS * START_MOVEMENT_METERS)) return;
+    var keep = simplify(vectors);
+    String line = encode(keep.stream().mapToObj(points::get).toList());
+    var accuracy = new StringBuilder();
+    boolean hasAccuracy = false;
+    for (int start = 0, end = keep.nextSetBit(1); end >= 0; start = end, end = keep.nextSetBit(end + 1)) {
+      int worst = accuracy(chain.get(start));
+      boolean sparseOrUnknown = worst == UNKNOWN_ACCURACY;
+      for (int i = start + 1; i <= end; i++) {
+        int next = accuracy(chain.get(i));
+        worst = Math.max(worst, next);
+        sparseOrUnknown |= next == UNKNOWN_ACCURACY
+            || vectors.get(i).minus(vectors.get(i - 1)).squared()
+                > MAX_PRECISE_FIX_SPACING_METERS * MAX_PRECISE_FIX_SPACING_METERS;
+      }
+      int edgeAccuracy = worst != LOW_ACCURACY && sparseOrUnknown ? UNKNOWN_ACCURACY : worst;
+      accuracy.append((char) ('0' + edgeAccuracy));
+      hasAccuracy |= edgeAccuracy != UNKNOWN_ACCURACY;
+    }
+    // Only the private projection has the optional per-edge accuracy. API lines are plain polylines.
+    lines.add(hasAccuracy ? line + ACCURACY_SEPARATOR + accuracy : line);
+  }
+
+  private static int accuracy(RoutePoint point) {
+    double meters = point.accuracyMeters();
+    if (meters > 8) return LOW_ACCURACY;
+    return meters <= 3 ? (int) Math.ceil(meters) : UNKNOWN_ACCURACY;
+  }
+
+  private static int accuracyRank(RoutePoint point) {
+    int tier = accuracy(point);
+    return tier == UNKNOWN_ACCURACY ? LOW_ACCURACY - 1 : tier;
+  }
+
+  static String publicLine(String line) {
+    int separator = line.indexOf(ACCURACY_SEPARATOR);
+    return separator < 0 ? line : line.substring(0, separator);
+  }
+
+  static Track decodeTrack(String line) {
+    int separator = line.indexOf(ACCURACY_SEPARATOR);
+    return separator < 0 ? new Track(decode(line), "")
+        : new Track(decode(line.substring(0, separator)), line.substring(separator + 1));
   }
 
   private record Range(int start, int end) {}
 
-  private static List<Point> simplify(List<Point> chain) {
-    var vectors = chain.stream().map(Point::vector).toList();
-    var keep = new BitSet(chain.size());
+  private static BitSet simplify(List<Vector> vectors) {
+    var keep = new BitSet(vectors.size());
     var ranges = new ArrayDeque<Range>();
     keep.set(0);
     // Bound the work even on long traces with repeated sharp turns.
-    for (int start = 0; start < chain.size() - 1; start += SIMPLIFY_WINDOW) {
-      int end = Math.min(start + SIMPLIFY_WINDOW, chain.size() - 1);
+    for (int start = 0; start < vectors.size() - 1; start += SIMPLIFY_WINDOW) {
+      int end = Math.min(start + SIMPLIFY_WINDOW, vectors.size() - 1);
       keep.set(end);
       ranges.add(new Range(start, end));
     }
@@ -112,7 +166,7 @@ final class ExplorationTrack {
         ranges.add(new Range(split, range.end));
       }
     }
-    return keep.stream().mapToObj(chain::get).toList();
+    return keep;
   }
 
   static double wrap(double longitude) {

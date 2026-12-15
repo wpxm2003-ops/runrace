@@ -18,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
 
 @EnabledIfEnvironmentVariable(named = "RUNRACE_IT_DB_URL", matches = ".+")
 class WorkoutExplorationPostgresTest {
@@ -97,6 +98,96 @@ class WorkoutExplorationPostgresTest {
     assertEquals(133, result.totalMeters());
     assertEquals(2, result.network().size());
     assertEquals(67, result.workout().newMeters());
+  }
+
+  @Test
+  void replaysOldProjectionsAndKeepsOnlySupportedDiscoveriesInTotalsAndLines() {
+    UUID runner = user();
+    long first = insert(runner, FIRST, "GPS", route(null, 0, 0, 400, 0));
+    String noisy = route(null, 0, 0, 40, 0, 65, 8, 90, 0, 140, 0, 165, -8, 190, 0, 400, 0);
+    long oldRevisit = insert(runner, FIRST.plusDays(1), "GPS", noisy);
+    long secondRevisit = insert(runner, FIRST.plusDays(2), "GPS",
+        route(null, 0, 0, 40, 0, 65, -8, 90, 0, 140, 0, 165, 8, 190, 0, 400, 0));
+    long recent = insert(runner, FIRST.plusYears(10), "GPS",
+        route(null, 0, 0, 140, 0, 174, 34, 208, 0, 400, 0));
+    // Old versions must not supply routes for the new replay, even when their revision matches.
+    db.jdbc().update("""
+        insert into workout_exploration_projection (workout_id, algorithm_version, route_revision, cells, lines)
+        select id, 2, exploration_revision, '{}'::text[], '{}'::text[]
+        from workout_session where user_id = ?
+        """, runner);
+
+    Exploration cold = explore(runner);
+    assertEquals(recent, cold.workout().id());
+    assertEquals(496, cold.totalMeters());
+    assertEquals(96, cold.workout().newMeters());
+    assertEquals(1, cold.discovered().size());
+    assertEquals(2, cold.network().size());
+    assertEquals(1, cold.priorLineCount());
+    assertEquals(400, select(runner, first).workout().newMeters());
+    for (long revisit : List.of(oldRevisit, secondRevisit)) {
+      Exploration past = select(runner, revisit);
+      assertEquals(0, past.workout().newMeters());
+      assertTrue(past.discovered().isEmpty());
+      assertEquals(1, past.previous().size());
+      assertEquals(496, past.totalMeters());
+    }
+    Exploration summary = db.inTx(tx -> service.forUser(runner, recent, true));
+    assertEquals(cold.workout(), summary.workout());
+    assertEquals(cold.totalMeters(), summary.totalMeters());
+    assertTrue(summary.discovered().isEmpty());
+    assertEquals(cold, explore(runner));
+    assertEquals(4L, db.jdbc().queryForObject("""
+        select count(*) from workout_exploration_projection where algorithm_version = 3
+        """, Long.class));
+    assertTrue(db.jdbc().queryForObject("""
+        select path_json = ?::jsonb and distance_m = 5000 from workout_session where id = ?
+        """, Boolean.class, noisy, oldRevisit));
+  }
+
+  @Test
+  void conservativelyUsesDenseAccuracyEvidenceForAnOtherwiseAmbiguousShortDetour() {
+    UUID runner = user();
+    insert(runner, FIRST, "GPS", route(1, 0, 0, 400, 0));
+    double[] detour = {0, 0, 96, 0, 102, 5, 108, 0, 400, 0};
+    long unknown = insert(runner, FIRST.plusDays(1), "GPS", route(null, detour));
+    long precise = insert(runner, FIRST.plusDays(2), "GPS", route(1, detour));
+
+    assertEquals(0, select(runner, unknown).workout().newMeters());
+    Exploration supported = select(runner, precise);
+    assertEquals(16, supported.workout().newMeters());
+    assertEquals(1, supported.discovered().size());
+    assertTrue(supported.network().stream().noneMatch(line -> line.contains("!")));
+    assertEquals(supported, select(runner, precise));
+    // Use a separate owner for the independent parallel route, without the intervening detour.
+    UUID parallelRunner = user();
+    insert(parallelRunner, FIRST, "GPS", route(1, 0, 0, 400, 0));
+    long independent = insert(parallelRunner, FIRST.plusDays(1), "GPS", route(1, 0, 6, 400, 6));
+    assertEquals(400, select(parallelRunner, independent).workout().newMeters());
+    assertNull(select(parallelRunner, precise).workout());
+  }
+
+  private static String route(Integer accuracy, double... coordinates) {
+    double degreesPerMeter = Math.toDegrees(1 / 6_371_000.0);
+    var points = MAPPER.createArrayNode();
+    for (int i = 0; i < coordinates.length - 2; i += 2) {
+      double dx = coordinates[i + 2] - coordinates[i];
+      double dy = coordinates[i + 3] - coordinates[i + 1];
+      int steps = (int) Math.ceil(Math.hypot(dx, dy) / 5);
+      for (int step = 0; step < steps; step++) {
+        addPoint(points, degreesPerMeter * (coordinates[i] + dx * step / steps),
+            degreesPerMeter * (coordinates[i + 1] + dy * step / steps), accuracy);
+      }
+    }
+    addPoint(points, degreesPerMeter * coordinates[coordinates.length - 2],
+        degreesPerMeter * coordinates[coordinates.length - 1], accuracy);
+    return MAPPER.writeValueAsString(points);
+  }
+
+  private static void addPoint(ArrayNode points, double lng, double lat, Integer accuracy) {
+    long time = points.size() * 4_000L;
+    var point = points.addObject().put("lng", lng).put("lat", lat).put("t", time);
+    if (accuracy != null) point.put("accuracy", accuracy);
   }
 
   @Test
