@@ -55,14 +55,20 @@ final class ExplorationTrack {
   }
 
   static String[] project(ObjectMapper mapper, String json) {
+    return project(mapper, json, new BitSet());
+  }
+
+  static String[] project(ObjectMapper mapper, String json, BitSet breaks) {
     var lines = new ArrayList<String>();
     var chain = new ArrayList<RoutePoint>();
     try (var parser = mapper.createParser(json)) {
       if (parser.nextToken() != JsonToken.START_ARRAY) return new String[0];
       RoutePoint previous = null;
+      int index = 0;
       while (parser.nextToken() != JsonToken.END_ARRAY) {
         RoutePoint point = RoutePoint.read(parser, true);
-        if (point == null || previous == null || !connected(previous, point)) {
+        boolean uncertain = breaks.get(index++);
+        if (point == null || previous == null || uncertain || !connected(previous, point)) {
           finish(chain, lines);
           chain.clear();
         }
@@ -81,7 +87,7 @@ final class ExplorationTrack {
   private static boolean connected(RoutePoint a, RoutePoint b) {
     if (b.breakBefore()) return false;
     double meters = a.distanceTo(b);
-    if (meters > RoutePoint.GAP_METERS) return false;
+    if (!RoutePoint.withinGap(meters)) return false;
     if (!Double.isFinite(a.time()) || !Double.isFinite(b.time())) return true;
     double elapsed = b.time() - a.time();
     return elapsed >= 0 && elapsed <= 60_000 && meters <= elapsed * .012;

@@ -7,6 +7,10 @@ import tools.jackson.core.JsonToken;
 public record RoutePoint(double lat, double lng, double time, boolean breakBefore, double accuracyMeters) {
   public static final int GAP_METERS = 120;
 
+  public static boolean withinGap(double meters) {
+    return meters <= GAP_METERS + 1e-9; // Floating-point error at an exact 120 m edge.
+  }
+
   public RoutePoint(double lat, double lng, double time, boolean breakBefore) {
     this(lat, lng, time, breakBefore, Double.NaN);
   }

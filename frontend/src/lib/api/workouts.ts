@@ -33,6 +33,7 @@ export type WorkoutExploration = {
   network: string[];
   previous: string[];
   discovered: string[];
+  routeStatus?: "PARTIAL" | "EXCLUDED" | null;
 };
 
 export const WORKOUT_ROUTES_CHANGED = "runrace-workout-routes-changed";

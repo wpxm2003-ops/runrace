@@ -18,13 +18,16 @@ import tools.jackson.databind.ObjectMapper;
 public class WorkoutExplorationService {
   private static final int ALGORITHM_VERSION = 5;
   private static final String ROUTES = """
-      select w.id, w.started_at_local, w.distance_m, w.exploration_revision, p.lines,
-        case when p.workout_id is null then coalesce(w.imported_route_json, w.path_json) end as route
+      select w.id, w.started_at_local, w.distance_m, w.exploration_revision, w.gps_distance_check, p.lines,
+        case when w.gps_distance_check = 'V1_AMBIGUOUS_GAP'
+          or (p.workout_id is null and (w.gps_distance_check is null or w.gps_distance_check = 'V1_MATCHED'))
+          then coalesce(w.imported_route_json, w.path_json) end as route
       from workout_session w
       left join workout_exploration_projection p on p.workout_id = w.id
         and p.algorithm_version = ? and p.route_revision = w.exploration_revision
       where w.user_id = ?
-        and (w.gps_distance_check is null or w.gps_distance_check = 'V1_MATCHED')
+        and (w.gps_distance_check is null or w.gps_distance_check in ('V1_MATCHED', 'V1_AMBIGUOUS_GAP')
+          or w.id = ?)
         and (cast(? as bigint) is null or (w.started_at, w.id) <= (
           select target.started_at, target.id from workout_session target
           where target.id = ? and target.user_id = ?))
@@ -46,10 +49,10 @@ public class WorkoutExplorationService {
   private final JdbcTemplate jdbc;
   private final ObjectMapper mapper;
 
-  private static final Exploration EMPTY = new Exploration(null, 0, 0, List.of(), List.of(), List.of());
+  private static final Exploration EMPTY = new Exploration(null, 0, 0, List.of(), List.of(), List.of(), null);
 
   public record Exploration(Workout workout, long totalMeters, int priorLineCount, List<String> network,
-                            List<String> previous, List<String> discovered) {}
+                            List<String> previous, List<String> discovered, String routeStatus) {}
 
   public record Workout(long id, String startedAtLocal, double distanceMeters, long newMeters) {}
 
@@ -67,7 +70,8 @@ public class WorkoutExplorationService {
       statement.setObject(2, userId);
       statement.setObject(3, workoutId);
       statement.setObject(4, workoutId);
-      statement.setObject(5, userId);
+      statement.setObject(5, workoutId);
+      statement.setObject(6, userId);
       statement.setFetchSize(8);
       return statement;
     }, (ResultSetExtractor<Exploration>) rows -> aggregate(rows, projections, workoutId, summary));
@@ -85,22 +89,32 @@ public class WorkoutExplorationService {
     var coverage = new StreetCoverage();
     var network = new StreetCoverage.Lines();
     Workout selected = null;
+    String routeStatus = null;
     StreetCoverage.Lines previous = null;
     StreetCoverage.Lines discovered = null;
     int priorLineCount = 0;
     while (rows.next()) {
       long id = rows.getLong("id");
+      boolean target = workoutId != null && workoutId == id;
+      var route = GpsExplorationRoute.read(mapper, rows.getString("route"),
+          rows.getString("gps_distance_check"), rows.getInt("distance_m"));
       var stored = rows.getArray("lines");
       String[] lines;
       if (stored == null) {
-        lines = ExplorationTrack.project(mapper, rows.getString("route"));
-        projections.add(new Projection(id, rows.getLong("exploration_revision"), lines));
+        lines = route.json() == null ? new String[0] : ExplorationTrack.project(mapper, route.json(), route.breaks());
+        if (route.json() != null) projections.add(new Projection(id, rows.getLong("exploration_revision"), lines));
       } else {
         lines = (String[]) stored.getArray();
         stored.free();
       }
-      if (lines.length == 0) continue;
-      boolean focused = workoutId == null || workoutId == id;
+      if (lines.length == 0) {
+        if (target) {
+          priorLineCount = network.encoded().size();
+          if (route.status() != null) routeStatus = GpsExplorationRoute.Status.EXCLUDED.name();
+        }
+        continue;
+      }
+      boolean focused = workoutId == null || target;
       var old = focused && !summary ? new StreetCoverage.Lines() : null;
       var fresh = focused && !summary ? new StreetCoverage.Lines() : null;
       double before = coverage.meters();
@@ -110,14 +124,15 @@ public class WorkoutExplorationService {
       }
       coverage.finishWorkout();
       if (focused) {
+        routeStatus = route.status() == null ? null : route.status().name();
         selected = new Workout(id, rows.getObject("started_at_local", LocalDateTime.class).toString(),
             rows.getDouble("distance_m"), Math.round(coverage.meters() - before));
         previous = old;
         discovered = fresh;
       }
     }
-    if (selected == null) return EMPTY;
     return new Exploration(selected, Math.round(coverage.meters()), priorLineCount, network.encoded(),
-        previous == null ? List.of() : previous.encoded(), discovered == null ? List.of() : discovered.encoded());
+        previous == null ? List.of() : previous.encoded(), discovered == null ? List.of() : discovered.encoded(),
+        routeStatus);
   }
 }

@@ -645,7 +645,26 @@ test("a pending 1,070 m run with a 1,188 m unmarked path saves once and stays ou
   assert.equal(detail.path.length, marked.length);
   assert.deepEqual(await read(otherToken), before);
   assert.deepEqual(await legacy(), oldBefore);
-  assert.equal((await read(otherToken, `?workoutId=${originalId}`)).workout, null);
+  const excluded = await read(otherToken, `?workoutId=${originalId}`);
+  assert.equal(excluded.workout, null);
+  assert.equal(excluded.routeStatus, "EXCLUDED");
+  assert.equal(excluded.totalMeters, before.totalMeters);
+  for (const locale of ["ko", "en", "ja", "es", "zh"]) {
+    const phone = await fixture(browser, 320, locale, now, { uid: ownerUid, token: otherToken, notify: false });
+    try {
+      await phone.go(`/workouts/${originalId}?exploration=1`);
+      await expect(phone.page.getByTestId("exploration-excluded")).toBeVisible();
+      await expect(phone.page.getByTestId("street-distance")).toHaveCount(0);
+      assert.ok(await phone.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), locale);
+      if (before.totalMeters > 0) {
+        await phone.page.getByRole("group", { name: titles[["ko", "en", "ja", "es", "zh"].indexOf(locale)] })
+          .getByRole("button").last().tap();
+        await expect(phone.page.getByTestId("street-distance")).toBeVisible();
+      }
+    } finally {
+      await phone.context.close();
+    }
+  }
 
   const response = await fetch(api + "/api/workouts", {
     method: "POST", headers: auth(otherToken),
@@ -666,4 +685,103 @@ test("a pending 1,070 m run with a 1,188 m unmarked path saves once and stays ou
   assert.deepEqual(summary.workout, data.workout);
   assert.equal(summary.totalMeters, data.totalMeters);
   assert.equal((await legacy()).workouts[0].id, id);
+});
+
+test("a matching 26-point mobile route counts all 507 m in both exploration readers", {
+  skip: !api || !historyToken, timeout: 60_000,
+}, async (t) => {
+  const browser = await chromium.launch({ channel: process.env.RUNRACE_LAYOUT_BROWSER_CHANNEL || "chrome" });
+  t.after(() => browser.close());
+  const { page, go } = await fixture(browser, 390, "en", now, {
+    uid: "browser-history", token: historyToken, initial: [.411111, -151.123456], notify: false,
+  });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const emit = (lat) => page.evaluate((lat) => window.emitRunPoint(lat), lat);
+  const round6 = (n) => Number(n.toFixed(6));
+  await go("/workout");
+  await button("Start").tap();
+  await page.clock.fastForward(4500);
+  await expect(button("Pause")).toBeVisible();
+  let lat = .411111;
+  for (let i = 1; i <= 24; i++) {
+    await page.clock.fastForward(5000);
+    lat = round6(.411111 + i * .000145);
+    await emit(lat);
+  }
+  for (let i = 0; i < 2; i++) {
+    await page.clock.fastForward(9000);
+    await emit(lat);
+  }
+  await page.clock.fastForward(9000);
+  await emit(round6(lat + .001078));
+  await button("Pause").tap();
+  await setServerTime(new Date(await page.evaluate(() => Date.now() + 10_000)).toISOString());
+  const saved = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/workouts" && r.request().method() === "POST");
+  await button("Finish").tap();
+  const response = await saved;
+  assert.equal(response.status(), 200);
+  const { id } = await response.json();
+  const { path, distanceM } = response.request().postDataJSON();
+  assert.deepEqual([path.length, distanceM, path.at(-1).breakBefore], [26, 507, undefined]);
+  await expect(page.getByTestId("completion-street-distance")).toHaveText("507 m");
+  const focus = await read(historyToken, `?workoutId=${id}`);
+  assert.equal(focus.workout.newMeters, 507);
+  assert.equal(focus.routeStatus, null);
+  assert.equal(focus.discovered.length, 1);
+  const legacy = await (await fetch(api + "/api/workouts/exploration", { headers: auth(historyToken) })).json();
+  assert.equal(legacy.workouts[0].id, id);
+  await go(`/workouts/${id}?exploration=1`);
+  await expect(page.getByTestId("street-distance")).toHaveText("507 m");
+  assert.deepEqual(await read(historyToken, `?workoutId=${id}`), focus);
+});
+
+test("Spring preserves the submitted 120 m decision and holds out unsupported precision claims", {
+  skip: !api || !otherToken, timeout: 30_000,
+}, async () => {
+  let start = Date.parse(now) + 300_000;
+  const metersToDegrees = (meters) => meters * 180 / (Math.PI * 6_371_000);
+  const round6 = (n) => Number(n.toFixed(6));
+  const legacy = async () => (await fetch(api + "/api/workouts/exploration", { headers: auth(otherToken) })).json();
+  async function save(path, distanceM) {
+    const durationSec = Math.ceil(path.at(-1).t / 1000) + 1;
+    start += 1000;
+    const response = await fetch(api + "/api/workouts", {
+      method: "POST", headers: auth(otherToken),
+      body: JSON.stringify({ clientWorkoutId: crypto.randomUUID(), startedAt: new Date(start).toISOString(),
+        endedAt: new Date(start + 1000 * durationSec).toISOString(), durationSec, distanceM, path }),
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    const { id } = await response.json();
+    const result = await read(otherToken, `?workoutId=${id}`);
+    assert.equal((await legacy()).workouts.some((workout) => workout.id === id), result.workout != null);
+    return result;
+  }
+  for (const [index, edge] of [119.97, 120, 120.03].entries()) {
+    const path = [0, 40, 80, 80 + edge, 120 + edge, 160 + edge].map((meters, i) => ({
+      lat: metersToDegrees(meters), lng: -145 - index, t: i * 21_000,
+    }));
+    const full = edge <= 120;
+    const result = await save(path, full ? 280 : 160);
+    assert.equal(result.workout.newMeters, full ? 280 : 160);
+    assert.equal(result.discovered.length, full ? 1 : 2);
+    assert.equal(result.routeStatus, null);
+  }
+  const roundedGap = [0, 80, 199.9, 279.9].map((meters, i) => ({
+    lat: round6(metersToDegrees(meters)), lng: -149, t: i * 21_000,
+  }));
+  const partial = await save(roundedGap, 160);
+  assert.equal(partial.workout.newMeters, 160);
+  assert.equal(partial.discovered.length, 2);
+  assert.equal(partial.routeStatus, "PARTIAL");
+
+  const raw = Array.from({ length: 5001 }, (_, i) => ({
+    lat: -15.1 + Math.trunc(i / 2) * .00004 + (i % 2) * .00007949, lng: -150, t: i * 2100,
+  }));
+  const long = await save(raw, routeDistanceM(raw));
+  assert.ok(long.workout.newMeters > 10_000);
+  const rounded = raw.map((p) => ({ ...p, lat: round6(p.lat) }));
+  assert.notEqual(routeDistanceM(raw), routeDistanceM(rounded));
+  const excluded = await save(rounded, routeDistanceM(raw));
+  assert.equal(excluded.routeStatus, "EXCLUDED");
+  assert.equal(excluded.totalMeters, long.totalMeters);
 });

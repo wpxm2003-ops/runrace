@@ -275,12 +275,15 @@ function WorkoutDiscovery({ user, recordId, onExplore }: { user: User; recordId:
   const copy = explorationCopy[locale];
   const { result } = useWorkoutExploration(user, true, recordId, true);
   const workout = result.status === "ready" ? result.data.workout : null;
+  const routeStatus = result.status === "ready" ? result.data.routeStatus : null;
   return (
     <section className="mb-4 rounded-2xl border border-[#f5decc] bg-[#fff8f1] px-3.5 py-3 text-start" aria-label={copy.title}>
       <h2 className="text-sm font-extrabold text-[#212844]">{copy.title}</h2>
       {result.status === "loading" && <p className="mt-1 text-sm" role="status">{copy.loading}</p>}
       {result.status === "error" && <p className="mt-1 text-sm" role="status">{copy.error}</p>}
-      {result.status === "ready" && !workout && <p className="mt-1 text-sm">{copy.empty}</p>}
+      {result.status === "ready" && !workout && (
+        <p className="mt-1 text-sm" role="status">{routeStatus === "EXCLUDED" ? copy.excluded : copy.empty}</p>
+      )}
       {workout && (
         <div className="mt-1" role="status">
           <p className="text-sm text-[#414961]">{workout.newMeters > 0 ? copy.fresh : copy.none}</p>
@@ -289,6 +292,7 @@ function WorkoutDiscovery({ user, recordId, onExplore }: { user: User; recordId:
             {streetDistance(workout.newMeters, unit, locale)}
           </strong>
           <p className="text-xs text-[#646b7e]">{copy.approximate}</p>
+          {routeStatus === "PARTIAL" && <p className="mt-1 text-xs text-[#646b7e]">{copy.partial}</p>}
         </div>
       )}
       <button type="button" onClick={onExplore}

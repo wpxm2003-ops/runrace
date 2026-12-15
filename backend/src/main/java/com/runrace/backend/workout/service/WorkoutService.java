@@ -150,7 +150,7 @@ public class WorkoutService {
         .distanceM(distanceM)
         .calories(calories)
         .avgPaceSecPerKm(avgPaceSecPerKm)
-        .pathJson(toJson(path))
+        .pathJson(WorkoutPathSupport.toJson(objectMapper, path))
         .gpsDistanceCheck(WorkoutInputValidation.checkGpsDistance(distanceM, path))
         .ghostWorkoutId(ghostRace.workoutId())
         .ghostResultJson(ghostRace.resultJson())
@@ -281,10 +281,6 @@ public class WorkoutService {
 
   private static boolean sameInstant(OffsetDateTime left, OffsetDateTime right) {
     return left != null && right != null && left.isEqual(right);
-  }
-
-  String toJson(List<PathPoint> path) {
-    return WorkoutPathSupport.toJson(objectMapper, path);
   }
 
   /**

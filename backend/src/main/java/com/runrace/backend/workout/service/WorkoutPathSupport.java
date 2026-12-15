@@ -12,16 +12,12 @@ final class WorkoutPathSupport {
 
   private WorkoutPathSupport() {}
 
-  static List<WorkoutService.PathPoint> roundForStorage(List<WorkoutService.PathPoint> path) {
-    return path.stream()
-        .map(p -> new WorkoutService.PathPoint(
-            roundCoord(p.lat()), roundCoord(p.lng()), p.t(), roundElevation(p.ele()), p.breakBefore()))
-        .toList();
-  }
-
   static String toJson(ObjectMapper objectMapper, List<WorkoutService.PathPoint> path) {
     try {
-      return objectMapper.writeValueAsString(roundForStorage(path));
+      // Keep the precision that determined whether an edge counted at 120 m.
+      return objectMapper.writeValueAsString(path.stream()
+          .map(p -> new WorkoutService.PathPoint(p.lat(), p.lng(), p.t(), roundElevation(p.ele()), p.breakBefore()))
+          .toList());
     } catch (JacksonException exception) {
       throw new IllegalStateException("path_json_encode_failed", exception);
     }
@@ -35,8 +31,8 @@ final class WorkoutPathSupport {
               List.class, WorkoutService.PathPoint.class));
       return path.stream()
           .map(point -> new PathPointDto(
-              point.lat(),
-              point.lng(),
+              roundCoord(point.lat()),
+              roundCoord(point.lng()),
               point.t(),
               roundElevation(point.ele()),
               point.breakBefore()))

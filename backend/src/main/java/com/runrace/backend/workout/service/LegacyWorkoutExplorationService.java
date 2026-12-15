@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,13 +26,13 @@ import tools.jackson.databind.ObjectMapper;
 public class LegacyWorkoutExplorationService {
   private static final int ALGORITHM_VERSION = 1;
   private static final String ROUTES = """
-      select w.id, w.started_at_local, w.exploration_revision, p.cells,
+      select w.id, w.started_at_local, w.distance_m, w.gps_distance_check, w.exploration_revision, p.cells,
         case when p.workout_id is null then coalesce(w.imported_route_json, w.path_json) end as route
       from workout_session w
       left join workout_exploration_projection p on p.workout_id = w.id
         and p.algorithm_version = ? and p.route_revision = w.exploration_revision
       where w.user_id = ?
-        and (w.gps_distance_check is null or w.gps_distance_check = 'V1_MATCHED')
+        and (w.gps_distance_check is null or w.gps_distance_check in ('V1_MATCHED', 'V1_AMBIGUOUS_GAP'))
         and exists (select 1 from users where id = w.user_id and withdrawn_at is null)
         and (p.workout_id is not null or w.imported_route_json is not null
           or (jsonb_typeof(w.path_json) = 'array' and w.path_json <> '[]'::jsonb))
@@ -87,7 +88,10 @@ public class LegacyWorkoutExplorationService {
       var stored = rows.getArray("cells");
       String[] cells;
       if (stored == null) {
-        cells = readRoute(rows.getString("route"));
+        var route = GpsExplorationRoute.read(mapper, rows.getString("route"),
+            rows.getString("gps_distance_check"), rows.getInt("distance_m"));
+        if (route.json() == null) continue;
+        cells = readRoute(route.json(), route.breaks());
         projections.add(new Projection(id, rows.getLong("exploration_revision"), cells));
       } else {
         cells = (String[]) stored.getArray();
@@ -101,17 +105,19 @@ public class LegacyWorkoutExplorationService {
     return new Exploration(visits, latestCells.stream().filter(cell -> visits.get(cell) == 1).toList(), workouts);
   }
 
-  private String[] readRoute(String pathJson) {
+  private String[] readRoute(String pathJson, BitSet breaks) {
     Map<Cell, Visit> cells = new LinkedHashMap<>();
     RoutePoint previous = null;
     Cell center = null;
+    int index = 0;
     try (var parser = mapper.createParser(pathJson)) {
       if (parser.nextToken() != JsonToken.START_ARRAY) return new String[0];
       while (parser.nextToken() != JsonToken.END_ARRAY) {
         RoutePoint point = RoutePoint.read(parser, false);
-        if (previous != null && point != null && !point.breakBefore()) {
+        boolean uncertain = breaks.get(index++);
+        if (previous != null && point != null && !uncertain && !point.breakBefore()) {
           double meters = previous.distanceTo(point);
-          if (meters > 0 && meters <= RoutePoint.GAP_METERS && plausibleSpeed(previous, point, meters)) {
+          if (meters > 0 && RoutePoint.withinGap(meters) && plausibleSpeed(previous, point, meters)) {
             if (center == null) center = Cell.at(previous.lat(), previous.lng());
             creditSegment(cells, previous, point, meters);
           }

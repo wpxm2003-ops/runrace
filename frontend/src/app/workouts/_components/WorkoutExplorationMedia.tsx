@@ -42,6 +42,9 @@ export function WorkoutExplorationMedia({
   const { result, refresh } = useWorkoutExploration(user, open, workoutId);
   const data = result.status === "ready" ? result.data : null;
   const workout = data?.workout;
+  const newMeters = workout?.newMeters ?? 0;
+  const excluded = data?.routeStatus === "EXCLUDED";
+  const partial = data?.routeStatus === "PARTIAL";
   const lines = useMemo(() => data && {
     network: data.network.map(decodeStreetLine),
     previous: data.previous.map(decodeStreetLine),
@@ -52,7 +55,7 @@ export function WorkoutExplorationMedia({
     : [], [lines]);
   const focusPath = useMemo(() => explorationFocusPath(media.path, usablePath), [media.path, usablePath]);
   const exploration = useMemo(() => {
-    if (!open || !workout || !lines || !data) return undefined;
+    if (!open || !lines || !data || (!workout && !(cumulative && lines.network.length))) return undefined;
     const point = cumulative ? undefined : bubblePoint(lines.discovered);
     return {
       network: cumulative ? lines.network : lines.network.slice(0, data.priorLineCount),
@@ -60,7 +63,7 @@ export function WorkoutExplorationMedia({
       discovered: lines.discovered,
       bubble: point && { point, label: copy.fresh },
       cumulative,
-      focusPath,
+      focusPath: workout ? focusPath : lines.network.flat(),
     };
   }, [open, cumulative, workout, lines, data, copy.fresh, focusPath]);
   const date = workout && new Date(workout.startedAtLocal + "Z");
@@ -102,8 +105,12 @@ export function WorkoutExplorationMedia({
           <button type="button" className="min-h-11 underline" onClick={refresh}>{copy.retry}</button>
         </div>
       )}
-      {open && data && !workout && <p className="mt-3 text-sm">{copy.empty}</p>}
-      {exploration && workout && (
+      {open && data && (excluded || partial || (!workout && !exploration)) && (
+        <p className="mt-3 text-sm" role="status" data-testid={excluded ? "exploration-excluded" : undefined}>
+          {excluded ? copy.excluded : partial ? copy.partial : copy.empty}
+        </p>
+      )}
+      {exploration && data && (
         <>
           <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs font-semibold text-[#53596b]">
             <li className="flex items-center gap-1.5">
@@ -119,11 +126,11 @@ export function WorkoutExplorationMedia({
           </ul>
           <div className="mt-3" role="status">
             <p className="text-sm font-medium text-[#414961]">
-              {cumulative ? copy.once : workout.newMeters > 0 ? copy.fresh : copy.none}
+              {cumulative ? copy.once : newMeters > 0 ? copy.fresh : copy.none}
             </p>
             <strong data-testid="street-distance"
-              className={`text-[26px] leading-tight font-extrabold tracking-tight ${!cumulative && workout.newMeters > 0 ? "text-[#c6440a]" : "text-[#414e7d]"}`}>
-              {streetDistance(cumulative ? data.totalMeters : workout.newMeters, unit, locale)}
+              className={`text-[26px] leading-tight font-extrabold tracking-tight ${!cumulative && newMeters > 0 ? "text-[#c6440a]" : "text-[#414e7d]"}`}>
+              {streetDistance(cumulative ? data.totalMeters : newMeters, unit, locale)}
             </strong>
           </div>
           <p className="mt-2 text-xs leading-relaxed text-[#646b7e]">{copy.approximate}</p>

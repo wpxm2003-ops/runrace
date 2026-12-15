@@ -7,6 +7,8 @@ export const explorationCopy = {
     once: "같은 길은 한 번만 세었어요", none: "이번 운동에서 새로 달린 길은 없어요",
     loading: "달린 길을 불러오는 중이에요…", error: "달린 길을 불러오지 못했어요.", retry: "다시 시도",
     empty: "유효한 GPS 경로가 있는 운동을 기록하면 여기에 달린 길이 보여요.",
+    excluded: "GPS 경로에서 운동 거리를 확인할 수 없어 이번 운동은 탐험에 반영되지 않았어요.",
+    partial: "GPS 연결이 확실한 구간만 탐험에 반영했어요.",
     open: "탐험 지도 보기", route: "운동 경로 보기", latest: "최근 GPS 운동 지도 열기",
   },
   en: {
@@ -15,6 +17,8 @@ export const explorationCopy = {
     once: "Each street counts once", none: "No new streets on this run",
     loading: "Finding your streets…", error: "Couldn’t load your streets.", retry: "Try again",
     empty: "Record a workout with a usable GPS route to see the streets you’ve run.",
+    excluded: "We couldn’t verify this workout’s distance from its GPS route, so it didn’t count toward exploration.",
+    partial: "Only the sections with a reliable GPS connection counted toward exploration.",
     open: "Explore my streets", route: "View workout route", latest: "Open my latest GPS run on the map",
   },
   ja: {
@@ -23,6 +27,8 @@ export const explorationCopy = {
     once: "同じ道は一度だけ数えています", none: "今回は初めて走った道がありません",
     loading: "走った道を読み込み中…", error: "走った道を読み込めませんでした。", retry: "再試行",
     empty: "有効なGPSルート付きの運動を記録すると、走った道が表示されます。",
+    excluded: "GPSルートで距離を確認できなかったため、今回の運動は探索に反映されませんでした。",
+    partial: "GPSで経路のつながりを確認できた区間だけが探索に反映されました。",
     open: "探検マップを開く", route: "運動ルートを見る", latest: "直近のGPS運動を地図で見る",
   },
   es: {
@@ -31,6 +37,8 @@ export const explorationCopy = {
     once: "Cada calle cuenta una sola vez", none: "No recorriste calles nuevas en esta carrera",
     loading: "Buscando tus calles…", error: "No se pudieron cargar tus calles.", retry: "Reintentar",
     empty: "Registra un entrenamiento con una ruta GPS válida para ver las calles que has recorrido.",
+    excluded: "No pudimos verificar la distancia con la ruta GPS, así que este entrenamiento no se incluyó en la exploración.",
+    partial: "Solo se incluyeron en la exploración los tramos con una conexión GPS fiable.",
     open: "Explorar mis calles", route: "Ver ruta del entrenamiento", latest: "Abrir en el mapa mi último entrenamiento con GPS",
   },
   zh: {
@@ -39,6 +47,8 @@ export const explorationCopy = {
     once: "同一条路只计算一次", none: "这次跑步没有发现新路线",
     loading: "正在加载跑过的路线…", error: "无法加载跑过的路线。", retry: "重试",
     empty: "记录含有效 GPS 轨迹的运动后，就能在这里查看跑过的路。",
+    excluded: "无法根据 GPS 轨迹核实本次运动的距离，因此这次运动未计入探索。",
+    partial: "只有 GPS 轨迹连接可靠的路段计入了探索。",
     open: "查看探索地图", route: "查看运动路线", latest: "在地图打开最近的 GPS 运动",
   },
 } satisfies Record<Locale, Record<string, string>>;

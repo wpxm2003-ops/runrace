@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.runrace.backend.workout.service.WorkoutService.PathPoint;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
@@ -56,17 +57,31 @@ class GpsDistanceCheckTest {
     assertEquals(V1_MATCHED, WorkoutInputValidation.checkGpsDistance(101, above));
     assertEquals(V1_MISMATCH, WorkoutInputValidation.checkGpsDistance(100, above));
     assertEquals(V1_MATCHED,
-        WorkoutInputValidation.checkGpsDistance(100, WorkoutPathSupport.roundForStorage(below)));
+        WorkoutInputValidation.checkGpsDistance(100, roundCoordinates(below)));
   }
 
   @Test
-  void holdsOutAnUnmarkedGapThatStoragePrecisionCouldReconnect() {
+  void checksSubmittedEdgesAtTheInclusiveBoundary() {
     var route = List.of(point(0, 0L, false), point(120.03, 30_000L, false));
-    assertEquals(V1_AMBIGUOUS_GAP, WorkoutInputValidation.checkGpsDistance(0, route));
-    assertEquals(V1_AMBIGUOUS_GAP,
-        WorkoutInputValidation.checkGpsDistance(120, WorkoutPathSupport.roundForStorage(route)));
+    assertEquals(V1_MATCHED, WorkoutInputValidation.checkGpsDistance(0, route));
+    assertEquals(V1_MISMATCH, WorkoutInputValidation.checkGpsDistance(120, route));
+    var atBoundary = List.of(point(0, 0L, false), point(120, 30_000L, false));
+    assertEquals(V1_MATCHED, WorkoutInputValidation.checkGpsDistance(120, atBoundary));
+    assertEquals(V1_MATCHED,
+        WorkoutInputValidation.checkGpsDistance(120, roundCoordinates(route)));
     assertEquals(V1_MATCHED, WorkoutInputValidation.checkGpsDistance(0,
         List.of(route.getFirst(), point(120.03, 30_000L, true))));
+  }
+
+  @Test
+  void requiresEvidenceForTheGapAndKeepsBothSidesWhenAWireRoundingFlipExplainsTheTotal() {
+    var route = roundCoordinates(List.of(point(0, 0L, false), point(80, 20_000L, false),
+        point(199.9, 50_000L, false), point(279.9, 70_000L, false)));
+    var suspect = new BitSet();
+    assertEquals(V1_AMBIGUOUS_GAP, WorkoutInputValidation.checkGpsDistance(160, route, suspect));
+    assertEquals(List.of(2), suspect.stream().boxed().toList());
+    assertEquals(V1_MATCHED, WorkoutInputValidation.checkGpsDistance(280, route));
+    assertEquals(V1_MISMATCH, WorkoutInputValidation.checkGpsDistance(180, route));
   }
 
   @Test
@@ -75,7 +90,7 @@ class GpsDistanceCheckTest {
         .mapToObj(i -> point(i * 4.2, i * 1_500L, false)).toList();
     assertEquals(V1_MATCHED, WorkoutInputValidation.checkGpsDistance(42_000, longRoute));
     assertEquals(V1_MISMATCH, WorkoutInputValidation.checkGpsDistance(41_999, longRoute));
-    var rounded = WorkoutPathSupport.roundForStorage(longRoute);
+    var rounded = roundCoordinates(longRoute);
     assertEquals(V1_MATCHED, WorkoutInputValidation.checkGpsDistance(42_000, rounded));
     assertEquals(V1_AMBIGUOUS_PRECISION, WorkoutInputValidation.checkGpsDistance(41_882, rounded));
     var thinned = IntStream.rangeClosed(0, 1_000)
@@ -86,6 +101,11 @@ class GpsDistanceCheckTest {
 
   private static PathPoint point(double northMeters, Long time, boolean gap) {
     return new PathPoint(northMeters * DEGREES_PER_METER, 0, time, null, gap ? true : null);
+  }
+
+  private static List<PathPoint> roundCoordinates(List<PathPoint> path) {
+    return path.stream().map(p -> new PathPoint(WorkoutPathSupport.roundCoord(p.lat()),
+        WorkoutPathSupport.roundCoord(p.lng()), p.t(), p.ele(), p.breakBefore())).toList();
   }
 
   private static long projectedDistance(List<PathPoint> path) {

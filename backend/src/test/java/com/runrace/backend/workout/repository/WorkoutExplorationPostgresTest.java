@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.runrace.backend.support.PostgresJpaTestContext;
+import com.runrace.backend.workout.service.LegacyWorkoutExplorationService;
 import com.runrace.backend.workout.service.WorkoutExplorationService;
 import com.runrace.backend.workout.service.WorkoutExplorationService.Exploration;
 import java.time.OffsetDateTime;
@@ -98,6 +99,48 @@ class WorkoutExplorationPostgresTest {
     assertEquals(133, result.totalMeters());
     assertEquals(2, result.network().size());
     assertEquals(67, result.workout().newMeters());
+  }
+
+  @Test
+  void recoversStoredV95GapsWithoutChangingHistoryOrMatchingAcrossUncertainEdges() {
+    UUID runner = user();
+    var points = MAPPER.createArrayNode();
+    for (int i = 0; i < 25; i++) addPoint(points, -151.123456, (411_111 + i * 145) / 1e6, null);
+    points.addObject().put("lng", -151.123456).put("lat", .415669).put("t", 130_000);
+    long restored = insert(runner, FIRST, "GPS", points.toString());
+    // In another area the client total omitted the rounded boundary edge.
+    var partialPoints = points.deepCopy();
+    partialPoints.forEach(p -> ((tools.jackson.databind.node.ObjectNode) p).put("lng", -154.123456));
+    partialPoints.addObject().put("lng", -154.123456).put("lat", .416389).put("t", 150_000);
+    long partial = insert(runner, FIRST.plusDays(1), "GPS", partialPoints.toString());
+    db.jdbc().update("update workout_session set gps_distance_check = 'V1_AMBIGUOUS_GAP', "
+        + "distance_m = case when id = ? then 507 else 467 end where id in (?, ?)", restored, restored, partial);
+    long excluded = insert(runner, FIRST.plusDays(2), "GPS", UNIQUE);
+    db.jdbc().update("update workout_session set gps_distance_check = 'V1_MISMATCH' where id = ?", excluded);
+
+    var recovered = select(runner, restored);
+    assertEquals(507, recovered.workout().newMeters());
+    assertNull(recovered.routeStatus());
+    var split = select(runner, partial);
+    assertEquals("PARTIAL", split.routeStatus());
+    assertEquals(467, split.workout().newMeters());
+    assertEquals(2, split.discovered().size());
+    assertEquals(split, select(runner, partial));
+    var omitted = select(runner, excluded);
+    assertEquals("EXCLUDED", omitted.routeStatus());
+    assertNull(omitted.workout());
+    assertEquals(split.network(), omitted.network());
+    assertEquals(split.totalMeters(), omitted.totalMeters());
+
+    var legacyService = new LegacyWorkoutExplorationService(db.jdbc(), MAPPER);
+    var legacy = db.inTx(tx -> legacyService.forUser(runner));
+    assertEquals(List.of(partial, restored), legacy.workouts().stream().map(w -> w.id()).toList());
+    assertEquals(legacy, db.inTx(tx -> legacyService.forUser(runner)));
+    assertEquals(2L, db.jdbc().queryForObject(
+        "select count(*) from workout_session where gps_distance_check = 'V1_AMBIGUOUS_GAP'", Long.class));
+
+    long later = insert(runner, FIRST.plusDays(3), "GPS", partialPoints.toString());
+    assertTrue(select(runner, later).workout().newMeters() >= 100);
   }
 
   @Test
