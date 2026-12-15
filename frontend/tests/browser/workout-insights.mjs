@@ -162,6 +162,7 @@ test("GPS saves, active-time replay, private exploration and original splits in 
   await expect(streetDistance).toBeVisible();
   await page.getByRole("button", { name: "All the streets I’ve run" }).tap();
   const total = await streetDistance.innerText();
+  await page.waitForFunction(() => window.fixtureMapInstances === 1);
   const recordsAfter = await measure(page, requests);
   assert.ok(recordsAfter.appApi > recordsEntry.appApi);
   assert.equal(recordsAfter.maps, 1);

@@ -19,7 +19,7 @@
 | --- | --- |
 | 오늘의 발견 | `backend/target/workout-exploration-screens/01-discovery-ko-mobile.png` |
 | 지금까지 달린 길 | `backend/target/workout-exploration-screens/02-cumulative-ko-mobile.png` |
-| 운동 종료 | `backend/target/workout-exploration-screens/03-completion-ko-mobile.png` |
+| 운동 종료와 7일 도전 완료 | `backend/target/workout-exploration-screens/04-completion-ko-mobile-verified.png` |
 | 브라우저 요청 기록 | `backend/target/workout-exploration-screens/street-map-requests.json` |
 
 ## 검증 범위
@@ -54,3 +54,16 @@ npm --prefix frontend test
 ```
 
 PostgreSQL을 직접 실행할 때는 `--pg-bin`에 설치 경로의 `bin`을 지정한다. 캡처에 사용한 지도 이미지는 `RUNRACE_EXPLORATION_FIXTURE_MAP`에 절대 경로로 지정했다. 요청 비교는 `RUNRACE_EXPLORATION_UI_BASELINE`과 `RUNRACE_INSIGHTS_BASELINE`에 동일한 `322c1b68` 정적 빌드를 지정해 실행했다.
+
+## 7일 도전 종료 화면 재검증
+
+초기 캡처 `03-completion-ko-mobile.png`는 브라우저에서 12월 합성 운동을 저장하면서 7일 도전 서버의 테스트 시계를 10월 26일에 그대로 둔 상태였다. GPS 저장은 HTTP 200으로 끝났고 저장 응답에는 `STREAK=3`이 있었다. 연속 운동일 성과는 기록의 현지 날짜를 세므로 290m 기록도 포함한다. 7일 도전은 종료와 저장 시각이 집계 시각 이하이고, 활동 시간이 양수인 300m 이상 직접 GPS 운동만 집계한다.
+
+| 격리 환경 상태 | 저장 직후 | 화면 안정화 뒤 |
+| --- | --- | --- |
+| 기존 `322c1b68` 웹과 기준 시계 불일치 | 0/2, 유효 집계 0건 | 0/2, 유효 집계 0건 |
+| 서버와 브라우저의 관측 시간 정렬 | 2/2, 유효 집계 2건·929m | 2/2, 유효 집계 2건·929m |
+
+기존 웹에서도 시계를 맞추자 재저장 없이 0/2가 2/2로 바뀌었다. 초기 캡처에서 테스트 서버의 집계 시각을 잘못 맞췄으며 이번 테스트에서 바로잡았다. 이번 구현의 운영 호환을 위해 기존 앱의 비공개 구역 API는 유지하고 새 선 경로 응답을 별도 API로 제공한다. 배포 계약 버전 3은 기존 버전 1·2 웹도 지원한다.
+
+검증된 새 캡처는 직전의 380m 적격 운동과 중간의 290m 비적격 운동, 38개 합성 GPS 지점을 가진 549m 종료 운동을 사용했다. 화면에는 처음 달린 길 271m, 7일 도전 2/2, 3일 연속 러닝이 표시된다. 저장 및 집계 응답은 `backend/target/workout-exploration-screens/completion-clock-baseline.json`과 `completion-clock-verified.json`에 있다.

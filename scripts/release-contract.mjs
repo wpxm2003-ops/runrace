@@ -25,7 +25,7 @@ export function exportDigest(root, relative = "", hash = createHash("sha256")) {
 
 export function webContract(value) {
   const [type, sha, required, hash, ...features] = value.trim().split(/\s+/);
-  if (type !== "web" || !shaPattern.test(sha) || required !== "2" ||
+  if (type !== "web" || !shaPattern.test(sha) || !["2", "3"].includes(required) ||
       !/^[0-9a-f]{64}$/.test(hash) || features.join(" ") !== capabilities) {
     throw new Error("Invalid web release contract");
   }
@@ -66,7 +66,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const dir = path.join(frontend, "out");
   const args = process.argv.slice(2);
   if (args[0] === "stamp-web") {
-    writeFileSync(path.join(dir, webName), `web ${sha} 2 ${exportDigest(dir)} ${capabilities}\n`);
+    writeFileSync(path.join(dir, webName), `web ${sha} 3 ${exportDigest(dir)} ${capabilities}\n`);
   } else if (args[0] === "sync-android" || args[0] === "verify-android") {
     const assets = path.join(frontend, "android/app/src/main/assets");
     const stampPath = path.join(assets, "runrace-shell-release.json");

@@ -18,6 +18,14 @@ test("remote web and API can have different commits when contracts match", () =>
   assert.throws(() => verifyApiContract(`api ${apiSha} 1 2 ${features}`, web, webSha), /incompatible/);
 });
 
+test("street discovery requires API v3 while the API keeps v2 web clients working", () => {
+  const previous = webContract(stamp("c".repeat(64)));
+  const current = webContract(`web ${webSha} 3 ${"c".repeat(64)} ${features}`);
+  verifyApiContract(`api ${apiSha} 1 3 ${features}`, previous);
+  verifyApiContract(`api ${apiSha} 1 3 ${features}`, current);
+  assert.throws(() => verifyApiContract(`api ${apiSha} 1 2 ${features}`, current), /incompatible/);
+});
+
 test("embedded web requires the source commit and exact asset digest", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "runrace-contract-test-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

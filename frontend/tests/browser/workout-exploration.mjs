@@ -13,7 +13,7 @@ const importer = process.env.RUNRACE_IMPORT_JWT;
 const baseline = process.env.RUNRACE_EXPLORATION_UI_BASELINE;
 const basemap = process.env.RUNRACE_EXPLORATION_FIXTURE_MAP;
 const output = resolve("../backend/target/workout-exploration-screens");
-const endpoint = "/api/workouts/exploration";
+const endpoint = "/api/workouts/exploration/streets";
 const now = new Date(Date.now() - 30 * 60_000).toISOString();
 const titles = ["내가 달린 동네", "Where I’ve run", "走った街", "Por dónde he corrido", "我跑过的街区"];
 
@@ -25,6 +25,20 @@ const read = async (token, query) => {
   assert.match(response.headers.get("cache-control"), /no-store/);
   return response.json();
 };
+
+async function setServerTime(instant) {
+  const response = await fetch(api + "/__runrace-test/time", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ now: instant }),
+  });
+  assert.ok(response.ok, await response.clone().text());
+}
+
+async function progress(token) {
+  const response = await fetch(api + "/api/personal-running", { headers: auth(token) });
+  assert.ok(response.ok, await response.clone().text());
+  const { challenge, runs, distanceM } = await response.json();
+  return { phase: challenge.phase, progress: challenge.progress, runs, distanceM };
+}
 
 test("consented GPS import, delayed duplicate backfill and withdrawal stay private", {
   skip: !api || !importer, timeout: 30_000,
@@ -63,6 +77,12 @@ test("records enter the private map, historical workouts and account switches us
 }, async (t) => {
   assert.equal(new URL(api).hostname, "127.0.0.1");
   assert.equal((await fetch(api + endpoint)).status, 401);
+  const legacyResponse = await fetch(api + "/api/workouts/exploration", { headers: auth(historyToken) });
+  assert.ok(legacyResponse.ok);
+  assert.match(legacyResponse.headers.get("cache-control"), /no-store/);
+  const legacy = await legacyResponse.json();
+  assert.equal(legacy.workouts.length, 133);
+  assert.ok(Object.keys(legacy.visits).length > 0 && legacy.latestNew.length > 0);
   const history = await read(historyToken);
   assert.ok(history.workout.newMeters > 100);
   const latest = history.workout.id;
@@ -133,17 +153,31 @@ function interpolate(waypoints) {
   });
 }
 
-async function seed(waypoints, startedAt, distanceM) {
+async function seed(waypoints, startedAt, distanceM, token, timeZone) {
+  const date = new Date(startedAt);
+  const startedAtLocal = date.toLocaleString("sv-SE", { timeZone }).replace(" ", "T");
   const response = await fetch(api + "/api/workouts", {
-    method: "POST", headers: auth(runner), body: JSON.stringify({
-      clientWorkoutId: crypto.randomUUID(), startedAt,
-      endedAt: new Date(Date.parse(startedAt) + 600_000).toISOString(),
+    method: "POST", headers: auth(token), body: JSON.stringify({
+      clientWorkoutId: crypto.randomUUID(), startedAt, startedAtLocal,
+      endedAt: new Date(date.getTime() + 600_000).toISOString(),
       path: interpolate(waypoints).map((p, i) => ({ ...p, t: i * 5000 })),
       durationSec: 600, distanceM,
     }),
   });
   assert.ok(response.ok, await response.clone().text());
   return (await response.json()).id;
+}
+
+async function seedRecentStreetRuns(token, timeZone, synchronize) {
+  const runs = [
+    { daysAgo: 2, points: [northWest, northEast, [37.773637, -122.463766]], distanceM: 380 },
+    { daysAgo: 1, points: [[37.773211, -122.470182], northWest, [37.772780, -122.468133], southWest], distanceM: 290 },
+  ];
+  for (const { daysAgo, points, distanceM } of runs) {
+    const start = Date.parse(now) - daysAgo * 86_400_000;
+    if (synchronize) await setServerTime(new Date(start + 601_000).toISOString());
+    await seed(points, new Date(start).toISOString(), distanceM, token, timeZone);
+  }
 }
 
 async function mountOfflineBasemap(page, meters = []) {
@@ -205,13 +239,71 @@ async function orangeBounds(page, canvas) {
   }, png);
 }
 
+async function recordStreetRun(page, synchronize = false) {
+  await page.getByRole("button", { name: "운동 시작", exact: true }).tap();
+  await page.clock.runFor(4500);
+  const pause = page.getByRole("button", { name: "일시정지", exact: true });
+  await expect(pause).toBeVisible();
+  for (const p of interpolate(route)) {
+    await page.clock.runFor(5000);
+    await page.evaluate(({ lat, lng }) => window.emitRunPoint(lat, lng), p);
+  }
+  await pause.tap();
+  const clientTime = await page.evaluate(() => Date.now());
+  const observedAt = new Date(clientTime + 10_000).toISOString();
+  if (synchronize) await setServerTime(observedAt);
+  const saved = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/workouts" && r.request().method() === "POST");
+  await page.getByRole("button", { name: "종료", exact: true }).tap();
+  const response = await saved;
+  assert.ok(response.ok(), await response.text());
+  const { startedAt, startedAtLocal, endedAt, distanceM, durationSec, path } = response.request().postDataJSON();
+  assert.ok(distanceM >= 300 && durationSec > 0 && path.length > 2);
+  return {
+    status: response.status(), response: await response.json(), observedAt,
+    submitted: { startedAt, startedAtLocal, endedAt, distanceM, durationSec, points: path.length },
+  };
+}
+
+test("the earlier export also reports zero on a successful GPS save observed with an older server clock", {
+  skip: !api || !baseline || !otherToken, timeout: 60_000,
+}, async (t) => {
+  const serverTime = "2026-10-26T12:00:00Z";
+  await setServerTime(serverTime);
+  await seedRecentStreetRuns(otherToken, "Asia/Seoul", false);
+  const browser = await chromium.launch({ channel: process.env.RUNRACE_LAYOUT_BROWSER_CHANNEL || "chrome" });
+  t.after(() => browser.close());
+  const { context, page, go } = await fixture(browser, 390, "ko", now, {
+    uid: "browser-other", token: otherToken, exportDir: baseline, initial: northWest, notify: false,
+  });
+  t.after(() => context.close());
+  await go("/workout");
+  const saved = await recordStreetRun(page);
+  assert.ok(saved.response.achievements.some(({ code, value }) => code === "STREAK" && value === 3));
+  assert.ok(Date.parse(saved.submitted.endedAt) > Date.parse(serverTime));
+  const immediate = await progress(otherToken);
+  const card = page.getByRole("dialog").getByTestId("personal-run-card");
+  await expect(card).toContainText("0/2");
+  await expect(card).toContainText("첫 GPS 러닝을 저장하면 시작돼요");
+  await page.waitForLoadState("networkidle");
+  const settled = await progress(otherToken);
+  assert.deepEqual(immediate, { phase: "FIRST_RUN", progress: 0, runs: 0, distanceM: 0 });
+  assert.deepEqual(settled, immediate);
+  await setServerTime(saved.observedAt);
+  const caughtUp = await progress(otherToken);
+  assert.deepEqual(caughtUp, { phase: "COMPLETE", progress: 2, runs: 2, distanceM: 380 + saved.submitted.distanceM });
+  mkdirSync(output, { recursive: true });
+  writeFileSync(resolve(output, "completion-clock-baseline.json"),
+    JSON.stringify({ serverTime, ...saved, immediate, settled, caughtUp }, null, 2));
+});
+
 test("Korean mobile app saves a run, renders the actual street overlay, and reuses the map across modes", {
   skip: !api || !runner, timeout: 120_000,
 }, async (t) => {
   mkdirSync(output, { recursive: true });
-  const earlier = (days) => new Date(Date.parse(now) - days * 86_400_000).toISOString();
-  await seed([northWest, northEast, [37.773637, -122.463766]], earlier(2), 380);
-  await seed([[37.773211, -122.470182], northWest, [37.772780, -122.468133], southWest], earlier(1), 290);
+  await seedRecentStreetRuns(runner, "Asia/Kolkata", true);
+  await setServerTime(now);
+  const beforeSave = await progress(runner);
+  assert.deepEqual(beforeSave, { phase: "IN_PROGRESS", progress: 1, runs: 1, distanceM: 380 });
   const browser = await chromium.launch({
     channel: process.env.RUNRACE_LAYOUT_BROWSER_CHANNEL || "chrome",
     args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
@@ -227,26 +319,31 @@ test("Korean mobile app saves a run, renders the actual street overlay, and reus
   page.on("pageerror", ({ message }) => errors.push(message));
 
   await go("/workout");
-  await page.getByRole("button", { name: "운동 시작", exact: true }).tap();
-  await page.clock.runFor(4500);
-  const pause = page.getByRole("button", { name: "일시정지", exact: true });
-  await expect(pause).toBeVisible();
-  for (const p of interpolate(route)) {
-    await page.clock.runFor(5000);
-    await page.evaluate(({ lat, lng }) => window.emitRunPoint(lat, lng), p);
-  }
-  await pause.tap();
-  const saved = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/workouts" && r.request().method() === "POST");
-  await page.getByRole("button", { name: "종료", exact: true }).tap();
-  const response = await saved;
-  assert.ok(response.ok(), await response.text());
-  const { id } = await response.json();
+  const saved = await recordStreetRun(page, true);
+  const { id } = saved.response;
+  const immediate = await progress(runner);
+  assert.deepEqual(immediate, {
+    phase: "COMPLETE", progress: 2, runs: 2, distanceM: 380 + saved.submitted.distanceM,
+  });
   const data = await read(runner, `?workoutId=${id}`);
   assert.ok(data.workout.newMeters > 160 && data.workout.newMeters < 410, JSON.stringify(data.workout));
   assert.ok(data.totalMeters > data.workout.newMeters);
   const metersLabel = `${data.workout.newMeters} m`;
   await expect(page.getByTestId("completion-street-distance")).toHaveText(metersLabel);
-  if (basemap) await capture(page.getByRole("dialog").filter({ has: page.getByTestId("completion-street-distance") }), "03-completion-ko-mobile.png");
+  const dialog = page.getByRole("dialog").filter({ has: page.getByTestId("completion-street-distance") });
+  const card = dialog.getByTestId("personal-run-card");
+  await expect(card).toContainText("2/2");
+  await expect(card).not.toContainText("첫 GPS 러닝을 저장하면 시작돼요");
+  await page.waitForLoadState("networkidle");
+  await page.clock.runFor(3000);
+  await expect(card).toContainText("2/2");
+  const settled = await progress(runner);
+  assert.deepEqual(settled, immediate);
+  assert.ok(saved.response.achievements.some(({ code, value }) => code === "STREAK" && value === 3));
+  if (basemap) await capture(dialog, "04-completion-ko-mobile-verified.png");
+  writeFileSync(resolve(output, "completion-clock-verified.json"), JSON.stringify({
+    ...saved, beforeSave, immediate, settled, discoveredMeters: data.workout.newMeters,
+  }, null, 2));
   await page.getByRole("button", { name: "지금은 건너뛰기", exact: true }).tap();
   await page.waitForURL((url) => url.pathname === `/workouts/${id}`);
   const region = page.getByRole("region", { name: titles[0] });

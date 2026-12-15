@@ -1,8 +1,12 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve, sep } from "node:path";
 
-const origin = "https://runrace-personal-running.test";
+const exportedOrigin = process.env.RUNRACE_BROWSER_EXPORT_ORIGIN;
+const origin = exportedOrigin ? new URL(exportedOrigin).origin : "https://runrace-personal-running.test";
 const api = process.env.RUNRACE_BROWSER_API;
+if (exportedOrigin && (!api || !/^http:\/\/127\.0\.0\.1:\d+$/.test(api))) {
+  throw new Error("Replaying the production export requires an isolated loopback API");
+}
 const output = resolve("out");
 const jwt = process.env.RUNRACE_BROWSER_JWT;
 

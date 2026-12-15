@@ -15,7 +15,7 @@ public class ReleaseContractController {
   @GetMapping(value = "/api/public/release-contract", produces = MediaType.TEXT_PLAIN_VALUE)
   public ResponseEntity<String> contract() {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-        .body("api " + sha + " 1 2 personal-running exploration private-imported-routes badge-receipts");
+        .body("api " + sha + " 1 3 personal-running exploration private-imported-routes badge-receipts");
   }
 
   private static String buildSha() {

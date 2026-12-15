@@ -9,8 +9,12 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const { values } = parseArgs({
-  options: { "pg-bin": { type: "string" }, all: { type: "boolean" }, browser: { type: "boolean" }, tests: { type: "string" } },
+  options: {
+    "pg-bin": { type: "string" }, all: { type: "boolean" }, browser: { type: "boolean" },
+    "browser-prebuilt": { type: "boolean" }, tests: { type: "string" },
+  },
 });
+if (values.browser && values["browser-prebuilt"]) throw new Error("Choose a fresh browser build or the existing export");
 if (values.tests && !/^[a-zA-Z0-9.*_#,]+$/.test(values.tests)) throw new Error("Invalid Maven test selector");
 const backend = fileURLToPath(new URL("../backend/", import.meta.url));
 const frontend = fileURLToPath(new URL("../frontend/", import.meta.url));
@@ -103,7 +107,7 @@ function mavenTest(port) {
     RUNRACE_IT_DB_USER: user,
     RUNRACE_IT_DB_PASSWORD: password,
   };
-  if (values.browser) env.RUNRACE_BROWSER_DB_URL = env.RUNRACE_IT_DB_URL;
+  if (values.browser || values["browser-prebuilt"]) env.RUNRACE_BROWSER_DB_URL = env.RUNRACE_IT_DB_URL;
   return new Promise((resolve, reject) => {
     const maven = spawn(program, commandArgs, { cwd: backend, env, stdio: "inherit", windowsHide: true });
     maven.on("error", reject);

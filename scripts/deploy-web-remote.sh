@@ -58,7 +58,7 @@ tar -xzf "$archive" -C "$release" --no-same-owner
 for file in index.html workout.html training.html login.html records.html workouts/view.html; do test -s "$release/$file"; done
 read -r kind sha required digest features < "$release/runrace-release.txt"
 expected_features='personal-running exploration private-imported-routes badge-receipts'
-[[ "$kind" = web && "$sha" =~ ^${id#*-}[a-f0-9]{28}$ && "$required" = 2 &&
+[[ "$kind" = web && "$sha" =~ ^${id#*-}[a-f0-9]{28}$ && "$required" =~ ^[23]$ &&
    "$digest" =~ ^[a-f0-9]{64}$ && "$features" = "$expected_features" ]]
 api=$(curl -fsS --max-time 10 http://127.0.0.1:8081/api/public/release-contract)
 read -r kind api_sha min max features <<< "$api"
