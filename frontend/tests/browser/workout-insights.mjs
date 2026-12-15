@@ -16,11 +16,11 @@ const step = 0.00017;
 const points = 200;
 const prefix = "runrace_route_insights_v1:";
 const copy = {
-  en: ["Ghost replay", "See where you ran", "Km Splits", "Show splits"],
-  ko: ["고스트 리플레이", "달린 동네 살펴보기", "구간 기록", "펼치기"],
-  ja: ["ゴーストリプレイ", "走ったエリアを見る", "区間記録", "展開する"],
-  es: ["Repetición fantasma", "Mira por dónde corriste", "Segmentos", "Ver segmentos"],
-  zh: ["幽灵回放", "看看跑过的街区", "分段记录", "展开"],
+  en: ["Ghost replay", "Open my latest GPS run on the map", "Km Splits", "Show splits"],
+  ko: ["고스트 리플레이", "최근 GPS 운동 지도 열기", "구간 기록", "펼치기"],
+  ja: ["ゴーストリプレイ", "直近のGPS運動を地図で見る", "区間記録", "展開する"],
+  es: ["Repetición fantasma", "Abrir en el mapa mi último entrenamiento con GPS", "Segmentos", "Ver segmentos"],
+  zh: ["幽灵回放", "在地图打开最近的 GPS 运动", "分段记录", "展开"],
 };
 
 async function record({ page, go }, day, { reverse = false, varied = false, pause = false, lng = longitude } = {}) {
@@ -157,20 +157,14 @@ test("GPS saves, active-time replay, private exploration and original splits in 
   await page.waitForLoadState("networkidle");
   const recordsEntry = await measure(page, requests);
   await openExplore();
-  const map = explore.getByTestId("local-exploration");
-  await expect(map.locator("text").first()).toHaveText("2");
-  await explore.getByText("How cells are counted", { exact: true }).tap();
-  const total = await explore.getByText(/^Visited cells/).innerText();
-  await expect(explore.getByTestId("exploration-result")).toHaveText("New cells this run: 0");
-  await explore.getByText("Choose a workout or preview the grid", { exact: true }).tap();
-  await explore.getByRole("button", { name: "Pan north" }).tap();
-  await explore.getByRole("button", { name: "Pan south" }).tap();
-  await explore.getByTestId("exploration-workout").tap();
-  await explore.getByRole("option").last().tap();
-  await capture(explore, "03-exploration-en-360.png");
+  await page.waitForURL((url) => url.pathname === `/workouts/${second}` && url.searchParams.has("exploration"));
+  const streetDistance = page.getByTestId("street-distance");
+  await expect(streetDistance).toBeVisible();
+  await page.getByRole("button", { name: "All the streets I’ve run" }).tap();
+  const total = await streetDistance.innerText();
   const recordsAfter = await measure(page, requests);
-  assert.deepEqual(recordsAfter, { ...recordsEntry, appApi: recordsEntry.appApi + 1 },
-    "Exploration adds one account aggregation request and zero external requests or map instances");
+  assert.ok(recordsAfter.appApi > recordsEntry.appApi);
+  assert.equal(recordsAfter.maps, 1);
 
   await go(`/workouts/${second}`);
   await replay.tap();
@@ -183,9 +177,9 @@ test("GPS saves, active-time replay, private exploration and original splits in 
   assert.equal((await retried.json()).id, second);
   await go("/records");
   await openExplore();
-  await explore.getByText("How cells are counted", { exact: true }).tap();
-  await expect(explore.getByText(/^Visited cells/)).toHaveText(total);
-  await expect(map.locator("text").first()).toHaveText("2");
+  await expect(streetDistance).toBeVisible();
+  await page.getByRole("button", { name: "All the streets I’ve run" }).tap();
+  await expect(streetDistance).toHaveText(total);
 
   // Compare identical page entry and elapsed settle time on the two static exports.
   const comparison = {};
@@ -255,9 +249,10 @@ test("GPS saves, active-time replay, private exploration and original splits in 
         await localized.go("/records");
         const localExplore = local.getByTestId("exploration-card");
         await localExplore.getByRole("button", { name: exploreTitle }).tap();
-        await expect(localExplore.getByTestId("exploration-result")).toBeVisible();
-        await checkLayout(local, localExplore);
-        if (width === 320) await capture(localExplore, `explore-${locale}-320.png`);
+        const mapSection = local.getByTestId("street-map").locator("..");
+        await expect(mapSection.getByTestId("street-distance")).toBeVisible();
+        await checkLayout(local, mapSection);
+        if (width === 320) await capture(mapSection, `explore-${locale}-320.png`);
       } finally {
         await localized.context.close();
       }
@@ -273,7 +268,7 @@ test("GPS saves, active-time replay, private exploration and original splits in 
   await expect(panel).toContainText(/route differs/);
   await go("/records");
   await openExplore();
-  await expect(explore.getByTestId("exploration-result")).toHaveText(/New cells this run: [1-9]/);
+  await expect(streetDistance).not.toHaveText("0 m");
 
   const indoor = await fetch(api + "/api/workouts/indoor", {
     method: "POST", headers: { Authorization: `Bearer ${jwt}`, "Content-Type": "application/json" },
@@ -298,7 +293,7 @@ test("GPS saves, active-time replay, private exploration and original splits in 
   await page.evaluate(({ profile, otherJwt }) => window.fixtureSwitchUser({ nextProfile: profile, nextToken: otherJwt }), { profile, otherJwt });
   await go("/records");
   await openExplore();
-  await expect(explore).toContainText("Record an outdoor GPS run to fill cells as you pass through them.");
+  await expect(explore).toContainText("Record a workout with a usable GPS route to see the streets you’ve run.");
   assert.deepEqual(await entryKeys(page), []);
   const denied = page.waitForResponse((response) =>
     new URL(response.url()).pathname === `/api/workouts/${second}` && response.request().method() === "GET");

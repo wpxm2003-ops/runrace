@@ -33,7 +33,6 @@ import { toast } from "sonner";
 import { useRouteId } from "@/lib/useRouteId";
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { workoutInsightsCopy } from "@/lib/i18n/workoutInsightsCopy";
 import { getAppUrl } from "@/lib/appUrl";
 import { ACTION_ICON_CLASS, ShareIcon } from "@/app/_components/ShareIcon";
 
@@ -215,12 +214,11 @@ export default function WorkoutDetailContent() {
         <LoadingCard />
       ) : (
         <>
-          {user && !isIndoor && !importedLabel && detail.path.length >= 2 ? (
-            <WorkoutExplorationMedia key={`${user.uid}:${detail.id}`} user={user} media={media} initiallyOpen={fromExploration} />
+          {user && !isIndoor && (importedLabel || detail.path.length >= 2) ? (
+            <WorkoutExplorationMedia key={`${user.uid}:${detail.id}`} user={user} workoutId={detail.id} media={media} initiallyOpen={fromExploration} />
           ) : (
             <>
               <WorkoutMedia {...media} />
-              {fromExploration && <p role="status" className="mt-2 text-sm text-muted">{workoutInsightsCopy[locale].noDetailMap}</p>}
             </>
           )}
 

@@ -1,63 +1,137 @@
 "use client";
 
 import type { User } from "firebase/auth";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { WorkoutMedia } from "@/app/_components/WorkoutMedia";
 import { useWorkoutExploration } from "@/lib/useWorkoutExploration";
-import { EXPLORATION_COLORS } from "@/lib/explorationCells";
+import { decodeStreetLine, explorationFocusPath, STREET_COLORS, streetDistance } from "@/lib/explorationStreets";
 import { useLocale } from "@/lib/i18n";
-import { workoutInsightsCopy } from "@/lib/i18n/workoutInsightsCopy";
+import { explorationCopy } from "@/lib/i18n/explorationCopy";
+import { useUnit } from "@/lib/UnitContext";
+import { localDateKey } from "@/lib/workoutStats";
+import type { LatLng } from "@/lib/workoutTrack";
+
+function bubblePoint(lines: LatLng[][]): LatLng | undefined {
+  let longest = 0;
+  let point: LatLng | undefined;
+  for (const line of lines) {
+    for (let i = 1; i < line.length; i++) {
+      const [a, b] = [line[i - 1], line[i]];
+      const length = Math.hypot(b.lat - a.lat, (b.lng - a.lng) * Math.cos(a.lat * Math.PI / 180));
+      if (length <= longest) continue;
+      longest = length;
+      point = { lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2 };
+    }
+  }
+  return point;
+}
 
 export function WorkoutExplorationMedia({
-  user, initiallyOpen, media,
+  user, workoutId, initiallyOpen, media,
 }: {
   user: User;
+  workoutId: number;
   initiallyOpen: boolean;
   media: React.ComponentProps<typeof WorkoutMedia>;
 }) {
   const { locale } = useLocale();
-  const copy = workoutInsightsCopy[locale];
+  const { unit } = useUnit();
+  const copy = explorationCopy[locale];
   const [open, setOpen] = useState(initiallyOpen);
-  const { result, refresh } = useWorkoutExploration(user, open);
-  const exploration = open && result.status === "ready" ? result.data : undefined;
-  const filled = exploration && Object.keys(exploration.visits).length > 0;
+  const [cumulative, setCumulative] = useState(false);
+  const { result, refresh } = useWorkoutExploration(user, open, workoutId);
+  const data = result.status === "ready" ? result.data : null;
+  const workout = data?.workout;
+  const lines = useMemo(() => data && {
+    network: data.network.map(decodeStreetLine),
+    previous: data.previous.map(decodeStreetLine),
+    discovered: data.discovered.map(decodeStreetLine),
+  }, [data]);
+  const usablePath = useMemo(() => lines
+    ? [...lines.previous, ...lines.discovered].flat()
+    : [], [lines]);
+  const focusPath = useMemo(() => explorationFocusPath(media.path, usablePath), [media.path, usablePath]);
+  const exploration = useMemo(() => {
+    if (!open || !workout || !lines || !data) return undefined;
+    const point = cumulative ? undefined : bubblePoint(lines.discovered);
+    return {
+      network: cumulative ? lines.network : lines.network.slice(0, data.priorLineCount),
+      previous: cumulative ? [] : lines.previous,
+      discovered: lines.discovered,
+      bubble: point && { point, label: copy.fresh },
+      cumulative,
+      focusPath,
+    };
+  }, [open, cumulative, workout, lines, data, copy.fresh, focusPath]);
+  const date = workout && new Date(workout.startedAtLocal + "Z");
+  const isToday = workout?.startedAtLocal.slice(0, 10) === localDateKey(new Date().toISOString());
 
   return (
-    <section aria-label={copy.explore}>
-      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <button type="button" aria-pressed={open} aria-controls="workout-exploration-map"
-          className="min-h-11 rounded-lg border border-emerald-700 px-3 text-sm font-semibold text-emerald-900 aria-pressed:bg-emerald-100"
-          onClick={() => setOpen(!open)}>
-          {copy.showZones}
-        </button>
-        {open && result.status === "loading" && <span role="status" className="text-xs text-muted">{copy.exploreLoading}</span>}
+    <section aria-label={copy.title} className="min-w-0 rounded-[18px] border border-[#e6e8ef] bg-white p-3.5 text-[#1a203b] sm:p-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <h2 className="text-[17px] leading-tight font-extrabold tracking-tight">{copy.title}</h2>
+        {open && date && (
+          <small className="text-xs text-[#646b7e]">
+            <time dateTime={workout.startedAtLocal}>{new Intl.DateTimeFormat(locale, {
+              month: "short", day: "numeric", timeZone: "UTC", ...(isToday ? {} : { year: "numeric" }),
+            }).format(date)}</time>
+            {" · "}{streetDistance(workout.distanceMeters, unit, locale)}
+          </small>
+        )}
       </div>
-      <div id="workout-exploration-map">
-        <WorkoutMedia {...media} exploration={exploration} />
+      {open ? (
+        <div role="group" aria-label={copy.title} className="mt-3 mb-3 grid grid-cols-2 gap-1 rounded-[13px] bg-[#f0f2f6] p-1">
+          {[isToday ? copy.today : copy.workout, copy.all].map((label, index) => (
+            <button key={index} type="button" aria-pressed={cumulative === Boolean(index)}
+              className="min-h-11 min-w-0 rounded-[10px] px-1.5 py-1 text-xs leading-tight font-semibold break-words text-[#555c70] aria-pressed:bg-white aria-pressed:font-extrabold aria-pressed:text-[#171f36] aria-pressed:shadow-sm sm:text-sm"
+              onClick={() => setCumulative(Boolean(index))}>{label}</button>
+          ))}
+        </div>
+      ) : (
+        <button type="button" className="min-h-11 text-sm font-semibold text-[#414e7d] underline underline-offset-4"
+          onClick={() => setOpen(true)}>{copy.open}</button>
+      )}
+      <div data-testid="street-map">
+        <WorkoutMedia {...media} exploration={exploration}
+          {...(exploration && media.importedLabel ? { importedLabel: null, path: usablePath } : {})} />
       </div>
+      {open && result.status === "loading" && <p role="status" className="mt-3 text-sm">{copy.loading}</p>}
       {open && result.status === "error" && (
-        <div className="mt-2 text-sm">
-          <p role="alert">{copy.exploreError}</p>
-          <button type="button" className="min-h-11 font-semibold underline" onClick={refresh}>{copy.refresh}</button>
+        <div className="mt-3 text-sm">
+          <p role="alert">{copy.error}</p>
+          <button type="button" className="min-h-11 underline" onClick={refresh}>{copy.retry}</button>
         </div>
       )}
-      {filled && (
-        <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted" aria-label={copy.zoneLegend}>
-          {exploration.latestNew.length > 0 && (
-            <li className="inline-flex items-center gap-1.5">
-              <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded-sm border-2 bg-emerald-100"
-                style={{ borderColor: EXPLORATION_COLORS.latestNew }} />
-              {copy.latestNewOnMap}
+      {open && data && !workout && <p className="mt-3 text-sm">{copy.empty}</p>}
+      {exploration && workout && (
+        <>
+          <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs font-semibold text-[#53596b]">
+            <li className="flex items-center gap-1.5">
+              <span aria-hidden="true" className="h-1 w-4 shrink-0 rounded-full" style={{ background: STREET_COLORS.previous }} />
+              {copy.previous}
             </li>
-          )}
-          <li className="inline-flex items-center gap-1.5">
-            <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded-sm border-2 border-dashed bg-slate-100"
-              style={{ borderColor: EXPLORATION_COLORS.visited }} />
-            {copy.previouslyVisited}
-          </li>
-        </ul>
+            {lines && lines.discovered.length > 0 && (
+              <li className="flex items-center gap-1.5">
+                <span aria-hidden="true" className="h-1 w-4 shrink-0 rounded-full" style={{ background: STREET_COLORS.discovered }} />
+                {copy.fresh}
+              </li>
+            )}
+          </ul>
+          <div className="mt-3" role="status">
+            <p className="text-sm font-medium text-[#414961]">
+              {cumulative ? copy.once : workout.newMeters > 0 ? copy.fresh : copy.none}
+            </p>
+            <strong data-testid="street-distance" className="text-[26px] leading-tight font-extrabold tracking-tight text-[#c6440a]">
+              {streetDistance(cumulative ? data.totalMeters : workout.newMeters, unit, locale)}
+            </strong>
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-[#646b7e]">{copy.approximate}</p>
+        </>
       )}
-      {exploration && !filled && <p className="mt-2 text-xs text-muted">{copy.fillWithGps}</p>}
+      {open && (
+        <button type="button" className="mt-1 min-h-11 text-xs font-semibold text-[#414e7d] underline underline-offset-4"
+          onClick={() => { setOpen(false); setCumulative(false); }}>{copy.route}</button>
+      )}
     </section>
   );
 }

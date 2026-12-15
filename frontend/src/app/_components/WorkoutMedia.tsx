@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import type { LatLng } from "@/lib/workoutTrack";
-import type { ExplorationLayer } from "@/lib/explorationCells";
+import type { ExplorationLayer } from "@/lib/explorationStreets";
 import { useLocale } from "@/lib/i18n";
 
 function MapLoading() {

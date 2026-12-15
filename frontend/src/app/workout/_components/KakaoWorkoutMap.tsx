@@ -2,9 +2,9 @@
 
 import { pathBoundsKey, splitPathAtGaps, type LatLng } from "@/lib/workoutTrack";
 import { ghostPositionAtElapsed, ghostTrailAtElapsed } from "@/lib/ghostRace";
-import { explorationCellBounds, EXPLORATION_COLORS } from "@/lib/explorationCells";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Map, Polyline, Rectangle, CustomOverlayMap, useKakaoLoader } from "react-kakao-maps-sdk";
+import { STREET_COLORS } from "@/lib/explorationStreets";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import { Map, Polyline, CustomOverlayMap, useKakaoLoader } from "react-kakao-maps-sdk";
 import type { WorkoutMapProps } from "./WorkoutMap";
 
 const DEFAULT_CENTER: LatLng = { lat: 37.5665, lng: 126.978 };
@@ -14,26 +14,6 @@ function fitPathBounds(map: kakao.maps.Map, path: LatLng[]) {
   const bounds = new kakao.maps.LatLngBounds();
   path.forEach((p) => bounds.extend(new kakao.maps.LatLng(p.lat, p.lng)));
   map.setBounds(bounds, 36, 36, 36, 36);
-}
-
-function visibleExplorationCells(map: kakao.maps.Map, visits: NonNullable<WorkoutMapProps["exploration"]>["visits"]) {
-  const bounds = map.getBounds();
-  const sw = bounds.getSouthWest();
-  const ne = bounds.getNorthEast();
-  const south = Math.floor(sw.getLat() * 1000);
-  const north = Math.floor(ne.getLat() * 1000);
-  const west = Math.floor(sw.getLng() * 1000);
-  const east = Math.floor(ne.getLng() * 1000);
-  const keys: string[] = [];
-  // At regional zoom levels, cells are smaller than useful tap/visual targets.
-  if (map.getLevel() > 8) return keys;
-  for (let row = south; row <= north; row++) {
-    for (let col = west; col <= east; col++) {
-      const key = `${row}:${col}`;
-      if (visits[key]) keys.push(key);
-    }
-  }
-  return keys;
 }
 
 export default function KakaoWorkoutMap({
@@ -51,17 +31,8 @@ export default function KakaoWorkoutMap({
   const mapRef = useRef<kakao.maps.Map | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const center = position ?? path[0] ?? DEFAULT_CENTER;
-  const boundsKey = pathBoundsKey(path);
-  const [visibleCells, setVisibleCells] = useState<string[]>([]);
-  const latestCells = useMemo(() => new Set(exploration?.latestNew), [exploration]);
-  const syncExploration = useCallback((map: kakao.maps.Map) => {
-    if (exploration) setVisibleCells(visibleExplorationCells(map, exploration.visits));
-  }, [exploration]);
-
-  useEffect(() => {
-    if (mapRef.current) syncExploration(mapRef.current);
-  }, [syncExploration]);
-
+  const viewportPath = exploration?.focusPath ?? path;
+  const boundsKey = pathBoundsKey(viewportPath);
   const { solidLines, gapLines } = useMemo(() => splitPathAtGaps(path), [path]);
 
   // 유령 — 전체 경로를 연한 점선으로 미리 깔아 어디로 달릴지 보여주고,
@@ -78,17 +49,17 @@ export default function KakaoWorkoutMap({
 
   const scheduleFitBounds = useCallback(() => {
     const map = mapRef.current;
-    if (!map || follow || path.length < 2) return;
-    fitPathBounds(map, path);
-    const id = window.requestAnimationFrame(() => fitPathBounds(map, path));
-    const t1 = window.setTimeout(() => fitPathBounds(map, path), 100);
-    const t2 = window.setTimeout(() => fitPathBounds(map, path), 400);
+    if (!map || follow || viewportPath.length < 2) return;
+    fitPathBounds(map, viewportPath);
+    const id = window.requestAnimationFrame(() => fitPathBounds(map, viewportPath));
+    const t1 = window.setTimeout(() => fitPathBounds(map, viewportPath), 100);
+    const t2 = window.setTimeout(() => fitPathBounds(map, viewportPath), 400);
     return () => {
       window.cancelAnimationFrame(id);
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };
-  }, [follow, path]);
+  }, [follow, viewportPath]);
   const onCreate = useCallback((map: kakao.maps.Map) => {
     mapRef.current = map;
     scheduleFitBounds();
@@ -130,22 +101,26 @@ export default function KakaoWorkoutMap({
         level={follow ? 3 : undefined}
         className="h-full w-full"
         style={{ height: "100%", width: "100%" }}
-        onIdle={exploration ? syncExploration : undefined}
+
         onCreate={onCreate}
       >
-        {exploration && visibleCells.map((key) => {
-          if (!exploration.visits[key]) return null;
-          const [row, col] = key.split(":").map(Number);
-          const latest = latestCells.has(key);
-          const color = latest ? EXPLORATION_COLORS.latestNew : EXPLORATION_COLORS.visited;
-          return (
-            <Rectangle key={key} bounds={explorationCellBounds(row, col)} zIndex={1}
-              fillColor={color} fillOpacity={latest ? 0.26 : 0.12}
-              strokeColor={color} strokeOpacity={latest ? 1 : 0.8} strokeWeight={latest ? 2 : 1}
-              strokeStyle={latest ? "solid" : "shortdash"} />
-          );
-        })}
-        {solidLines.map((line, i) => (
+        {exploration && (
+          <>
+            {[
+              { path: exploration.network, color: STREET_COLORS.previous, opacity: exploration.cumulative ? .9 : .22, width: 4 },
+              { path: exploration.previous, color: STREET_COLORS.previous, opacity: 1, width: 5 },
+              { path: exploration.discovered, color: STREET_COLORS.discovered, opacity: 1, width: 6 },
+            ].map(({ path: lines, color, opacity, width }, index) => lines.length > 0 && (
+              <StreetLines key={index} lines={lines} color={color} opacity={opacity} width={width} />
+            ))}
+            {exploration.bubble && (
+              <CustomOverlayMap position={exploration.bubble.point} yAnchor={1.17} zIndex={10}>
+                <span className="street-map-bubble">{exploration.bubble.label}</span>
+              </CustomOverlayMap>
+            )}
+          </>
+        )}
+        {!exploration && solidLines.map((line, i) => (
           <Polyline
             key={`s${i}`}
             path={line.map((p) => ({ lat: p.lat, lng: p.lng }))}
@@ -156,7 +131,7 @@ export default function KakaoWorkoutMap({
             zIndex={exploration ? 2 : undefined}
           />
         ))}
-        {gapLines.map((line, i) => (
+        {!exploration && gapLines.map((line, i) => (
           <Polyline
             key={`g${i}`}
             path={line.map((p) => ({ lat: p.lat, lng: p.lng }))}
@@ -205,7 +180,7 @@ export default function KakaoWorkoutMap({
             </div>
           </CustomOverlayMap>
         )}
-        {position && (
+        {position && !exploration && (
           <CustomOverlayMap position={{ lat: position.lat, lng: position.lng }}>
             <div
               style={{
@@ -221,5 +196,16 @@ export default function KakaoWorkoutMap({
         )}
       </Map>
     </div>
+  );
+}
+
+function StreetLines({ lines, color, opacity, width }: {
+  lines: LatLng[][]; color: string; opacity: number; width: number;
+}) {
+  return (
+    <>
+      <Polyline path={lines} strokeWeight={width + 4} strokeColor={STREET_COLORS.casing} strokeOpacity={opacity} zIndex={2} />
+      <Polyline path={lines} strokeWeight={width} strokeColor={color} strokeOpacity={opacity} zIndex={3} />
+    </>
   );
 }

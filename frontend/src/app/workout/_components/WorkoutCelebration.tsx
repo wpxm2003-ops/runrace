@@ -16,6 +16,9 @@ import type { User } from "firebase/auth";
 import type { RunBadge } from "@/lib/api/personalRunning";
 import { PersonalRunCard } from "@/app/_components/PersonalRunCard";
 import { runningText } from "@/lib/i18n/personalRunning";
+import { explorationCopy } from "@/lib/i18n/explorationCopy";
+import { streetDistance } from "@/lib/explorationStreets";
+import { useWorkoutExploration } from "@/lib/useWorkoutExploration";
 
 const CONFETTI_COLORS = ["#f59e0b", "#ef4444", "#3b82f6", "#10b981", "#8b5cf6", "#ec4899"] as const;
 const AUTO_NAVIGATE_SEC = 15;
@@ -37,6 +40,7 @@ type WorkoutCelebrationProps = {
   /** 고스트 패배 시 NSM 훈련 제안 — 게이트(접전·연패·7일 캡·플랜 없음)는 호출부에서 통과된 값. */
   showNsmCta?: boolean;
   personalRunUser?: User | null;
+  explorationUser?: User | null;
   earned?: RunBadge[];
 };
 
@@ -55,6 +59,7 @@ export function WorkoutCelebration({
   ghostLabel = null,
   showNsmCta = false,
   personalRunUser,
+  explorationUser,
   earned,
 }: WorkoutCelebrationProps) {
   const { t, locale } = useLocale();
@@ -79,10 +84,10 @@ export function WorkoutCelebration({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const goRecords = () => {
+  const goRecords = (explore = false) => {
     if (navigatedRef.current) return;
     navigatedRef.current = true;
-    nativeNavigate(`/workouts/${recordId}`);
+    nativeNavigate(`/workouts/${recordId}${explore ? "?exploration=1" : ""}`);
   };
 
   // 하드웨어 백버튼도 확인과 같게 — 기록은 이미 저장됐으므로 상세로 보낸다(빠져나가 버리지 않도록).
@@ -158,6 +163,9 @@ export function WorkoutCelebration({
         aria-label={celebratory || !ghostLabel ? t.celebration_title : t.ghost_result_title(ghostLabel)}
         className="relative z-10 max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-4 text-center shadow-xl sm:p-6"
       >
+        {explorationUser && (
+          <WorkoutDiscovery key={explorationUser.uid} user={explorationUser} recordId={recordId} onExplore={() => goRecords(true)} />
+        )}
         {personalRunUser && (
           <div className="mb-3">
             <h2 className="mb-2 text-lg font-bold text-ink">{s.saved}</h2>
@@ -251,12 +259,41 @@ export function WorkoutCelebration({
           );
         })()}
 
-        <button type="button" onClick={goRecords}
+        <button type="button" onClick={() => goRecords()}
           className="mt-5 h-12 w-full rounded-xl bg-zinc-900 text-sm font-medium text-white hover:bg-zinc-800">
           {personalRunUser ? s.skip : t.celebration_confirm}
         </button>
         {!personalRunUser ? <p className="mt-2 text-xs text-zinc-400">{t.celebration_auto(remaining)}</p> : null}
       </div>
     </div>
+  );
+}
+
+function WorkoutDiscovery({ user, recordId, onExplore }: { user: User; recordId: number; onExplore: () => void }) {
+  const { locale } = useLocale();
+  const { unit } = useUnit();
+  const copy = explorationCopy[locale];
+  const { result } = useWorkoutExploration(user, true, recordId, true);
+  const workout = result.status === "ready" ? result.data.workout : null;
+  return (
+    <section className="mb-4 rounded-2xl border border-[#f5decc] bg-[#fff8f1] px-3.5 py-3 text-start" aria-label={copy.title}>
+      <h2 className="text-sm font-extrabold text-[#212844]">{copy.title}</h2>
+      {result.status === "loading" && <p className="mt-1 text-sm" role="status">{copy.loading}</p>}
+      {result.status === "error" && <p className="mt-1 text-sm" role="status">{copy.error}</p>}
+      {result.status === "ready" && !workout && <p className="mt-1 text-sm">{copy.empty}</p>}
+      {workout && (
+        <div className="mt-1" role="status">
+          <p className="text-sm text-[#414961]">{workout.newMeters > 0 ? copy.fresh : copy.none}</p>
+          <strong data-testid="completion-street-distance" className="text-[26px] font-extrabold tracking-tight text-[#c6440a]">
+            {streetDistance(workout.newMeters, unit, locale)}
+          </strong>
+          <p className="text-xs text-[#646b7e]">{copy.approximate}</p>
+        </div>
+      )}
+      <button type="button" onClick={onExplore}
+        className="inline-flex min-h-11 items-center text-sm font-semibold text-[#414e7d] underline underline-offset-4">
+        {copy.open}
+      </button>
+    </section>
   );
 }

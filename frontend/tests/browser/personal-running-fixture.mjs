@@ -17,11 +17,11 @@ export async function completeFixtureRequest(complete) {
   }
 }
 
-export async function fixture(browser, width, locale, now, { notify = true, token = jwt, uid = "browser-runner", exportDir = output, initial = [37.5, 127], meters = [], unit = "km" } = {}) {
+export async function fixture(browser, width, locale, now, { notify = true, token = jwt, uid = "browser-runner", exportDir = output, initial = [37.5, 127], meters = [], unit = "km", deviceScaleFactor = 1 } = {}) {
   exportDir = resolve(exportDir);
   const firebase = JSON.parse(readFileSync(resolve(exportDir, "firebase/init.json"), "utf8"));
   const context = await browser.newContext({
-    viewport: { width, height: 740 }, isMobile: true, hasTouch: true,
+    viewport: { width, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor,
     locale, timezoneId: uid === "browser-runner" ? "Asia/Kolkata" : "Asia/Seoul", serviceWorkers: "block",
     permissions: notify ? ["notifications", "geolocation"] : ["geolocation"],
   });

@@ -1,9 +1,9 @@
 "use client";
 
 import { ghostPositionAtElapsed, ghostTrailAtElapsed } from "@/lib/ghostRace";
-import { explorationCellBounds, EXPLORATION_COLORS, type ExplorationLayer } from "@/lib/explorationCells";
+import { STREET_COLORS, type ExplorationLayer } from "@/lib/explorationStreets";
 import { pathBoundsKey, splitPathAtGaps, type LatLng } from "@/lib/workoutTrack";
-import type { Feature, FeatureCollection, LineString, Point, Polygon } from "geojson";
+import type { Feature, FeatureCollection, LineString, Point } from "geojson";
 import mapboxgl, {
   type GeoJSONSource,
 } from "mapbox-gl";
@@ -34,59 +34,63 @@ const SOURCE_IDS = {
   ghostTrail: "ghost-trail",
 } as const;
 
-const CELL_SOURCE = "workout-exploration-cells";
-const CELL_FILL = "workout-exploration-fill";
-const CELL_VISITED = "workout-exploration-visited";
-const CELL_NEW = "workout-exploration-new";
+const STREET_SOURCE = "workout-exploration-streets";
+const STREET_CASING = "workout-exploration-casing";
+type StreetPaint = { opacity: number; width: number; color: string; order: number };
 
-function explorationGeoJson(exploration: ExplorationLayer): FeatureCollection<Polygon, { latest: boolean }> {
-  const latest = new Set(exploration.latestNew);
+function explorationGeoJson(exploration: ExplorationLayer): FeatureCollection<LineString, StreetPaint> {
+  const groups = [
+    { lines: exploration.network, opacity: exploration.cumulative ? .9 : .22, width: 4, color: STREET_COLORS.previous },
+    { lines: exploration.previous, opacity: 1, width: 5, color: STREET_COLORS.previous },
+    { lines: exploration.discovered, opacity: 1, width: 6, color: STREET_COLORS.discovered },
+  ];
   return {
     type: "FeatureCollection",
-    features: Object.keys(exploration.visits).map((key) => {
-      const [row, col] = key.split(":").map(Number);
-      const { sw, ne } = explorationCellBounds(row, col);
-      return {
-        type: "Feature",
-        properties: { latest: latest.has(key) },
-        geometry: { type: "Polygon", coordinates: [[
-          [sw.lng, sw.lat], [ne.lng, sw.lat], [ne.lng, ne.lat], [sw.lng, ne.lat], [sw.lng, sw.lat],
-        ]] },
-      };
-    }),
+    features: groups.flatMap(({ lines, ...paint }, order) => lines.map((line) => ({
+      type: "Feature", properties: { ...paint, order },
+      geometry: { type: "LineString", coordinates: line.map(coordinates) },
+    }))),
   };
 }
 
 function updateExploration(map: mapboxgl.Map, data: ReturnType<typeof explorationGeoJson> | undefined) {
-  const source = map.getSource<GeoJSONSource>(CELL_SOURCE);
+  const source = map.getSource<GeoJSONSource>(STREET_SOURCE);
+  for (const layer of [SOURCE_IDS.route, SOURCE_IDS.gaps, SOURCE_IDS.position]) {
+    map.setLayoutProperty(layer, "visibility", data ? "none" : "visible");
+  }
   if (!data) {
-    if (source) {
-      map.removeLayer(CELL_NEW).removeLayer(CELL_VISITED).removeLayer(CELL_FILL).removeSource(CELL_SOURCE);
-    }
+    if (source) map.removeLayer(STREET_SOURCE).removeLayer(STREET_CASING).removeSource(STREET_SOURCE);
     return;
   }
   if (source) {
     source.setData(data);
     return;
   }
-
   const before = map.getStyle().layers.find(({ type }) => type === "symbol")?.id ?? SOURCE_IDS.ghostRoute;
-  map.addSource(CELL_SOURCE, { type: "geojson", data });
+  map.addSource(STREET_SOURCE, { type: "geojson", data, tolerance: .15 });
   map.addLayer({
-    id: CELL_FILL, type: "fill", source: CELL_SOURCE,
-    paint: {
-      "fill-color": ["case", ["get", "latest"], EXPLORATION_COLORS.latestNew, EXPLORATION_COLORS.visited],
-      "fill-opacity": ["case", ["get", "latest"], 0.26, 0.12],
-    },
+    id: STREET_CASING, type: "line", source: STREET_SOURCE,
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": STREET_COLORS.casing, "line-width": ["+", ["get", "width"], 4], "line-opacity": ["get", "opacity"] },
   }, before);
   map.addLayer({
-    id: CELL_VISITED, type: "line", source: CELL_SOURCE, filter: ["==", ["get", "latest"], false],
-    paint: { "line-color": EXPLORATION_COLORS.visited, "line-width": 1.2, "line-opacity": 0.8, "line-dasharray": [2, 2] },
+    id: STREET_SOURCE, type: "line", source: STREET_SOURCE,
+    layout: { "line-cap": "round", "line-join": "round", "line-sort-key": ["get", "order"] },
+    paint: { "line-color": ["get", "color"], "line-width": ["get", "width"], "line-opacity": ["get", "opacity"] },
   }, before);
-  map.addLayer({
-    id: CELL_NEW, type: "line", source: CELL_SOURCE, filter: ["==", ["get", "latest"], true],
-    paint: { "line-color": EXPLORATION_COLORS.latestNew, "line-width": 2.2 },
-  }, before);
+}
+
+type Bubble = ExplorationLayer["bubble"];
+
+function syncStreetBubble(map: mapboxgl.Map, ref: { current: mapboxgl.Marker | null }, bubble: Bubble) {
+  ref.current?.remove();
+  ref.current = null;
+  if (!bubble) return;
+  const element = document.createElement("span");
+  element.className = "street-map-bubble";
+  element.textContent = bubble.label;
+  ref.current = new mapboxgl.Marker({ element, anchor: "bottom", offset: [0, -9] })
+    .setLngLat(coordinates(bubble.point)).addTo(map);
 }
 
 type MapData = {
@@ -223,7 +227,7 @@ function syncGhostMarker(
 function fitPathBounds(map: mapboxgl.Map, path: LatLng[]) {
   if (path.length < 2) return;
   const bounds = path.reduce(
-    (nextBounds, point) => nextBounds.extend(coordinates(point)),
+    (nextBounds, point) => nextBounds.extend([point.lng + 360 * Math.round((path[0].lng - point.lng) / 360), point.lat]),
     new mapboxgl.LngLatBounds(coordinates(path[0]), coordinates(path[0])),
   );
   map.fitBounds(bounds, { padding: 36, duration: 0 });
@@ -241,9 +245,13 @@ export default function MapboxWorkoutMap({
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const ghostMarkerRef = useRef<mapboxgl.Marker | null>(null);
   const latestDataRef = useRef<MapData | null>(null);
-  const latestViewportRef = useRef({ path, position, follow });
+  const viewportPath = exploration?.focusPath ?? path;
+  const latestViewportRef = useRef({ path: viewportPath, position, follow });
   const token = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN?.trim();
   const explorationData = useMemo(() => exploration && explorationGeoJson(exploration), [exploration]);
+  const bubbleRef = useRef<mapboxgl.Marker | null>(null);
+  const latestBubble = useRef(exploration?.bubble);
+  latestBubble.current = exploration?.bubble;
   const latestExploration = useRef(explorationData);
   latestExploration.current = explorationData;
 
@@ -269,7 +277,7 @@ export default function MapboxWorkoutMap({
   }, [path, position, ghostPath, ghostElapsedMs]);
 
   latestDataRef.current = data;
-  latestViewportRef.current = { path, position, follow };
+  latestViewportRef.current = { path: viewportPath, position, follow };
 
   useEffect(() => {
     if (!token || !containerRef.current || mapRef.current) return;
@@ -295,6 +303,7 @@ export default function MapboxWorkoutMap({
       if (!latestDataRef.current) return;
       addMapData(map, latestDataRef.current);
       updateExploration(map, latestExploration.current);
+      syncStreetBubble(map, bubbleRef, latestBubble.current);
       syncGhostMarker(map, ghostMarkerRef, latestDataRef.current.ghostPoint);
       const viewport = latestViewportRef.current;
       if (viewport.follow && viewport.position) {
@@ -321,6 +330,8 @@ export default function MapboxWorkoutMap({
 
     return () => {
       observer?.disconnect();
+      bubbleRef.current?.remove();
+      bubbleRef.current = null;
       map.remove();
       ghostMarkerRef.current = null;
       mapRef.current = null;
@@ -329,8 +340,11 @@ export default function MapboxWorkoutMap({
 
   useLayoutEffect(() => {
     const map = mapRef.current;
-    if (map?.getLayer(SOURCE_IDS.route)) updateExploration(map, explorationData);
-  }, [explorationData]);
+    if (map?.getLayer(SOURCE_IDS.route)) {
+      updateExploration(map, explorationData);
+      syncStreetBubble(map, bubbleRef, exploration?.bubble);
+    }
+  }, [explorationData, exploration?.bubble]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -350,13 +364,13 @@ export default function MapboxWorkoutMap({
     }
   }, [position, follow, path.length]);
 
-  const boundsKey = pathBoundsKey(path);
+  const boundsKey = pathBoundsKey(viewportPath);
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || follow || path.length < 2 || !map.loaded()) return;
-    fitPathBounds(map, path);
+    if (!map || follow || viewportPath.length < 2 || !map.getLayer(SOURCE_IDS.route)) return;
+    fitPathBounds(map, viewportPath);
     map.resize();
-  }, [boundsKey, follow, path]);
+  }, [boundsKey, follow, viewportPath]);
 
   // mapbox-gl이 컨테이너에 .mapboxgl-map(position: relative)을 덧씌워 Tailwind의
   // absolute와 충돌하므로, 위치는 바깥 래퍼가 잡고 컨테이너는 크기만 채운다.

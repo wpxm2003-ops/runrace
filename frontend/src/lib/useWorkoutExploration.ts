@@ -5,12 +5,11 @@ import { currentAuthGeneration, isAuthStale, onLogoutStart } from "@/lib/accessT
 import { fetchWorkoutExploration, workoutRouteChannel, WORKOUT_ROUTES_CHANGED, type WorkoutExploration } from "@/lib/api/workouts";
 
 type Result = { status: "loading" | "error" } | { status: "ready"; data: WorkoutExploration };
-type Snapshot = { result: Result; refreshing: boolean };
-const EMPTY: Snapshot = { result: { status: "loading" }, refreshing: false };
+const EMPTY: Result = { status: "loading" };
 const TIMEOUT_MS = 20_000;
 const FRESH_MS = 60_000;
 
-function explorationSession(user: User, publish: (next: Snapshot) => void) {
+function explorationSession(user: User, workoutId: number | undefined, summary: boolean, publish: (next: Result) => void) {
   let open = false;
   let suspended = false;
   let cached: { data: WorkoutExploration; fetchedAt: number } | undefined;
@@ -23,25 +22,26 @@ function explorationSession(user: User, publish: (next: Snapshot) => void) {
     const request = new AbortController();
     pending = request;
     const current = () => pending === request && !isAuthStale(generation);
-    publish({ result: cached ? { status: "ready", data: cached.data } : EMPTY.result, refreshing: true });
+    if (!cached) publish(EMPTY);
     const timeout = window.setTimeout(() => {
       if (!current()) return;
       pending = undefined;
       request.abort();
       cached = undefined;
-      publish({ result: { status: "error" }, refreshing: false });
+      publish({ status: "error" });
     }, TIMEOUT_MS);
-    void fetchWorkoutExploration(user, request.signal).then((data) => {
+    void fetchWorkoutExploration(user, request.signal, workoutId, summary).then((data) => {
       if (!current()) return;
-      if (!data || !Array.isArray(data.workouts) || !Array.isArray(data.latestNew) || !data.visits) {
+      if (!data || !Array.isArray(data.network) || !Array.isArray(data.previous) || !Array.isArray(data.discovered)
+        || !Number.isFinite(data.totalMeters) || (data.workout && workoutId != null && data.workout.id !== workoutId)) {
         throw new Error("invalid_exploration_response");
       }
       cached = { data, fetchedAt: performance.now() };
-      publish({ result: { status: "ready", data }, refreshing: false });
+      publish({ status: "ready", data });
     }).catch(() => {
       if (!current()) return;
       cached = undefined;
-      publish({ result: { status: "error" }, refreshing: false });
+      publish({ status: "error" });
     }).finally(() => {
       window.clearTimeout(timeout);
       if (current()) pending = undefined;
@@ -84,7 +84,7 @@ function bindExplorationEvents(session: ReturnType<typeof explorationSession>) {
   const onFocus = () => { if (document.visibilityState === "visible") session.refresh(); };
   window.addEventListener("focus", onFocus, options);
   document.addEventListener("visibilitychange", onFocus, options);
-  window.addEventListener("online", () => session.refresh(), options);
+  window.addEventListener("online", () => session.refresh(true), options);
   window.addEventListener("pagehide", session.hide, options);
   window.addEventListener("pageshow", session.restore, options);
   window.addEventListener(WORKOUT_ROUTES_CHANGED, (event) => session.changed((event as CustomEvent).detail), options);
@@ -93,11 +93,11 @@ function bindExplorationEvents(session: ReturnType<typeof explorationSession>) {
   return () => { controller.abort(); logout(); };
 }
 
-export function useWorkoutExploration(user: User, open: boolean) {
-  const [snapshot, setSnapshot] = useState(EMPTY);
+export function useWorkoutExploration(user: User, open: boolean, workoutId?: number, summary = false) {
+  const [state, setState] = useState<{ user: User; workoutId?: number; result: Result }>();
   const active = useRef<ReturnType<typeof explorationSession> | null>(null);
   useEffect(() => {
-    const session = explorationSession(user, setSnapshot);
+    const session = explorationSession(user, workoutId, summary, (result) => setState({ user, workoutId, result }));
     active.current = session;
     const unbind = bindExplorationEvents(session);
     return () => {
@@ -105,7 +105,8 @@ export function useWorkoutExploration(user: User, open: boolean) {
       session.dispose();
       unbind();
     };
-  }, [user]);
-  useEffect(() => { active.current?.setOpen(open); }, [open, user]);
-  return { ...snapshot, refresh: () => active.current?.refresh(true) };
+  }, [user, workoutId, summary]);
+  useEffect(() => { active.current?.setOpen(open); }, [open, user, workoutId, summary]);
+  const result = state?.user === user && state.workoutId === workoutId ? state.result : EMPTY;
+  return { result, refresh: () => active.current?.refresh(true) };
 }

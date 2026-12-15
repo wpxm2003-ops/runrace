@@ -230,3 +230,25 @@ textarea,
   from { stroke-dashoffset: 414.69; }
   to   { stroke-dashoffset: 0; }
 }
+.street-map-bubble {
+  position: relative;
+  display: block;
+  width: max-content;
+  max-width: 130px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: #212844;
+  color: white;
+  font: 750 12px/1.2 system-ui, sans-serif;
+  text-align: center;
+  white-space: normal;
+  pointer-events: none;
+}
+
+.street-map-bubble::after {
+  position: absolute;
+  inset: 100% auto auto calc(50% - 5px);
+  border: 5px solid transparent;
+  border-top-color: #212844;
+  content: "";
+}

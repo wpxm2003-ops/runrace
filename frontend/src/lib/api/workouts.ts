@@ -27,9 +27,12 @@ export function fetchWorkoutSummary(user: User) {
 }
 
 export type WorkoutExploration = {
-  visits: Record<string, number>;
-  latestNew: string[];
-  workouts: { id: number; startedAtLocal: string; center: string }[];
+  workout: { id: number; startedAtLocal: string; distanceMeters: number; newMeters: number } | null;
+  totalMeters: number;
+  priorLineCount: number;
+  network: string[];
+  previous: string[];
+  discovered: string[];
 };
 
 export const WORKOUT_ROUTES_CHANGED = "runrace-workout-routes-changed";
@@ -44,8 +47,10 @@ export function workoutRouteChannel() {
   }
 }
 
-export function fetchWorkoutExploration(user: User, signal: AbortSignal) {
-  return apiFetch<WorkoutExploration>("/api/workouts/exploration", { user, signal, redirectOn401: false });
+export function fetchWorkoutExploration(user: User, signal: AbortSignal, workoutId?: number, summary = false) {
+  const params = new URLSearchParams({ summary: String(summary) });
+  if (workoutId != null) params.set("workoutId", String(workoutId));
+  return apiFetch<WorkoutExploration>(`/api/workouts/exploration?${params}`, { user, signal, redirectOn401: false });
 }
 
 /** 내 개인 기록(PB) 목록 — NSM 페이스 자동 입력용. */

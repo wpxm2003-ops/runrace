@@ -148,7 +148,7 @@ export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError,
           });
           if (workoutRemoved) {
             nativeNavigate("/records");
-          } else if (show || snapshot.distanceM >= 300) {
+          } else if (show || snapshot.path.length >= 2 || personalRun) {
             setCelebration({
               ownerUid,
               recordId: id,

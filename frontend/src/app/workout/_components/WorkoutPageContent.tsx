@@ -198,6 +198,7 @@ export default function WorkoutPageContent() {
           ghostLabel={celebration.ghostLabel}
           showNsmCta={celebration.showNsmCta}
           personalRunUser={celebration.personalRun ? user : undefined}
+          explorationUser={user}
           earned={celebration.earned}
         />
       ) : null}
