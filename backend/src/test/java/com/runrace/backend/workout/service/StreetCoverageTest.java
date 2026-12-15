@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.runrace.backend.workout.service.ExplorationTrack.Point;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -55,6 +56,52 @@ class StreetCoverageTest {
   }
 
   @Test
+  void usesPriorWorkoutsToRecoverAnAnchoredDriftWithoutMovingTheCreditedStreet() {
+    var coverage = new StreetCoverage();
+    classify(coverage, spacedPath(p(0, 0), p(300, 0)));
+    // Two traversals in the same workout count as one local observation.
+    classify(coverage, spacedPath(p(300, 6), p(0, 6), p(300, 6)));
+    var drift = spacedPath(p(0, 0), p(100, 0), p(125, 12), p(145, 12), p(170, 0), p(300, 0));
+
+    var single = new StreetCoverage();
+    classify(single, spacedPath(p(0, 0), p(300, 0)));
+    classify(single, spacedPath(p(300, 6), p(0, 6), p(300, 6)));
+    assertTrue(length(classify(single, drift)) > 30);
+
+    assertTrue(classify(coverage, spacedPath(p(0, 6), p(300, 6))).isEmpty());
+    assertTrue(classify(coverage, drift).isEmpty());
+    assertTrue(classify(coverage, drift).isEmpty());
+    assertEquals(300, coverage.meters(), .2);
+    // Recovered drift cannot itself extend the tolerance or cover a separate route.
+    assertEquals(300, length(classify(coverage, spacedPath(p(0, 12), p(300, 12)))), .2);
+  }
+
+  @Test
+  void followsARoundedCornerForwardAndReverseWithoutBridgingAMissingHistoricalSegment() {
+    var coverage = new StreetCoverage();
+    classify(coverage, spacedPath(p(0, 0), p(200, 0), p(200, 150)));
+    assertTrue(classify(coverage, spacedPath(p(0, 0), p(188, 0), p(200, 12), p(200, 150))).isEmpty());
+    assertTrue(classify(coverage, spacedPath(p(200, 150), p(200, 12), p(188, 0), p(0, 0))).isEmpty());
+    assertEquals(350, coverage.meters(), .2);
+
+    var broken = new StreetCoverage();
+    classify(broken, mapper.writeValueAsString(List.of(
+        timed(p(0, 0), 0, false), timed(p(96, 0), 20_000, false),
+        timed(p(104, 0), 25_000, true), timed(p(200, 0), 45_000, false))));
+    double gap = length(classify(broken, path(p(0, 0), p(100, 0), p(200, 0))));
+    assertTrue(gap >= 3 && gap <= 12, "The gap remains new within the 4 m sample resolution");
+  }
+
+  @Test
+  void keepsAnOutAndBackSideStreetWhenTheOldCenterlineMakesNoProgress() {
+    var coverage = new StreetCoverage();
+    classify(coverage, path(p(0, 0), p(100, 0)));
+    // An out-and-back side street reverses direction while the old centerline makes no progress.
+    var sideStreet = classify(coverage, path(p(0, 0), p(50, 0), p(50, 8), p(50, 0), p(100, 0)));
+    assertEquals(8, length(sideStreet), .2);
+  }
+
+  @Test
   void rejectsStationaryClustersFastSpikesAndPausedOrMissingLinks() {
     var coverage = new StreetCoverage();
     assertTrue(classify(coverage, path(p(0, 0), p(4, 5), p(1, 6), p(-4, 3), p(0, 0))).isEmpty());
@@ -71,8 +118,9 @@ class StreetCoverageTest {
   private List<String> classify(StreetCoverage coverage, String json) {
     var discovered = new StreetCoverage.Lines();
     for (String line : ExplorationTrack.project(mapper, json)) {
-      coverage.add(ExplorationTrack.decodeTrack(line), null, null, discovered);
+      coverage.add(line, null, null, discovered);
     }
+    coverage.finishWorkout();
     return discovered.encoded();
   }
 
@@ -91,6 +139,18 @@ class StreetCoverageTest {
 
   private String path(Point... points) {
     return mapper.writeValueAsString(List.of(points));
+  }
+
+  private String spacedPath(Point... knots) {
+    var points = new ArrayList<Point>();
+    points.add(knots[0]);
+    for (int i = 1; i < knots.length; i++) {
+      Point a = knots[i - 1];
+      Point b = knots[i];
+      int steps = (int) Math.ceil(distance(a.lat(), a.lng(), b.lat(), b.lng()) / 8);
+      for (int step = 1; step <= steps; step++) points.add(a.interpolate(b, (double) step / steps));
+    }
+    return mapper.writeValueAsString(points);
   }
 
   private static Point p(double east, double north) {

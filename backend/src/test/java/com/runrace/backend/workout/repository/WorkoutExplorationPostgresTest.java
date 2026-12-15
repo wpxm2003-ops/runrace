@@ -113,8 +113,9 @@ class WorkoutExplorationPostgresTest {
     // Old versions must not supply routes for the new replay, even when their revision matches.
     db.jdbc().update("""
         insert into workout_exploration_projection (workout_id, algorithm_version, route_revision, cells, lines)
-        select id, 2, exploration_revision, '{}'::text[], '{}'::text[]
-        from workout_session where user_id = ?
+        select id, version, exploration_revision, '{}'::text[], '{}'::text[]
+        from workout_session cross join (values (2), (3)) as old_versions(version)
+        where user_id = ?
         """, runner);
 
     Exploration cold = explore(runner);
@@ -130,7 +131,7 @@ class WorkoutExplorationPostgresTest {
       assertEquals(0, past.workout().newMeters());
       assertTrue(past.discovered().isEmpty());
       assertEquals(1, past.previous().size());
-      assertEquals(496, past.totalMeters());
+      assertEquals(400, past.totalMeters());
     }
     Exploration summary = db.inTx(tx -> service.forUser(runner, recent, true));
     assertEquals(cold.workout(), summary.workout());
@@ -138,7 +139,7 @@ class WorkoutExplorationPostgresTest {
     assertTrue(summary.discovered().isEmpty());
     assertEquals(cold, explore(runner));
     assertEquals(4L, db.jdbc().queryForObject("""
-        select count(*) from workout_exploration_projection where algorithm_version = 3
+        select count(*) from workout_exploration_projection where algorithm_version = 4
         """, Long.class));
     assertTrue(db.jdbc().queryForObject("""
         select path_json = ?::jsonb and distance_m = 5000 from workout_session where id = ?
@@ -165,6 +166,36 @@ class WorkoutExplorationPostgresTest {
     long independent = insert(parallelRunner, FIRST.plusDays(1), "GPS", route(1, 0, 6, 400, 6));
     assertEquals(400, select(parallelRunner, independent).workout().newMeters());
     assertNull(select(parallelRunner, precise).workout());
+  }
+
+  @Test
+  void rebuildsRepeatEvidenceAfterAnEarlierSyncEditOrDeleteWithoutUsingFutureObservations() {
+    UUID runner = user();
+    String reference = route(null, 0, 0, 300, 0);
+    String shifted = route(null, 0, 6, 300, 6);
+    String drift = route(null, 0, 0, 100, 0, 125, 12, 145, 12, 170, 0, 300, 0);
+    insert(runner, FIRST, "GPS", reference);
+    insert(runner, FIRST.plusDays(1), "GPS", shifted);
+    long target = insert(runner, FIRST.plusDays(3), "GPS", drift);
+    Exploration original = select(runner, target);
+    assertTrue(original.workout().newMeters() > 30);
+    insert(runner, FIRST.plusDays(4), "GPS", shifted);
+    assertEquals(original, select(runner, target));
+
+    long synced = insert(runner, FIRST.plusDays(2), "IMPORTED", shifted);
+    Exploration replayed = select(runner, target);
+    assertEquals(0, replayed.workout().newMeters());
+    assertEquals(300, replayed.totalMeters());
+    assertTrue(replayed.discovered().isEmpty());
+    assertEquals(original.workout().distanceMeters(), replayed.workout().distanceMeters());
+    assertTrue(db.jdbc().queryForObject("""
+        select path_json = ?::jsonb and distance_m = 5000 from workout_session where id = ?
+        """, Boolean.class, drift, target));
+
+    db.jdbc().update("update workout_session set path_json = ?::jsonb where id = ?", reference, synced);
+    assertEquals(original, select(runner, target));
+    db.jdbc().update("delete from workout_session where id = ?", synced);
+    assertEquals(original, select(runner, target));
   }
 
   private static String route(Integer accuracy, double... coordinates) {
@@ -200,7 +231,13 @@ class WorkoutExplorationPostgresTest {
         """;
     bulkInsert(runner, dense.formatted(239), null, 1500);
     bulkInsert(runner, dense.formatted(99_999), null, 1);
-    long longest = db.jdbc().queryForObject("select max(id) from workout_session where user_id = ?", Long.class, runner);
+    long longest = db.jdbc().queryForObject("""
+        update workout_session w set started_at = started_at + interval '1500 days',
+          started_at_local = started_at_local + interval '1500 days',
+          ended_at = ended_at + interval '1500 days'
+        where id = (select max(id) from workout_session where user_id = ?)
+        returning id
+        """, Long.class, runner);
 
     long start = System.nanoTime();
     Exploration result = select(runner, longest);

@@ -4,7 +4,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -17,7 +16,7 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 @RequiredArgsConstructor
 public class WorkoutExplorationService {
-  private static final int ALGORITHM_VERSION = 3;
+  private static final int ALGORITHM_VERSION = 4;
   private static final String ROUTES = """
       select w.id, w.started_at_local, w.distance_m, w.exploration_revision, p.lines,
         case when p.workout_id is null then coalesce(w.imported_route_json, w.path_json) end as route
@@ -25,6 +24,9 @@ public class WorkoutExplorationService {
       left join workout_exploration_projection p on p.workout_id = w.id
         and p.algorithm_version = ? and p.route_revision = w.exploration_revision
       where w.user_id = ?
+        and (cast(? as bigint) is null or (w.started_at, w.id) <= (
+          select target.started_at, target.id from workout_session target
+          where target.id = ? and target.user_id = ?))
         and exists (select 1 from users where id = w.user_id and withdrawn_at is null)
         and (p.workout_id is not null or w.imported_route_json is not null
           or (jsonb_typeof(w.path_json) = 'array' and w.path_json <> '[]'::jsonb))
@@ -62,6 +64,9 @@ public class WorkoutExplorationService {
       var statement = connection.prepareStatement(ROUTES);
       statement.setInt(1, ALGORITHM_VERSION);
       statement.setObject(2, userId);
+      statement.setObject(3, workoutId);
+      statement.setObject(4, workoutId);
+      statement.setObject(5, userId);
       statement.setFetchSize(8);
       return statement;
     }, (ResultSetExtractor<Exploration>) rows -> aggregate(rows, projections, workoutId, summary));
@@ -77,7 +82,6 @@ public class WorkoutExplorationService {
   private Exploration aggregate(ResultSet rows, List<Projection> projections, Long workoutId, boolean summary)
       throws SQLException {
     var coverage = new StreetCoverage();
-    var identical = new HashSet<String>();
     var network = new StreetCoverage.Lines();
     Workout selected = null;
     StreetCoverage.Lines previous = null;
@@ -101,12 +105,9 @@ public class WorkoutExplorationService {
       double before = coverage.meters();
       if (focused) priorLineCount = network.encoded().size();
       for (String line : lines) {
-        if (!identical.add(line)) {
-          if (old != null) old.encoded().add(ExplorationTrack.publicLine(line));
-          continue;
-        }
-        coverage.add(ExplorationTrack.decodeTrack(line), summary ? null : network, old, fresh);
+        coverage.add(line, summary ? null : network, old, fresh);
       }
+      coverage.finishWorkout();
       if (focused) {
         selected = new Workout(id, rows.getObject("started_at_local", LocalDateTime.class).toString(),
             rows.getDouble("distance_m"), Math.round(coverage.meters() - before));

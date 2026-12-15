@@ -12,6 +12,7 @@ const runner = process.env.RUNRACE_BROWSER_JWT;
 const importer = process.env.RUNRACE_IMPORT_JWT;
 const baseline = process.env.RUNRACE_EXPLORATION_UI_BASELINE;
 const basemap = process.env.RUNRACE_EXPLORATION_FIXTURE_MAP;
+const beforeContinuity = process.env.RUNRACE_EXPLORATION_CAPTURE_BASELINE === "1";
 const output = resolve("../backend/target/workout-exploration-screens");
 const endpoint = "/api/workouts/exploration/streets";
 const now = new Date(Date.now() - 30 * 60_000).toISOString();
@@ -180,8 +181,8 @@ async function seedRecentStreetRuns(token, timeZone, synchronize) {
   }
 }
 
-async function mountOfflineBasemap(page, meters = []) {
-  const png = basemap && readFileSync(basemap).toString("base64");
+async function mountOfflineBasemap(page, meters = [], raster = basemap) {
+  const png = raster && readFileSync(raster).toString("base64");
   await page.route("https://api.mapbox.com/styles/v1/mapbox/streets-v12**", (request) => {
     const { hostname, pathname } = new URL(request.request().url());
     meters.push({ kind: "external", host: hostname, path: pathname, method: "GET" });
@@ -210,9 +211,9 @@ const requests = (meters) => ({
   maps: meters.filter(({ host }) => host.includes("mapbox.com")).map(({ path }) => path).sort(),
 });
 
-async function orangeBounds(page, canvas) {
+async function colorBounds(page, canvas, [r, g, b] = [255, 91, 22], tolerance = 0) {
   const png = (await canvas.screenshot()).toString("base64");
-  return page.evaluate(async (imageData) => {
+  return page.evaluate(async ({ imageData, r, g, b, tolerance }) => {
     const image = new Image();
     image.src = `data:image/png;base64,${imageData}`;
     await image.decode();
@@ -227,7 +228,7 @@ async function orangeBounds(page, canvas) {
     let right = 0;
     let bottom = 0;
     for (let i = 0; i < data.length; i += 4) {
-      if (data[i] !== 255 || data[i + 1] !== 91 || data[i + 2] !== 22) continue;
+      if (Math.max(Math.abs(data[i] - r), Math.abs(data[i + 1] - g), Math.abs(data[i + 2] - b)) > tolerance) continue;
       const x = (i / 4) % image.width;
       const y = Math.floor(i / 4 / image.width);
       left = Math.min(left, x);
@@ -236,8 +237,10 @@ async function orangeBounds(page, canvas) {
       bottom = Math.max(bottom, y);
     }
     return right > left ? [left, top, right, bottom] : null;
-  }, png);
+  }, { imageData: png, r, g, b, tolerance });
 }
+
+const orangeBounds = colorBounds;
 
 async function recordStreetRun(page, synchronize = false) {
   await page.getByRole("button", { name: "운동 시작", exact: true }).tap();
@@ -294,6 +297,66 @@ test("the earlier export also reports zero on a successful GPS save observed wit
   mkdirSync(output, { recursive: true });
   writeFileSync(resolve(output, "completion-clock-baseline.json"),
     JSON.stringify({ serverTime, ...saved, immediate, settled, caughtUp }, null, 2));
+});
+
+test("the mobile map excludes corroborated drift and still credits an independent detour", {
+  skip: !api || !otherToken, timeout: 60_000,
+}, async (t) => {
+  mkdirSync(output, { recursive: true });
+  const metersToDegrees = 180 / (Math.PI * 6_371_000);
+  const knots = (...xy) => Array.from({ length: xy.length / 2 }, (_, i) =>
+    [xy[i * 2 + 1] * metersToDegrees, xy[i * 2] * metersToDegrees]);
+  const start = Date.parse(now) - 20 * 86_400_000;
+  const paths = [
+    knots(0, 0, 400, 0),
+    knots(400, 6, 0, 6),
+    knots(0, 6, 400, 6),
+    knots(0, 0, 100, 0, 125, 12, 145, 12, 170, 0, 240, 0, 274, 34, 308, 0, 400, 0),
+  ];
+  let id;
+  for (const [i, points] of paths.entries()) {
+    id = await seed(points, new Date(start + i * 86_400_000).toISOString(), 550, otherToken, "Asia/Seoul");
+  }
+  const data = await read(otherToken, `?workoutId=${id}`);
+  assert.equal(data.workout.distanceMeters, 550);
+  assert.equal(data.discovered.length, beforeContinuity ? 2 : 1);
+  if (beforeContinuity) assert.ok(data.workout.newMeters > 130);
+  else assert.equal(data.workout.newMeters, 96);
+  assert.equal(data.totalMeters, 400 + data.workout.newMeters);
+  const browser = await chromium.launch({
+    channel: process.env.RUNRACE_LAYOUT_BROWSER_CHANNEL || "chrome",
+    args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  });
+  t.after(() => browser.close());
+  const meters = [];
+  const { context, page, go } = await fixture(browser, 390, "ko", now, {
+    uid: "browser-other", token: otherToken, initial: [0, 0], notify: false, meters, deviceScaleFactor: 2,
+  });
+  t.after(() => context.close());
+  await mountOfflineBasemap(page, meters, null);
+  await go(`/workouts/${id}?exploration=1`);
+  const region = page.getByRole("region", { name: titles[0] });
+  const canvas = region.locator(".mapboxgl-canvas");
+  const distance = region.getByTestId("street-distance");
+  await expect(distance).toHaveText(`${data.workout.newMeters} m`);
+  await expect.poll(async () => Boolean(await orangeBounds(page, canvas))).toBe(true);
+  await expect.poll(async () => Boolean(await colorBounds(page, canvas, [65, 78, 125]))).toBe(true);
+  const variant = beforeContinuity ? "before" : "after";
+  await capture(region, `phase2-${variant}-discovery.png`);
+  await page.waitForLoadState("networkidle");
+  const beforeToggle = meters.length;
+  await region.getByRole("button", { name: "지금까지 달린 길" }).tap();
+  await expect(distance).toHaveText(`${data.totalMeters} m`);
+  await expect.poll(async () => Boolean(await orangeBounds(page, canvas))).toBe(true);
+  await expect.poll(async () => Boolean(await colorBounds(page, canvas, [65, 78, 125], 22))).toBe(true);
+  await capture(region, `phase2-${variant}-cumulative.png`);
+  const toggleRequests = requests(meters.slice(beforeToggle));
+  assert.deepEqual(toggleRequests, { app: [], maps: [] });
+  assert.equal(await page.evaluate(() => window.fixtureMapInstances), 1);
+  writeFileSync(resolve(output, `phase2-${variant}-browser.json`), JSON.stringify({
+    discoveryMeters: data.workout.newMeters, totalMeters: data.totalMeters,
+    discoveredLines: data.discovered.length, calls: requests(meters), toggleRequests,
+  }, null, 2));
 });
 
 test("Korean mobile app saves a run, renders the actual street overlay, and reuses the map across modes", {
