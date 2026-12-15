@@ -2,6 +2,7 @@
 
 import type { User } from "firebase/auth";
 import { PageLayout } from "@/app/_components/PageLayout";
+import { NsmPlanLookupNotice } from "@/app/_components/NsmPlanLookupNotice";
 import { Badge } from "@/app/_components/ui/Badge";
 import { Card } from "@/app/_components/ui/Card";
 import { LoadingCard } from "@/app/_components/ui/LoadingCard";
@@ -49,6 +50,12 @@ function TrainingContent({ user }: { user: User | null }) {
   return (
     <PageLayout title={t.nsm_title}>
       <NsmIntroCard />
+
+      {user && plan.planStatus !== "ready" ? (
+        <div className="mt-3">
+          <NsmPlanLookupNotice status={plan.planStatus} retry={plan.retryPlan} />
+        </div>
+      ) : null}
 
       {isRetestDue(savedPlan?.lastAssessmentAt ?? savedPlan?.updatedAt) ? (
         <Card className="mt-4 border-amber-300 bg-amber-50">
@@ -326,5 +333,5 @@ export default function TrainingPageContent() {
     );
   }
 
-  return <TrainingContent user={user ?? null} />;
+  return <TrainingContent key={user?.uid ?? "anonymous"} user={user ?? null} />;
 }

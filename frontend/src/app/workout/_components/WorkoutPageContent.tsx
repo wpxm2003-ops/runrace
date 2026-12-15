@@ -34,6 +34,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWorkoutSave, type CelebrationState } from "./useWorkoutSave";
 import { useWorkoutGhostRace } from "./useWorkoutGhostRace";
 import { useWorkoutNsmGuide } from "./useWorkoutNsmGuide";
+import { NsmPlanLookupNotice } from "@/app/_components/NsmPlanLookupNotice";
 import { useWorkoutStop } from "./useWorkoutStop";
 
 /** 러닝 화면에 동시에 띄우는 라이벌 격차 배너 상한 — 지도가 배너로 덮이지 않게. */
@@ -97,7 +98,7 @@ export default function WorkoutPageContent() {
   const suggestedGhost = personalRunningError ? null : personalRunning?.ghostId;
   const ghostRace = useWorkoutGhostRace(user ?? null, unit, session, suggestedGhost);
   const { ghost, elapsedMs: myElapsedMs, finished: ghostFinished, gapM: ghostGapM } = ghostRace;
-  const { trainingPlan, isNsmDay, planStatus } = useWorkoutNsmGuide(user ?? null, session);
+  const { trainingPlan, isNsmDay, planStatus, retryPlan } = useWorkoutNsmGuide(user ?? null, session);
 
   // 러닝 중 화면이 꺼지지 않게 유지(포그라운드 GPS 유지). 미지원 브라우저는 무시.
   useWakeLock(session.status === "running");
@@ -314,10 +315,8 @@ export default function WorkoutPageContent() {
             </button>
           ) : null}
           {!locked ? guide : null}
-          {planStatus !== "ready" && (!active || session.nsmWorkout?.session === undefined) ? (
-            <p role="status" className="mb-3 text-xs text-zinc-600">
-              {planStatus === "loading" ? t.nsm_guide_plan_loading : t.nsm_guide_plan_unavailable}
-            </p>
+          {!locked && (!active || session.nsmWorkout?.session === undefined) ? (
+            <NsmPlanLookupNotice status={planStatus} retry={retryPlan} workout />
           ) : null}
           {isNsmDay && !active ? (
             <div className="mb-3 rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-sm text-zinc-700">

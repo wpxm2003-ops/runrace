@@ -1,10 +1,91 @@
 import type { User } from "firebase/auth";
-import { apiFetch, publicPost } from "./client";
+import { currentAuthGeneration } from "@/lib/accessToken";
+import { ApiError, isStaleAuthError } from "./apiError";
+import { apiFetch, authGuard, publicPost } from "./client";
 import type { NsmBlockReport, NsmMyReport, NsmSessionLogBody, NsmSharedReport, NsmWeeklyProgress, TrainingPlan } from "./types";
 
-/** 내 활성 NSM 플랜. 없으면 null. */
-export function fetchTrainingPlan(user: User) {
-  return apiFetch<TrainingPlan | null>("/api/training-plan", { user });
+export const TRAINING_PLAN_TIMEOUT_MS = 12_000;
+
+export class TrainingPlanTimeoutError extends Error {
+  constructor() {
+    super("training_plan_timeout");
+    this.name = "TrainingPlanTimeoutError";
+  }
+}
+
+const planRequests = new Map<string, Promise<TrainingPlan | null>>();
+
+function isTrainingPlan(value: unknown): value is TrainingPlan {
+  if (typeof value !== "object" || value === null) return false;
+  const plan = value as Partial<TrainingPlan>;
+  const { vdot, thresholdPaceSec, subTDays, sourceDistanceM, sourceTimeSec, weeklyBand,
+    updatedAt, lastAssessmentAt } = plan;
+  return typeof vdot === "number" && Number.isFinite(vdot) && vdot > 0 && vdot <= 100
+    && typeof thresholdPaceSec === "number" && Number.isInteger(thresholdPaceSec)
+    && thresholdPaceSec >= 150 && thresholdPaceSec <= 600
+    && Array.isArray(subTDays)
+    && subTDays.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)
+    && typeof sourceDistanceM === "number" && Number.isInteger(sourceDistanceM) && sourceDistanceM > 0
+    && typeof sourceTimeSec === "number" && Number.isInteger(sourceTimeSec) && sourceTimeSec > 0
+    && (weeklyBand == null || (Number.isInteger(weeklyBand) && weeklyBand >= 0 && weeklyBand <= 4))
+    && (updatedAt === undefined || (typeof updatedAt === "string" && Number.isFinite(Date.parse(updatedAt))))
+    && (lastAssessmentAt == null
+      || (typeof lastAssessmentAt === "string" && Number.isFinite(Date.parse(lastAssessmentAt))));
+}
+
+async function requestTrainingPlan(user: User): Promise<TrainingPlan | null> {
+  const checkAuth = authGuard(user);
+  const controller = new AbortController();
+  const timeout = new TrainingPlanTimeoutError();
+  const deadline = Date.now() + TRAINING_PLAN_TIMEOUT_MS;
+  const abortIfExpired = () => {
+    if (Date.now() >= deadline) controller.abort();
+  };
+  const timer = setTimeout(() => controller.abort(), TRAINING_PLAN_TIMEOUT_MS);
+  const expired = new Promise<never>((_, reject) => {
+    controller.signal.addEventListener("abort", () => reject(timeout), { once: true });
+  });
+  // A suspended tab may resume with pending network callbacks and a throttled timer.
+  document.addEventListener("visibilitychange", abortIfExpired);
+  window.addEventListener("pageshow", abortIfExpired);
+  try {
+    const value = await Promise.race([expired, apiFetch<unknown>("/api/training-plan", {
+      user,
+      signal: controller.signal,
+      redirectOn401: false,
+    })]);
+    checkAuth();
+    if (controller.signal.aborted || Date.now() >= deadline) throw timeout;
+    if (value == null) return null;
+    if (!isTrainingPlan(value)) throw new SyntaxError("training_plan_invalid_response");
+    return value;
+  } catch (error) {
+    checkAuth();
+    if (controller.signal.aborted || Date.now() >= deadline) throw timeout;
+    if (error instanceof ApiError) throw new ApiError(error.status, `training_plan_http_${error.status}`);
+    if (error instanceof SyntaxError) throw new SyntaxError("training_plan_invalid_response");
+    if (isStaleAuthError(error)) throw error;
+    if (typeof error === "object" && error !== null && "code" in error
+      && (error.code === "auth/user-token-expired" || error.code === "auth/invalid-user-token"
+        || error.code === "auth/user-disabled")) {
+      throw new ApiError(401, "training_plan_session_expired");
+    }
+    throw new Error("training_plan_connection_failed");
+  } finally {
+    clearTimeout(timer);
+    document.removeEventListener("visibilitychange", abortIfExpired);
+    window.removeEventListener("pageshow", abortIfExpired);
+  }
+}
+
+/** Coalesce coach and workout reads for the current authentication session. */
+export function fetchTrainingPlan(user: User): Promise<TrainingPlan | null> {
+  const key = `${currentAuthGeneration()}:${user.uid}`;
+  const pending = planRequests.get(key);
+  if (pending) return pending;
+  const request = requestTrainingPlan(user).finally(() => planRequests.delete(key));
+  planRequests.set(key, request);
+  return request;
 }
 
 /** NSM 플랜 저장(upsert). */

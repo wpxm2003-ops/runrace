@@ -61,6 +61,11 @@ class PersonalRunBrowserPostgresTest {
     runIsolatedBrowser("workout-exploration", false);
   }
 
+  @Test
+  void runsNsmCoachAndGuidedWorkoutInMobileBrowser() throws Exception {
+    runIsolatedBrowser("nsm-workout", false);
+  }
+
   private void runIsolatedBrowser(String suite, boolean verifyReturnRun) throws Exception {
     String adminUrl = System.getenv("RUNRACE_BROWSER_DB_URL");
     String username = System.getenv("RUNRACE_IT_DB_USER");
@@ -149,6 +154,14 @@ class PersonalRunBrowserPostgresTest {
           assertEquals(0L, jdbc.queryForObject("""
               select count(*) from workout_session where user_id = ? and imported_route_json is not null
               """, Long.class, IMPORTER));
+        }
+        if (suite.equals("nsm-workout")) {
+          assertEquals(1L, jdbc.queryForObject(
+              "select count(*) from workout_session where user_id = ?", Long.class, RUNNER));
+          assertEquals(1L, jdbc.queryForObject("""
+              select count(*) from nsm_session_log
+              where user_id = ? and completed and reps_done = 6 and reps_planned = 6
+              """, Long.class, RUNNER));
         }
       } finally {
         if (browser.isAlive()) browser.destroyForcibly();

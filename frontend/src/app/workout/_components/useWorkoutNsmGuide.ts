@@ -6,7 +6,8 @@ import { nsmPrescription } from "@/lib/nsmSessionProgress";
 import type { WorkoutSessionValue } from "@/lib/WorkoutSessionProvider";
 
 export function useWorkoutNsmGuide(user: User | null, workout: WorkoutSessionValue) {
-  const { data: trainingPlan, error } = useTrainingPlan(user);
+  const { data, status: planStatus, retry: retryPlan } = useTrainingPlan(user);
+  const trainingPlan = planStatus === "ready" ? data : undefined;
   const { bindNsmPlan, clientWorkoutId, nsmWorkout } = workout;
   const ownerUid = user?.uid;
 
@@ -19,7 +20,8 @@ export function useWorkoutNsmGuide(user: User | null, workout: WorkoutSessionVal
 
   return {
     trainingPlan,
-    planStatus: trainingPlan !== undefined ? "ready" : error ? "unavailable" : "loading",
+    planStatus,
+    retryPlan,
     isNsmDay: nsmPrescription(trainingPlan ?? null, toWallClockIso(Date.now()).slice(0, 10)) != null,
   };
 }

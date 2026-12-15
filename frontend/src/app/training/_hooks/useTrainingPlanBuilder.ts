@@ -62,7 +62,7 @@ function sortedKey(values: number[]): string {
 export function useTrainingPlanBuilder(user: User | null, t: Translations) {
   const confirm = useConfirm();
   const { data: pbs } = usePersonalBests(user);
-  const { data: savedPlan, mutate: mutatePlan } = useTrainingPlan(user);
+  const { data: savedPlan, status: planStatus, retry: retryPlan, mutate: mutatePlan } = useTrainingPlan(user);
   const { data: weekly } = useNsmWeeklyProgress(user);
 
   const [distM, setDistM] = useState(5000);
@@ -193,7 +193,7 @@ export function useTrainingPlanBuilder(user: User | null, t: Translations) {
     setSaving(true);
     try {
       const normalizedDays = Array.from(new Set(subTDays)).sort((a, b) => a - b).slice(0, 3);
-      await saveTrainingPlan({
+      const saved = await saveTrainingPlan({
         vdot: result.vdot,
         thresholdPaceSec: result.threshold,
         subTDays: normalizedDays,
@@ -201,7 +201,7 @@ export function useTrainingPlanBuilder(user: User | null, t: Translations) {
         sourceTimeSec: result.sourceTimeSec,
         weeklyBand: band,
       }, user);
-      await mutatePlan();
+      await mutatePlan(saved, { revalidate: false });
       invalidateNsmProgress(user.uid);
       void track("nsm_plan_saved", { weekly_band: band ?? "unknown" });
       toast.success(t.nsm_toast_saved);
@@ -262,6 +262,8 @@ export function useTrainingPlanBuilder(user: User | null, t: Translations) {
   return {
     pbs,
     savedPlan,
+    planStatus,
+    retryPlan,
     weekly,
     distM,
     setDistM: (next: number) => {

@@ -8,6 +8,7 @@ import com.runrace.backend.training.dto.TrainingPlanResponse;
 import com.runrace.backend.training.service.NsmSessionLogService;
 import com.runrace.backend.training.service.TrainingPlanService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.node.NullNode;
 
 /** NSM 훈련 플랜 — 내 활성 플랜 조회/저장. */
 @RestController
@@ -25,13 +27,12 @@ public class TrainingPlanController {
   private final TrainingPlanService trainingPlanService;
   private final NsmSessionLogService nsmSessionLogService;
 
-  /** 내 활성 플랜. 없으면 body=null(200). */
+  /** 내 활성 플랜. 없으면 빈 본문 대신 JSON 리터럴 null을 반환한다. */
   @GetMapping
-  public ResponseEntity<TrainingPlanResponse> get(AuthPrincipal principal) {
-    return ResponseEntity.ok(
-        trainingPlanService.getActive(principal.userId())
-            .map(TrainingPlanResponse::from)
-            .orElse(null));
+  public ResponseEntity<?> get(AuthPrincipal principal) {
+    var plan = trainingPlanService.getActive(principal.userId());
+    return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
+        .body(plan.isPresent() ? TrainingPlanResponse.from(plan.get()) : NullNode.getInstance());
   }
 
   /** 플랜 저장(upsert). */
