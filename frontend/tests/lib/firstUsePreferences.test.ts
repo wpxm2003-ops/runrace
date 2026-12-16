@@ -50,7 +50,8 @@ it("keeps guest consent out of an existing login, even if its account date looks
   fake.auth.currentUser = runner;
   storeAccessToken("fixture", runner.uid);
   policy.completeFirstUseLogin(runner, new Date().toISOString(), false);
-  await vi.waitFor(() => expect(fake.get).toHaveBeenCalled());
+  await Promise.resolve();
+  expect(fake.get).not.toHaveBeenCalled();
   expect(fake.handoff).not.toHaveBeenCalled();
   expect(policy.recordFirstUse("GPS_START_TAP")).toBe(false);
 });
@@ -73,7 +74,8 @@ it("stops collecting immediately on an offline withdrawal and retries only on th
   switchTo(other);
   connection.mockReturnValue(true);
   policy.refreshFirstUse();
-  await vi.waitFor(() => expect(fake.get).toHaveBeenCalledWith(other));
+  await Promise.resolve();
+  expect(fake.get).not.toHaveBeenCalledWith(other);
   expect(fake.set).not.toHaveBeenCalledWith(other, false);
   expect(policy.recordFirstUse("GPS_START_TAP")).toBe(false);
   switchTo(runner);

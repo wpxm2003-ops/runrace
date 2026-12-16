@@ -202,7 +202,7 @@ export function refreshFirstUse() {
         volatileChoice = !store.set(currentChoice);
         remote = latest.granted;
       }
-    } else if (firstUseAvailable()) {
+    } else if (latest?.granted && firstUseAvailable()) {
       const granted = await getFirstUseConsent(account);
       if (!active(account) || storedChoice()?.revision !== latest?.revision) return;
       remote = granted;
