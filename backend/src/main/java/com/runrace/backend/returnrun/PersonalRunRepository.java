@@ -3,6 +3,7 @@ package com.runrace.backend.returnrun;
 import static com.runrace.backend.workout.domain.DirectRunning.QUALIFYING_SQL;
 
 import java.time.LocalDate;
+import java.time.Instant;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -15,6 +16,45 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor
 public class PersonalRunRepository {
   private final JdbcClient jdbc;
+  // Regular direct runners before the mission launch begin with the ongoing goal.
+  private static final OffsetDateTime MISSION_LEGACY_CUTOFF = OffsetDateTime.parse("2026-12-16T00:00:00Z");
+
+  private record MissionDay(LocalDate date, long meters, LocalDate first, LocalDate second, boolean established) {}
+
+  DailyMission dailyMission(UUID userId, LocalDate today, OffsetDateTime now, Instant nextDayAt) {
+    var days = jdbc.sql("""
+        with totals as materialized (
+          select coalesce(w.mission_local_date, w.started_at_local::date) as day, sum(w.distance_m) as meters,
+                 sum(w.distance_m) filter (where w.created_at < :legacy) as legacy_meters
+          from workout_session w
+          where w.user_id = :user and coalesce(w.mission_local_date, w.started_at_local::date) <= :today
+            and w.created_at <= :now
+            and w.duration_sec > 0 and w.distance_m > 0 and (
+              (w.workout_type = 'GPS' and w.ended_at <= :now)
+              or (w.workout_type = 'INDOOR' and nullif(btrim(w.image_url), '') is not null)
+            )
+          group by 1
+        ), first_success as (
+          select min(day) as day from totals where meters >= 500
+        ), milestones as (
+          select f.day as first,
+            (select min(t.day) from totals t where t.day > f.day and t.meters >= 1000) as second,
+            exists(select 1 from totals where legacy_meters >= 1500) as established
+          from first_success f
+        )
+        select days.day::date as date, coalesce(t.meters, 0) as meters, m.first, m.second, m.established
+        from generate_series(cast(:from as timestamp), cast(:today as timestamp), interval '1 day') days(day)
+        cross join milestones m left join totals t on t.day = days.day::date
+        order by days.day
+        """)
+        .param("user", userId).param("from", today.minusDays(6)).param("today", today)
+        .param("now", now).param("legacy", MISSION_LEGACY_CUTOFF)
+        .query(MissionDay.class).list();
+    var milestones = days.getFirst();
+    return DailyMission.of(today, nextDayAt, new DailyMission.Progress(
+        milestones.first(), milestones.second(), milestones.established()),
+        days.stream().map(day -> new DailyMission.Distance(day.date(), day.meters())).toList());
+  }
 
   boolean lockActiveUser(UUID userId) {
     // Serializes consent and plan changes while allowing the FK lock taken when saving a workout.

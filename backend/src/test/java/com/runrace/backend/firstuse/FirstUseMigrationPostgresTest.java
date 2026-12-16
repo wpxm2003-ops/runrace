@@ -34,12 +34,17 @@ class FirstUseMigrationPostgresTest {
             values (?, now(), now(), now(), 0, 19, 0, '[{"lat":37.5,"lng":127}]')
             """, id);
         assertNull(jdbc.queryForObject("select to_regclass('public.first_use_consent')::text", String.class));
-        assertEquals(1, Flyway.configure().dataSource(source).load().migrate().migrationsExecuted);
+        assertEquals(1, Flyway.configure().dataSource(source).target("96").load().migrate().migrationsExecuted);
         assertEquals(19, jdbc.queryForObject("select duration_sec from workout_session where user_id = ?", Integer.class, id));
         assertEquals(37.5, jdbc.queryForObject("select (path_json->0->>'lat')::double precision from workout_session where user_id = ?",
             Double.class, id));
         assertEquals(0, jdbc.queryForObject("select count(*) from first_use_consent", Integer.class));
         assertEquals(0, jdbc.queryForObject("select count(*) from first_use_event", Integer.class));
+        assertEquals(1, Flyway.configure().dataSource(source).load().migrate().migrationsExecuted);
+        assertNull(jdbc.queryForObject("select mission_local_date from workout_session where user_id = ?",
+            java.time.LocalDate.class, id));
+        assertEquals(37.5, jdbc.queryForObject("select (path_json->0->>'lat')::double precision from workout_session where user_id = ?",
+            Double.class, id));
       } finally {
         sql.execute("drop database " + db + " with (force)");
       }

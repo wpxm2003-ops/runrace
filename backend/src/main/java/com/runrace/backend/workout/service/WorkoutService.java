@@ -21,7 +21,6 @@ import com.runrace.backend.workout.domain.WorkoutType;
 import com.runrace.backend.workout.dto.GhostRaceResultDto;
 import com.runrace.backend.workout.dto.PathPointDto;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
-import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -101,7 +100,7 @@ public class WorkoutService {
         user,
         clientWorkoutId,
         startedAt,
-        WorkoutInputValidation.resolveStartedAtLocal(startedAtLocal, startedAt),
+        WorkoutInputValidation.resolveStartedDates(startedAtLocal, startedAt, user.getTimeZone()),
         endedAt,
         durationSec,
         distanceM,
@@ -132,7 +131,7 @@ public class WorkoutService {
       AppUser user,
       UUID clientWorkoutId,
       OffsetDateTime startedAt,
-      LocalDateTime startedAtLocal,
+      WorkoutInputValidation.StartedDates startedDates,
       OffsetDateTime endedAt,
       int durationSec,
       int distanceM,
@@ -144,7 +143,8 @@ public class WorkoutService {
         .user(user)
         .clientWorkoutId(clientWorkoutId)
         .startedAt(startedAt)
-        .startedAtLocal(startedAtLocal)
+        .startedAtLocal(startedDates.wallClock())
+        .missionLocalDate(startedDates.missionOverride())
         .endedAt(endedAt)
         .durationSec(durationSec)
         .distanceM(distanceM)
@@ -212,6 +212,7 @@ public class WorkoutService {
       String startedAtLocal,
       String imageUrl) {
     OffsetDateTime end = start.plusSeconds(durationSec);
+    var startedDates = WorkoutInputValidation.resolveStartedDates(startedAtLocal, start, user.getTimeZone());
 
     int calories = WorkoutInputValidation.estimateCalories(distanceM);
     Integer avgPaceSecPerKm = WorkoutInputValidation.avgPaceSecPerKm(distanceM, durationSec);
@@ -221,7 +222,8 @@ public class WorkoutService {
         .clientWorkoutId(clientWorkoutId)
         .workoutType(WorkoutType.INDOOR)
         .startedAt(start)
-        .startedAtLocal(WorkoutInputValidation.resolveStartedAtLocal(startedAtLocal, start))
+        .startedAtLocal(startedDates.wallClock())
+        .missionLocalDate(startedDates.missionOverride())
         .endedAt(end)
         .durationSec(durationSec)
         .distanceM(distanceM)

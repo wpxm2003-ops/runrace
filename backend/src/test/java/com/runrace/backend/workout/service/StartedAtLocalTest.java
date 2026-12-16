@@ -1,7 +1,9 @@
 package com.runrace.backend.workout.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import org.junit.jupiter.api.Test;
@@ -14,6 +16,23 @@ class StartedAtLocalTest {
 
   private static final OffsetDateTime UTC_NOON =
       OffsetDateTime.parse("2026-08-11T12:00:00Z");
+
+  @Test
+  void missionDateUsesReliableSaveTimeClockWhileKeepingLegacyWallClock() {
+    var instant = OffsetDateTime.parse("2026-12-10T17:45:00Z");
+    var legacy = WorkoutInputValidation.resolveStartedDates(null, instant, "Asia/Kolkata");
+    assertEquals(LocalDateTime.parse("2026-12-11T02:45:00"), legacy.wallClock());
+    assertEquals(LocalDate.parse("2026-12-10"), legacy.missionOverride());
+
+    var explicitWallClock = WorkoutInputValidation.resolveStartedDates("2026-12-11T01:45:00", instant, "Asia/Kolkata");
+    assertEquals(LocalDateTime.parse("2026-12-11T01:45:00"), explicitWallClock.wallClock());
+    assertNull(explicitWallClock.missionOverride());
+
+    var explicitOffset = WorkoutInputValidation.resolveStartedDates(null,
+        OffsetDateTime.parse("2026-12-10T23:45:00-08:00"), "Asia/Seoul");
+    assertEquals(LocalDate.parse("2026-12-10"), explicitOffset.missionOverride());
+    assertNull(WorkoutInputValidation.resolveStartedDates(null, instant, "unknown").missionOverride());
+  }
 
   @Test
   void 정상_벽시계는_그대로_박제된다() {

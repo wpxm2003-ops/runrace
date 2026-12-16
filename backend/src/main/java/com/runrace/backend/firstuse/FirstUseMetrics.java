@@ -96,6 +96,8 @@ public class FirstUseMetrics {
       Instant homeAt = member.first("HOME_VIEW");
       Instant firstGps = member.first("GPS_VALID");
       Instant firstZero = member.first("GPS_ZERO_SAVED");
+      Instant missionTap = member.first("MISSION_START_TAP");
+      LocalDate missionDay = missionTap == null ? null : missionTap.atZone(member.zone).toLocalDate();
       Instant firstStartAfterZero = null;
       Instant weekEnd = member.joined.plus(WEEK);
       LocalDate signupDay = member.joined.atZone(member.zone).toLocalDate();
@@ -125,6 +127,15 @@ public class FirstUseMetrics {
         }
         if (isConfirmedAction(kind)) signupActionTime.first(member.joined, at);
         if (isWorkoutSave(kind)) memberStages.add("WORKOUT_SAVED");
+        if (missionDay != null && !at.isBefore(missionTap)) {
+          if ("GPS_STARTED".equals(kind) && missionDay.equals(at.atZone(member.zone).toLocalDate())) {
+            memberStages.add("MISSION_GPS_STARTED");
+          }
+          if (missionDay.equals(row.missionDay())) memberStages.add("MISSION_WORKOUT_SAVED");
+          if (missionDay.plusDays(1).equals(row.missionDay()) && memberStages.contains("MISSION_WORKOUT_SAVED")) {
+            memberStages.add("MISSION_NEXT_DAY_WORKOUT");
+          }
+        }
         if (firstZero != null && firstStartAfterZero == null && isRestart(kind, at, firstZero)) {
           firstStartAfterZero = at;
         }

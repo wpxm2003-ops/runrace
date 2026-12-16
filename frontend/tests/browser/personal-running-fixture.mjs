@@ -25,13 +25,13 @@ export async function completeFixtureRequest(complete) {
 export async function fixture(browser, width, locale, now, {
   notify = true, token = jwt, uid = "browser-runner", exportDir = output, initial = [37.5, 127],
   meters = [], unit = "km", deviceScaleFactor = 1, guest = false, onboarding = false, location = "ready", height = 740,
-  userAgent,
+  userAgent, timeZone = uid === "browser-runner" ? "Asia/Kolkata" : "Asia/Seoul",
 } = {}) {
   exportDir = resolve(exportDir);
   const firebase = JSON.parse(readFileSync(resolve(exportDir, "firebase/init.json"), "utf8"));
   const context = await browser.newContext({
     viewport: { width, height }, isMobile: true, hasTouch: true, deviceScaleFactor, userAgent,
-    locale, timezoneId: uid === "browser-runner" ? "Asia/Kolkata" : "Asia/Seoul", serviceWorkers: "block",
+    locale, timezoneId: timeZone, serviceWorkers: "block",
     permissions: notify ? ["notifications", "geolocation"] : ["geolocation"],
   });
   const profile = { localId: uid, displayName: "Browser Fixture Runner", email: "fixture@example.test", emailVerified: true };

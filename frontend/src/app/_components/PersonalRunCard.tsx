@@ -10,6 +10,7 @@ import { apiErrorCode } from "@/lib/api/apiError";
 import { ymd } from "@/lib/format";
 import { useLocale } from "@/lib/i18n";
 import { recordFirstUse } from "@/lib/firstUsePreferences";
+import { DailyMissionCard } from "./DailyMissionCard";
 import { runBadgeKeys, runningText } from "@/lib/i18n/personalRunning";
 import { firstWorkoutText } from "@/lib/i18n/firstWorkout";
 import { nativeNavigate } from "@/lib/nativeNav";
@@ -137,6 +138,14 @@ export function PersonalRunCard({ user, completion = false, earned = [], home = 
   useEffect(() => {
     if (completion) void mutate();
   }, [completion, mutate]);
+  const nextDayAt = data?.dailyMission?.nextDayAt;
+  useEffect(() => {
+    if (!nextDayAt || (!home && !completion)) return;
+    const remaining = Date.parse(nextDayAt) - Date.now();
+    if (remaining <= 0 || !Number.isFinite(remaining)) return;
+    const timer = setTimeout(() => { void mutate(); }, remaining + 1000);
+    return () => clearTimeout(timer);
+  }, [completion, home, mutate, nextDayAt]);
 
   async function act(operation: () => Promise<PersonalRunning>) {
     if (busyRef.current) return;
@@ -176,6 +185,7 @@ export function PersonalRunCard({ user, completion = false, earned = [], home = 
   return (
     <section aria-label={s.challenge} data-testid="personal-run-card"
       className="min-w-0 rounded-card border border-line bg-panel p-4 text-left shadow-card">
+      {data.dailyMission && (home || completion) && <DailyMissionCard mission={data.dailyMission} home={home} />}
       <div className="flex items-start justify-between gap-2">
         <h2 className="min-w-0 text-base font-black text-ink">{s.challenge}</h2>
         <strong className="shrink-0 rounded-lg bg-emerald-50 px-2 py-1 text-sm text-emerald-800">{challenge.progress}/2</strong>

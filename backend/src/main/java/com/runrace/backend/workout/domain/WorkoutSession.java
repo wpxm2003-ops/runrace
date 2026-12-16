@@ -13,6 +13,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -51,6 +52,10 @@ public class WorkoutSession {
    */
   @Column(name = "started_at_local", nullable = false)
   private LocalDateTime startedAtLocal;
+
+  /** Optional mission date for a legacy save without a usable device wall clock. */
+  @Column(name = "mission_local_date", updatable = false)
+  private LocalDate missionLocalDate;
 
   @Column(name = "ended_at", nullable = false)
   private OffsetDateTime endedAt;

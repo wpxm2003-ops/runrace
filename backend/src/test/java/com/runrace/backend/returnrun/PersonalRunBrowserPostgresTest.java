@@ -78,6 +78,11 @@ class PersonalRunBrowserPostgresTest {
   }
 
   @Test
+  void runsDailyMissionInMobileBrowser() throws Exception {
+    runIsolatedBrowser("daily-mission", false);
+  }
+
+  @Test
   void runsNsmCoachAndGuidedWorkoutInMobileBrowser() throws Exception {
     runIsolatedBrowser("nsm-workout", false);
   }
@@ -129,9 +134,9 @@ class PersonalRunBrowserPostgresTest {
           end;
           $$;
           create trigger fixture_set_workout_save_time before insert on workout_session
-          for each row when (new.workout_type = 'GPS')
+          for each row when (new.workout_type = 'GPS' or (%s and new.workout_type = 'INDOOR'))
           execute function fixture_set_workout_save_time();
-          """);
+          """.formatted(suite.equals("daily-mission")));
       if (measure) {
         jdbc.execute("""
             create function fixture_set_visit_time() returns trigger language plpgsql as $$
@@ -348,6 +353,20 @@ class PersonalRunBrowserPostgresTest {
           update personal_run_plan set scheduled_at = scheduled_at - interval '2 days', local_date = local_date - 2
           where user_id = ?
           """, user);
+    }
+
+    @PostMapping("/__runrace-test/mission-seed")
+    Map<String, Long> seedMission(@RequestBody Map<String, String> body) {
+      UUID user = "other".equals(body.get("member")) ? OTHER : RUNNER;
+      OffsetDateTime at = OffsetDateTime.parse(body.get("startedAt"));
+      OffsetDateTime created = at.plusSeconds(60);
+      int meters = Integer.parseInt(body.get("distance"));
+      Long id = jdbc.queryForObject("""
+          insert into workout_session (user_id, started_at, started_at_local, ended_at, created_at,
+              duration_sec, distance_m, calories, path_json)
+          values (?, ?, ?, ?, ?, 60, ?, 0, '[]') returning id
+          """, Long.class, user, at, at.toLocalDateTime(), created, created, meters);
+      return Map.of("id", id);
     }
 
     @PostMapping("/__runrace-test/tick")

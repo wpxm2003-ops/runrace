@@ -2,11 +2,13 @@ package com.runrace.backend.workout.service;
 
 import com.runrace.backend.workout.domain.GpsDistanceCheck;
 import com.runrace.backend.workout.domain.RoutePoint;
+import com.runrace.backend.activity.domain.UserTimeZones;
 
 import com.runrace.backend.common.ApiException;
 import com.runrace.backend.common.Distance;
 import com.runrace.backend.common.KstTime;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -198,6 +200,25 @@ final class WorkoutInputValidation {
    * 무효면 KST 변환 폴백: 기존 저장 동작과 동일해 하위호환이 유지된다.
    */
   static LocalDateTime resolveStartedAtLocal(String startedAtLocal, OffsetDateTime startedAt) {
+    LocalDateTime local = validatedWallClock(startedAtLocal, startedAt);
+    return local != null ? local : startedAt.atZoneSameInstant(KstTime.ZONE).toLocalDateTime();
+  }
+
+  record StartedDates(LocalDateTime wallClock, LocalDate missionOverride) {}
+
+  static StartedDates resolveStartedDates(String startedAtLocal, OffsetDateTime startedAt, String accountZone) {
+    LocalDateTime local = validatedWallClock(startedAtLocal, startedAt);
+    if (local != null) return new StartedDates(local, null);
+    LocalDateTime fallback = startedAt.atZoneSameInstant(KstTime.ZONE).toLocalDateTime();
+    // Legacy clients commonly serialize UTC. Only a nonzero, valid offset describes a separate local clock.
+    int offsetSeconds = startedAt.getOffset().getTotalSeconds();
+    LocalDate missionDate = offsetSeconds != 0 && offsetSeconds >= 60 * MIN_UTC_OFFSET_MIN && offsetSeconds <= 60 * MAX_UTC_OFFSET_MIN
+        ? startedAt.toLocalDate()
+        : UserTimeZones.parse(accountZone).map(zone -> startedAt.atZoneSameInstant(zone).toLocalDate()).orElse(null);
+    return new StartedDates(fallback, missionDate);
+  }
+
+  private static LocalDateTime validatedWallClock(String startedAtLocal, OffsetDateTime startedAt) {
     if (startedAtLocal != null && !startedAtLocal.isBlank()) {
       try {
         LocalDateTime local = LocalDateTime.parse(startedAtLocal);
@@ -208,7 +229,7 @@ final class WorkoutInputValidation {
         // Preserve the historical KST fallback for invalid or manipulated wall-clock values.
       }
     }
-    return startedAt.atZoneSameInstant(KstTime.ZONE).toLocalDateTime();
+    return null;
   }
 
   /** 평균 페이스(초/km). {@link #MIN_DISTANCE_FOR_PACE_M} 미만이면 null. */

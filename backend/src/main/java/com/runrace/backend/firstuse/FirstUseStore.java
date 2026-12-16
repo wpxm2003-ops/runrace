@@ -93,7 +93,7 @@ class FirstUseStore {
         """ + includedAccount(), analyticsParams().addValue("now", utc(now)), OffsetDateTime.class));
   }
 
-  record Observation(UUID user, String kind, Instant at, LocalDate localDay, String zone) {}
+  record Observation(UUID user, String kind, Instant at, LocalDate localDay, String zone, LocalDate missionDay) {}
 
   List<Observation> observations(Instant from, Instant now) {
     String sql = """
@@ -103,20 +103,21 @@ class FirstUseStore {
           where u.created_at >= :from and u.created_at <= :now
         """ + includedAccount() + """
         ), latest_events as (
-          select c.id, 'SIGNED_UP' as kind, c.created_at as at, null::date as local_day, c.time_zone as zone
+          select c.id, 'SIGNED_UP' as kind, c.created_at as at, null::date as local_day, c.time_zone as zone,
+            null::date as mission_day
           from cohort c
           union all
-          select c.id, 'VISIT', a.created_at, a.local_date, null
+          select c.id, 'VISIT', a.created_at, a.local_date, null, null
           from cohort c join user_daily_active a on a.user_id = c.id
           where a.created_at between c.created_at and :now
           union all
           select c.id, case when h.action_type = 'WORKOUT_STARTED' then 'GPS_STARTED' else 'RACE_JOINED' end,
-                 h.occurred_at, null, null
+                 h.occurred_at, null, null, null
           from cohort c join user_activity_history h on h.actor_user_id = c.id
           where h.occurred_at between c.created_at and :now
             and h.action_type in ('WORKOUT_STARTED', 'RACE_JOINED')
           union all
-          select c.id, 'RACE_JOINED', m.joined_at, null, null
+          select c.id, 'RACE_JOINED', m.joined_at, null, null, null
           from cohort c join challenge_member m on m.user_id = c.id
           join challenge r on r.id = m.challenge_id and r.creator_user_id <> c.id
           where m.joined_at between c.created_at and :now
@@ -132,11 +133,15 @@ class FirstUseStore {
             when w.distance_m = 0 then 'GPS_ZERO_SAVED'
             when %s then 'GPS_VALID'
             else 'GPS_SHORT_SAVED' end,
-            w.created_at, w.started_at_local::date, null
+            w.created_at, w.started_at_local::date, null,
+            case when w.duration_sec > 0 and w.distance_m > 0 and
+              ((w.workout_type = 'GPS' and w.ended_at <= :now)
+              or (w.workout_type = 'INDOOR' and nullif(btrim(w.image_url), '') is not null))
+              then coalesce(w.mission_local_date, w.started_at_local::date) end
           from cohort c join workout_session w on w.user_id = c.id
           where w.created_at between c.created_at and :now and w.workout_type in ('GPS', 'INDOOR')
           union all
-          select c.id, e.kind, e.occurred_at, null, null
+          select c.id, e.kind, e.occurred_at, null, null, null
           from cohort c join first_use_event e on e.user_id = c.id
           where :clientEnabled and c.granted and e.occurred_at between :clientFrom and :now
         )
@@ -147,7 +152,7 @@ class FirstUseStore {
         .addValue("clientFrom", utc(settings.collectingAt(now) ? settings.collectionFrom() : now)),
         (rs, n) -> new Observation(rs.getObject("id", UUID.class), rs.getString("kind"),
             instant(rs.getObject("at", OffsetDateTime.class)), rs.getObject("local_day", LocalDate.class),
-            rs.getString("zone")));
+            rs.getString("zone"), rs.getObject("mission_day", LocalDate.class)));
   }
 
   private static MapSqlParameterSource userParams(UUID user) {

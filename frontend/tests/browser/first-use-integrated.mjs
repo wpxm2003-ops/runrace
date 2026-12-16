@@ -134,6 +134,7 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
   let previousBatch;
   let replayedBatch = false;
   let backdated = false;
+  const audit = () => read("/__runrace-test/first-use-audit");
   // Only the test fixture clock follows browser time. All measured requests still hit the real controllers.
   await page.route(/\/api\/(activity\/(first-use\/(?:consent|events)|ping)|workouts(?:\/start)?|personal-running(?:\/plan|\/badges\/\d+)?)\b/, async (route) => {
     await completeFixtureRequest(async () => {
@@ -175,6 +176,9 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect.poll(() => replayedBatch).toBe(true);
   await screenshot(page, "first-workout-en-390");
+  await go("/");
+  await page.getByRole("link", { name: "Start today’s mission", exact: true }).click();
+  await expect(page).toHaveURL(/\/workout(?:\?|$)/);
 
   await start(page);
   await page.clock.runFor(19_000);
@@ -191,9 +195,13 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
   await dialog(page).getByRole("button", { name: "Try the GPS challenge now" }).click();
   await start(page);
   origin = await move(page, origin, 300);
-  await finish(page, 300);
+  const threeHundred = await finish(page, 300);
   await expect(dialog(page)).toContainText("1/2");
   await expect(dialog(page)).toContainText("First steps");
+  await expect(dialog(page).getByTestId("daily-running-mission")).toContainText("599 m / 500 m");
+  assert.ok(threeHundred.clientWorkoutId);
+  assert.ok((await apiRequest("/api/workouts", { method: "POST", body: threeHundred, token })).ok);
+  assert.deepEqual((await audit()).workouts.map(({ distance_m }) => distance_m), [0, 299, 300]);
   await screenshot(page, "valid-300-en-390");
   await dialog(page).getByRole("button", { name: "Plan a run tomorrow" }).click();
   await dialog(page).getByRole("button", { name: "Save plan" }).click();
@@ -209,7 +217,6 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
   assert.equal(today.zeroRetry24h.waiting, 1);
   assert.equal(today.nextDayVisit.waiting, 1);
   assert.equal(today.secondGpsInWeek.waiting, 1);
-  const audit = () => read("/__runrace-test/first-use-audit");
   assert.equal((await audit()).starts, 1);
   assert.ok((await apiRequest("/__runrace-test/first-use-backdate", { method: "POST" })).ok);
   // Shift all day-zero fixture timestamps together so the production GPS future-time guard
@@ -243,6 +250,7 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
     HOME_VIEW: 1, ONBOARDING_VIEW: 1, ONBOARDING_GPS_TAP: 1, LOGIN_KAKAO_TAP: 1,
     GPS_START_TAP: 4, ZERO_SAVE_TAP: 1, ZERO_RETRY_TAP: 1, ZERO_RETRY_STARTED: 1,
     SHORT_SAVE_TAP: 1, SHORT_RETRY_TAP: 1, RESERVATION_OPEN_TAP: 1, RESERVATION_SAVE_TAP: 1, RESERVATION_SAVED: 1,
+    MISSION_START_TAP: 1,
   })) {
     // Home can also be viewed by the signed-in runner on the next day.
     if (kind === "HOME_VIEW") assert.ok(counts.get(kind) >= total);
@@ -258,6 +266,9 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
   assert.deepEqual(week.zeroToValid24h, week.zeroRetry24h);
   assert.deepEqual(week.nextDayVisit, week.zeroRetry24h);
   assert.equal(week.secondGpsInWeek.waiting, 1);
+  assert.equal(week.stages.MISSION_GPS_STARTED, 1);
+  assert.equal(week.stages.MISSION_WORKOUT_SAVED, 1);
+  assert.equal(week.stages.MISSION_NEXT_DAY_WORKOUT, 1);
   assert.equal(week.buttons.GPS_START_TAP.selections, counts.get("GPS_START_TAP"));
   for (const width of [320, 390]) {
     const sb = await fixture(browser, width, "ko", interim, { height: width === 320 ? 568 : 844 });

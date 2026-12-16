@@ -18,6 +18,9 @@ const serverSteps = {
   RACE_JOINED: "레이스 참가",
   SECOND_GPS_VALID: "다른 날 두 번째 유효 GPS",
   NEXT_DAY_VISIT: "가입 다음 날 방문",
+  MISSION_GPS_STARTED: "미션 선택 당일 GPS 실제 시작",
+  MISSION_WORKOUT_SAVED: "미션 선택 당일 운동 저장",
+  MISSION_NEXT_DAY_WORKOUT: "미션 당일 저장 뒤 다음 날 운동 저장",
 };
 
 type ButtonKind = Extract<FirstUseKind, `${string}_TAP`>;
@@ -37,6 +40,7 @@ const clientSteps: Record<Exclude<FirstUseKind, ButtonKind>, string> = {
 };
 
 const buttonLabels: Record<ButtonKind, string> = {
+  MISSION_START_TAP: "미션 · 시작 선택",
   INDOOR_SAVE_TAP: "실내 · 저장 선택",
   SHORT_RETRY_TAP: "짧은 운동 · GPS 재시도",
   SHORT_INDOOR_TAP: "짧은 운동 · 실내 선택",

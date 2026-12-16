@@ -41,7 +41,15 @@ export type PersonalRunning = {
   planRevision: string | null;
   pushAvailable: boolean;
   weeklyGoal?: WeeklyGoalStatus | null;
+  dailyMission?: {
+    today: DailyMissionDay;
+    tomorrowGoalM: number;
+    week: DailyMissionDay[];
+    nextDayAt: string;
+  } | null;
 };
+
+type DailyMissionDay = { date: string; distanceM: number; goalM: number; complete: boolean };
 
 const endpoint = "/api/personal-running";
 

@@ -38,7 +38,7 @@ public class PersonalRunService {
 
   public record Overview(Challenge challenge, List<Badge> badges, long runs, long distanceM,
                          Long ghostId, Growth growth, PlanView plan, UUID planRevision, boolean pushAvailable,
-                         WeeklyGoalResponse weeklyGoal) {}
+                         WeeklyGoalResponse weeklyGoal, DailyMission dailyMission) {}
   public enum View { FULL, HOME, RECORDS, WORKOUT }
   public record PlanView(UUID revision, OffsetDateTime scheduledAt, LocalDate date, LocalTime time, String timeZone,
                          boolean reminderRequested, String status) {}
@@ -176,7 +176,7 @@ public class PersonalRunService {
   private Overview overview(AppUser user, OffsetDateTime now, View view) {
     UUID id = user.getId();
     if (view == View.WORKOUT) {
-      return new Overview(null, List.of(), 0, 0, repository.ghost(id, now), null, null, null, false, null);
+      return new Overview(null, List.of(), 0, 0, repository.ghost(id, now), null, null, null, false, null, null);
     }
     LocalDate today = today(user, now);
     var history = repository.history(id, today, now);
@@ -186,10 +186,12 @@ public class PersonalRunService {
     boolean records = view == View.RECORDS;
     Plan plan = records ? null : repository.plan(id);
     Growth growth = view == View.HOME ? null : PersonalRunning.growth(repository.runs(id, today, now, today.minusDays(13)), today);
+    var nextDayAt = today.plusDays(1).atStartOfDay(UserTimeZones.resolve(user.getTimeZone())).toInstant();
     return new Overview(challenge, PersonalRunning.badges(history.runs(), history.distance(), challenge, bestGoalWeeks),
         history.runs(), history.distance(), records ? null : repository.ghost(id, now),
         growth, plan == null || plan.cancelled() ? null : view(id, plan, now),
-        plan == null ? null : plan.revision(), !records && pushAvailable(user), week);
+        plan == null ? null : plan.revision(), !records && pushAvailable(user), week,
+        records ? null : repository.dailyMission(id, today, now, nextDayAt));
   }
 
   private boolean pushAvailable(AppUser user) {

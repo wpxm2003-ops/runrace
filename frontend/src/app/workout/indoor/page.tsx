@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { PageLayout } from "@/app/_components/PageLayout";
 import { Alert } from "@/app/_components/ui/Alert";
 import { ImageUploadField, type ImageFieldState } from "@/app/workout/indoor/_components/ImageUploadField";
@@ -15,12 +16,14 @@ import { useLocale } from "@/lib/i18n";
 import { toWallClockIso } from "@/lib/format";
 import { useUnit } from "@/lib/UnitContext";
 import { formatGoalDistance, metersFromInput } from "@/lib/units";
-import { nativeNavigate } from "@/lib/nativeNav";
 import { isFirstWorkoutSave, triggerPushPrompt } from "@/lib/pushPrompt";
 import { createClientWorkoutId } from "@/lib/workoutRequestId";
 import { WorkoutCelebration } from "@/app/workout/_components/WorkoutCelebration";
+import { PersonalRunCard } from "@/app/_components/PersonalRunCard";
 import { achievementViews } from "@/lib/achievements";
 import { celebrationTone } from "@/lib/celebration";
+import { firstWorkoutText } from "@/lib/i18n/firstWorkout";
+import { runningText } from "@/lib/i18n/personalRunning";
 import { trackWeeklyGoalAchieved } from "@/lib/weeklyGoal";
 import type { Achievement } from "@/lib/api/types";
 
@@ -43,7 +46,7 @@ type PendingIndoorSubmission = {
 export default function IndoorRunPage() {
   const { user, loading } = useRequireAuth("/workout/indoor");
   useFirstUseView("INDOOR_VIEW", Boolean(user && !loading));
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const { unit } = useUnit();
 
   const [distanceKm, setDistanceKm] = useState("");
@@ -52,7 +55,7 @@ export default function IndoorRunPage() {
   const [seconds, setSeconds] = useState("");
   const [imageState, setImageState] = useState<ImageFieldState>({ file: null, takenAt: null, preparing: false });
   const [submitting, setSubmitting] = useState(false);
-  const [celebration, setCelebration] = useState<{ recordId: number; achievements: Achievement[] } | null>(null);
+  const [completion, setCompletion] = useState<{ ownerUid: string; recordId: number; achievements: Achievement[]; celebrate: boolean } | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const pendingSubmissionRef = useRef<PendingIndoorSubmission | null>(null);
@@ -145,22 +148,16 @@ export default function IndoorRunPage() {
         type: "indoor",
       });
       trackWeeklyGoalAchieved(res.achievements, "indoor");
-      // GPS와 같은 규칙: 보여줄 성과가 있으면 축하 모달, 없으면 바로 상세로.
-      // (PB·고스트는 GPS 전용이라 실내런의 카드는 성과뿐이다.)
       const achievements = res.achievements ?? [];
       // 첫 운동 저장 — 알림 사전 설명은 기록 화면을 벗어난 뒤(축하 모달 이후) 뜬다.
       if (isFirstWorkoutSave(achievements)) triggerPushPrompt("first_workout");
-      const { show } = celebrationTone({
+      const { show: celebrate } = celebrationTone({
         achievementCount: achievementViews(achievements, t, unit).length,
         personalBest: null,
         ghostResult: null,
         ghostLabel: null,
       });
-      if (show) {
-        setCelebration({ recordId: res.id, achievements });
-        return; // 모달이 확인·자동 이동을 맡는다. submitting은 true로 둬 재제출을 막는다.
-      }
-      nativeNavigate(`/workouts/${res.id}`);
+      setCompletion({ ownerUid: user.uid, recordId: res.id, achievements, celebrate });
     } catch (e) {
       // 2차 방어: 업로드 용량 초과는 전용 안내, 그 외엔 친절 안내(폼 그대로 → 다시 제출이 곧 재시도)
       const msg = mapErrorMessage(
@@ -172,6 +169,17 @@ export default function IndoorRunPage() {
       setSubmitting(false);
     }
   }
+
+  const visibleCompletion = completion?.ownerUid === user?.uid ? completion : null;
+  if (user && visibleCompletion && !visibleCompletion.celebrate) return (
+    <PageLayout title={runningText[locale].saved}>
+      <PersonalRunCard key={user.uid} user={user} completion />
+      <Link href={`/workouts/${visibleCompletion.recordId}`}
+        className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-night px-3 py-2 text-sm font-bold text-white">
+        {firstWorkoutText[locale].details}
+      </Link>
+    </PageLayout>
+  );
 
   if (loading || !user) {
     return (
@@ -245,10 +253,11 @@ export default function IndoorRunPage() {
         </button>
       </form>
 
-      {celebration ? (
+      {visibleCompletion ? (
         <WorkoutCelebration
-          recordId={celebration.recordId}
-          achievements={celebration.achievements}
+          recordId={visibleCompletion.recordId}
+          achievements={visibleCompletion.achievements}
+          personalRunUser={user}
         />
       ) : null}
     </PageLayout>
