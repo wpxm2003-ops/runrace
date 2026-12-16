@@ -16,7 +16,7 @@ export async function completeFixtureRequest(complete) {
     return await complete();
   } catch (error) {
     // Chromium can cancel a prefetch or API request as its document navigates away.
-    if (!/Route is already handled|Target page, context or browser has been closed|Request context disposed/.test(error.message)) {
+    if (!/Route is already handled|Target page, context or browser has been closed|Request context disposed|Fetch response has been disposed/.test(error.message)) {
       throw error;
     }
   }
