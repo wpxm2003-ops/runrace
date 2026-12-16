@@ -242,6 +242,7 @@ test("GPS permission recovery, protected finish, offline 0 m, 299/300/355 m, pla
   await expect(dialog).toContainText("Badge earned · First steps");
   await screenshot(page, "saved-300-en-390");
   await dialog.getByRole("button", { name: "Skip for now" }).click();
+  await expect(page).toHaveURL(/\/workouts\/\d+(?:\?|$)/);
 
   const tomorrow = "2026-10-27T08:00:00Z";
   await setServerTime(tomorrow);
