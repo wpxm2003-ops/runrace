@@ -25,6 +25,7 @@ let snapshot = initial;
 let owner: User | null = null;
 let observed = false;
 let currentChoice: Choice | null = null;
+let volatileChoice = false;
 let remote: boolean | null = null;
 let serial = Promise.resolve();
 let refreshQueued = false;
@@ -61,10 +62,12 @@ export function observeFirstUseUser(user: User | null) {
     guest.remove();
     attempt.remove();
     handoff.remove();
+    clearGuestViews();
   }
   observed = true;
   owner = user;
   currentChoice = user ? choiceStore(user.uid).get() : null;
+  volatileChoice = false;
   remote = null;
   publish();
   if (user) refreshFirstUse();
@@ -107,7 +110,7 @@ export function chooseFirstUse(granted: boolean) {
   handoff.remove();
   clearFirstUseEvents();
   const next = { granted, pending: true, revision: crypto.randomUUID() };
-  choiceStore(account.uid).set(next);
+  volatileChoice = !choiceStore(account.uid).set(next);
   currentChoice = next;
   remote = null;
   publish();
@@ -121,6 +124,13 @@ export function beginFirstUseLogin() {
 export function cancelFirstUseLogin() {
   attempt.remove();
   clearFirstUseEvents();
+  clearGuestViews();
+}
+
+function clearGuestViews() {
+  const stored = views.get();
+  if (Array.isArray(stored)) views.set(stored.filter((value) =>
+    typeof value === "string" && !value.startsWith("guest:")));
 }
 
 export function isFirstUseNewCredential(credential: UserCredential | null): boolean {
@@ -159,7 +169,8 @@ export function refreshFirstUse() {
     const account = owner;
     if (!account || !active(account) || navigator.onLine === false || getStoredAuthUid() !== account.uid) return;
     const store = choiceStore(account.uid);
-    const latest = store.get() ?? currentChoice;
+    const storedChoice = () => volatileChoice ? currentChoice : store.get() ?? currentChoice;
+    const latest = storedChoice();
     const transfer = handoff.get();
     if (transfer?.uid === account.uid && !latest) {
       const valid = () => active(account) && handoff.get()?.startedAt === transfer.startedAt && !store.get();
@@ -173,7 +184,7 @@ export function refreshFirstUse() {
         if (!valid()) return;
         if (accepted) {
           const next = { granted: transfer.granted, pending: false, revision: crypto.randomUUID() };
-          store.set(next);
+          volatileChoice = !store.set(next);
           currentChoice = next;
           remote = transfer.granted;
           handoff.remove();
@@ -185,15 +196,15 @@ export function refreshFirstUse() {
     currentChoice = latest;
     if (latest?.pending) {
       const confirmed = await setFirstUseConsent(account, latest.granted);
-      if (!active(account) || (store.get() ?? currentChoice)?.revision !== latest.revision) return;
+      if (!active(account) || storedChoice()?.revision !== latest.revision) return;
       if (confirmed) {
         currentChoice = { ...latest, pending: false };
-        store.set(currentChoice);
+        volatileChoice = !store.set(currentChoice);
         remote = latest.granted;
       }
     } else if (firstUseAvailable()) {
       const granted = await getFirstUseConsent(account);
-      if (!active(account) || (store.get() ?? currentChoice)?.revision !== latest?.revision) return;
+      if (!active(account) || storedChoice()?.revision !== latest?.revision) return;
       remote = granted;
       if (granted === false) clearFirstUseEvents();
     }
@@ -205,6 +216,7 @@ export function refreshFirstUse() {
 export function firstUseStorageChanged(key: string | null) {
   if (!owner || (key !== null && key !== KEY + owner.uid)) return;
   currentChoice = choiceStore(owner.uid).get();
+  volatileChoice = false;
   remote = null;
   clearFirstUseEvents();
   publish();
@@ -215,6 +227,7 @@ export function forgetFirstUseAccount(uid: string) {
   choiceStore(uid).remove();
   if (owner?.uid !== uid) return;
   currentChoice = null;
+  volatileChoice = false;
   remote = null;
   handoff.remove();
   cancelFirstUseLogin();

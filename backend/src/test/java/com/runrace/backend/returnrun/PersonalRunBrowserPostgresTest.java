@@ -310,6 +310,10 @@ class PersonalRunBrowserPostgresTest {
     @GetMapping("/__runrace-test/first-use-audit")
     Map<String, Object> firstUseAudit() {
       return Map.of(
+          "starts", jdbc.queryForObject("""
+              select count(*) from user_activity_history h join users u on u.id = h.actor_user_id
+              where u.firebase_uid = 'first-use-fixture-runner' and h.action_type = 'WORKOUT_STARTED'
+              """, Integer.class),
           "workouts", jdbc.queryForList("""
               select distance_m, duration_sec, workout_type from workout_session w join users u on u.id = w.user_id
               where u.firebase_uid = 'first-use-fixture-runner' order by w.id
@@ -322,6 +326,28 @@ class PersonalRunBrowserPostgresTest {
               select distinct local_date from user_daily_active a join users u on u.id = a.user_id
               where u.firebase_uid = 'first-use-fixture-runner' order by local_date
               """));
+    }
+
+    @PostMapping("/__runrace-test/first-use-backdate")
+    void backdateFirstUse() {
+      UUID user = jdbc.queryForObject("select id from users where firebase_uid = 'first-use-fixture-runner'", UUID.class);
+      jdbc.update("update users set created_at = created_at - interval '2 days' where id = ?", user);
+      jdbc.update("""
+          update workout_session set started_at = started_at - interval '2 days',
+            started_at_local = started_at_local - interval '2 days', ended_at = ended_at - interval '2 days',
+            created_at = created_at - interval '2 days' where user_id = ?
+          """, user);
+      jdbc.update("update first_use_event set occurred_at = occurred_at - interval '2 days' where user_id = ?", user);
+      jdbc.update("update first_use_consent set changed_at = changed_at - interval '2 days' where user_id = ?", user);
+      jdbc.update("update user_activity_history set occurred_at = occurred_at - interval '2 days' where actor_user_id = ?", user);
+      jdbc.update("""
+          update user_daily_active set created_at = created_at - interval '2 days', local_date = local_date - 2
+          where user_id = ?
+          """, user);
+      jdbc.update("""
+          update personal_run_plan set scheduled_at = scheduled_at - interval '2 days', local_date = local_date - 2
+          where user_id = ?
+          """, user);
     }
 
     @PostMapping("/__runrace-test/tick")

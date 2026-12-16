@@ -133,6 +133,7 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
   let eventRequests = 0;
   let previousBatch;
   let replayedBatch = false;
+  let backdated = false;
   // Only the test fixture clock follows browser time. All measured requests still hit the real controllers.
   await page.route(/\/api\/(activity\/(first-use\/(?:consent|events)|ping)|workouts(?:\/start)?|personal-running(?:\/plan|\/badges\/\d+)?)\b/, async (route) => {
     await completeFixtureRequest(async () => {
@@ -146,7 +147,8 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
         else if (!replayedBatch && events[0].id === previousBatch[0]) replayedBatch = true;
       }
       // Provisioning writes the true test-JVM wall clock before the route clock moves.
-      const simulatedNow = Math.max(Date.now(), await page.evaluate(() => Date.now()));
+      const browserNow = await page.evaluate(() => Date.now());
+      const simulatedNow = backdated ? browserNow : Math.max(Date.now(), browserNow);
       await serverTime(new Date(simulatedNow));
       const response = await route.fetch({ url: api + path + new URL(request.url()).search });
       if (path.endsWith("/consent") && request.method() === "PUT") {
@@ -198,6 +200,7 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
   await expect(dialog(page)).toContainText("No push reminder");
 
   const report = () => read("/api/admin/first-use", admin);
+  await expect.poll(async () => (await report()).periods[0].stages.RESERVATION_SAVED).toBe(1);
   const before = await report();
   const today = before.periods[0];
   assert.equal(today.signups, 1);
@@ -206,10 +209,16 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
   assert.equal(today.zeroRetry24h.waiting, 1);
   assert.equal(today.nextDayVisit.waiting, 1);
   assert.equal(today.secondGpsInWeek.waiting, 1);
+  const audit = () => read("/__runrace-test/first-use-audit");
+  assert.equal((await audit()).starts, 1);
+  assert.ok((await apiRequest("/__runrace-test/first-use-backdate", { method: "POST" })).ok);
+  // Shift all day-zero fixture timestamps together so the production GPS future-time guard
+  // still sees a valid past workout. Distance, durations and events remain the actual UI results.
+  backdated = true;
 
   const tomorrowMs = await page.evaluate(() => {
     const date = new Date();
-    date.setDate(date.getDate() + 1);
+    date.setDate(date.getDate() - 1);
     date.setHours(12, 0, 0, 0);
     return date.getTime();
   });
@@ -225,7 +234,6 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
   await finish(page, 355);
   await expect(dialog(page)).toContainText("2/2");
 
-  const audit = () => read("/__runrace-test/first-use-audit");
   await expect.poll(async () => (await audit()).events.find((row) => row.kind === "RESERVATION_SAVED")?.selections).toBe(1);
   const stored = await audit();
   assert.deepEqual(stored.workouts.map(({ distance_m }) => distance_m), [0, 299, 300, 355]);

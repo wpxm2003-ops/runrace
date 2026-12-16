@@ -80,3 +80,23 @@ it("stops collecting immediately on an offline withdrawal and retries only on th
   await vi.waitFor(() => expect(fake.set).toHaveBeenCalledWith(runner, false));
   expect(policy.recordFirstUse("GPS_START_TAP")).toBe(false);
 });
+
+it("does not restore an older approval when the device cannot persist a withdrawal", async () => {
+  const policy = await import("@/lib/firstUsePreferences");
+  const { storeAccessToken } = await import("@/lib/accessToken");
+  const connection = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  fake.auth.currentUser = runner;
+  storeAccessToken("fixture", runner.uid);
+  policy.observeFirstUseUser(runner);
+  policy.chooseFirstUse(true);
+  await vi.waitFor(() => expect(policy.recordFirstUse("GPS_START_TAP")).toBe(true));
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+  connection.mockReturnValue(false);
+  policy.chooseFirstUse(false);
+  expect(policy.recordFirstUse("GPS_START_TAP")).toBe(false);
+  connection.mockReturnValue(true);
+  policy.refreshFirstUse();
+  await vi.waitFor(() => expect(fake.set).toHaveBeenCalledWith(runner, false));
+  expect(policy.recordFirstUse("GPS_START_TAP")).toBe(false);
+  write.mockRestore();
+});
