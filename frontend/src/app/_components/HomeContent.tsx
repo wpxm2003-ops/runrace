@@ -7,6 +7,7 @@ import { WeeklyGoalCard } from "@/app/_components/WeeklyGoalCard";
 import { PersonalRunCard } from "@/app/_components/PersonalRunCard";
 import { WeeklyGoalSheet } from "@/app/_components/WeeklyGoalSheet";
 import { WelcomeOnboarding } from "@/app/_components/WelcomeOnboarding";
+import { firstWorkoutText } from "@/lib/i18n/firstWorkout";
 import { Card } from "@/app/_components/ui/Card";
 import { EmptyState } from "@/app/_components/ui/EmptyState";
 import { HomeIntroSection } from "@/app/_components/HomeIntroSection";
@@ -110,6 +111,17 @@ export default function HomeContent() {
         </h1>
       </section>
 
+      <div className="mb-4 grid grid-cols-2 gap-2">
+        <Link href="/workout" className="flex min-h-11 items-center justify-center gap-2 rounded-control bg-brand px-2 py-2 text-center text-sm font-black text-night">
+          <HomeIcon name="run" className="h-5 w-5 shrink-0" />
+          {firstWorkoutText[locale].gps}
+        </Link>
+        <Link href="/workout/indoor" className="flex min-h-11 items-center justify-center gap-2 rounded-control border border-line bg-panel px-2 py-2 text-center text-sm font-bold text-ink">
+          <HomeIcon name="indoor" className="h-5 w-5 shrink-0" />
+          {firstWorkoutText[locale].indoor}
+        </Link>
+      </div>
+
       {user ? <div className="mb-4"><PersonalRunCard key={user.uid} user={user} home /></div> : null}
 
       {user || authRestoring ? (
@@ -139,17 +151,6 @@ export default function HomeContent() {
           <LinkAction href="/login" className="mt-4">{t.header_login}</LinkAction>
         </section>
       )}
-
-      <Link
-        href="/workout"
-        className="mt-4 flex h-button w-full items-center justify-between rounded-control bg-brand px-5 text-sm font-black text-night shadow-[0_8px_20px_rgb(255_90_22/0.22)] transition-colors hover:bg-brand-hover active:bg-brand-pressed"
-      >
-        <span className="flex items-center gap-2.5">
-          <HomeIcon name="run" className="h-5 w-5" />
-          {t.home_start_run}
-        </span>
-        <span className="text-lg" aria-hidden="true">→</span>
-      </Link>
 
       <nav className="mt-6 grid grid-cols-4 gap-3" aria-label={t.home_quick_menu_label}>
         {quickActions.map((action) => (

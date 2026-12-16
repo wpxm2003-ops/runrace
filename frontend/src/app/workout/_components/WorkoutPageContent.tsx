@@ -1,6 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
+import { Modal } from "@/app/_components/ui/Modal";
 import { WorkoutCelebration } from "@/app/workout/_components/WorkoutCelebration";
 import { WorkoutStatsGrid } from "@/app/workout/_components/WorkoutStatsGrid";
 import { Alert } from "@/app/_components/ui/Alert";
@@ -10,6 +12,7 @@ import { NsmSessionGuide } from "@/app/workout/_components/NsmSessionGuide";
 import { useRequireAuth } from "@/lib/useRequireAuth";
 import { useLocale } from "@/lib/i18n";
 import { runningText } from "@/lib/i18n/personalRunning";
+import { firstWorkoutText } from "@/lib/i18n/firstWorkout";
 import { usePersonalRunning } from "@/lib/api/personalRunning";
 import { useUnit } from "@/lib/UnitContext";
 import { useWorkoutSessionContext } from "@/lib/WorkoutSessionProvider";
@@ -52,6 +55,7 @@ const WorkoutMap = dynamic(() => import("@/app/workout/_components/WorkoutMap"),
 export default function WorkoutPageContent() {
   const { user, loading } = useRequireAuth("/workout");
   const { t, locale } = useLocale();
+  const first = firstWorkoutText[locale];
   const { unit } = useUnit();
   const session = useWorkoutSessionContext();
   const [celebration, setCelebration] = useState<CelebrationState | null>(null);
@@ -150,7 +154,7 @@ export default function WorkoutPageContent() {
     user, t, unit, currentUserUidRef, setSaveError, setSaving,
     onPendingChange: refreshPendingSaves, setCelebration,
   });
-  const handleStop = useWorkoutStop({
+  const stop = useWorkoutStop({
     user: user ?? null,
     session,
     t,
@@ -167,6 +171,10 @@ export default function WorkoutPageContent() {
   }
 
   const workoutId = session.clientWorkoutId;
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+  const settings = /Android/i.test(ua) ? first.android
+    : isIosWeb() || /iPhone|iPad|iPod/i.test(ua) ? first.ios : first.desktop;
+  const stopTitle = stop.decision?.canSave ? first.zeroTitle : t.workout_no_route;
   const guide = session.nsmWorkout?.session && workoutId ? (
     <NsmSessionGuide
       workout={session.nsmWorkout}
@@ -198,10 +206,37 @@ export default function WorkoutPageContent() {
           ghostResult={celebration.ghostResult}
           ghostLabel={celebration.ghostLabel}
           showNsmCta={celebration.showNsmCta}
-          personalRunUser={celebration.personalRun ? user : undefined}
-          explorationUser={user}
+          personalRunUser={celebration.personalRun || celebration.shortRun ? user : undefined}
+          explorationUser={celebration.shortRun ? undefined : user}
+          shortRun={celebration.shortRun}
+          onTryAgain={() => {
+            setCelebration(null);
+            session.retryGps();
+          }}
           earned={celebration.earned}
         />
+      ) : null}
+
+      {stop.decision ? (
+        <Modal title={stopTitle} onDismiss={() => stop.resolveStop("keep")}>
+          <div className="p-5">
+            <h2 className="text-lg font-bold">{stopTitle}</h2>
+            <p className="mt-2 text-sm text-muted">{stop.decision.canSave ? first.zeroMessage : first.noRoute}</p>
+            <div className="mt-4 grid gap-2">
+              <button type="button" autoFocus onClick={() => {
+                stop.resolveStop("keep");
+                session.resume(user.uid);
+              }}
+                className="min-h-11 rounded-xl bg-night px-3 py-2 text-sm font-bold text-white">{first.keep}</button>
+              {stop.decision.canSave ? (
+                <button type="button" onClick={() => stop.resolveStop("save")}
+                  className="min-h-11 rounded-xl border border-line px-3 py-2 text-sm font-semibold">{first.saveZero}</button>
+              ) : null}
+              <button type="button" onClick={() => stop.resolveStop("discard")}
+                className="min-h-11 rounded-xl px-3 py-2 text-sm font-semibold text-red-700">{first.discard}</button>
+            </div>
+          </div>
+        </Modal>
       ) : null}
 
       <GhostPicker
@@ -213,7 +248,21 @@ export default function WorkoutPageContent() {
 
       <div className="shrink-0 border-b border-zinc-200 bg-white px-4 py-2.5 sm:px-6 sm:py-3">
         <h1 className="text-lg font-semibold sm:text-xl">{t.workout_title}</h1>
-        <p className="mt-0.5 text-xs text-zinc-500">{t.workout_subtitle}</p>
+        {!active ? (
+          <>
+            <p className="mt-0.5 text-xs text-zinc-600">{first.rule}</p>
+            <div className="flex flex-wrap gap-x-4 text-sm font-semibold">
+              <Link className="inline-flex min-h-11 items-center text-ink underline" href="/workout/indoor">{first.indoor}</Link>
+              {(!session.position || session.geoError) && (
+                <button type="button" className="min-h-11 text-ink underline" onClick={session.retryGps}>{first.retryLocation}</button>
+              )}
+            </div>
+            {session.geoError && (
+              <p role="status" className="text-xs text-red-800">{session.geoError} {settings}</p>
+            )}
+            {!session.geoError && !session.position && <p className="text-xs text-zinc-600">{first.signal}</p>}
+          </>
+        ) : <p className="mt-0.5 text-xs text-zinc-500">{t.workout_subtitle}</p>}
       </div>
 
       <div className="relative min-h-0 flex-1">
@@ -253,7 +302,7 @@ export default function WorkoutPageContent() {
               recovering: t.workout_vehicle_recovering,
             };
             // GPS 오류가 최우선 — 콜백이 끊긴 상태에선 나머지 배너가 전부 낡은 정보다.
-            if (session.geoError) {
+            if (active && session.geoError) {
               return <div className={`${base} bg-red-50 text-red-700`}>{session.geoError}</div>;
             }
             // 방치 자동 일시정지가 tier보다 우선 — 이미 일시정지된 상태라 GPS 감시도
@@ -407,7 +456,7 @@ export default function WorkoutPageContent() {
             }}
             onPause={() => session.pause(user.uid)}
             onResume={() => session.resume(user.uid)}
-            onStop={handleStop}
+            onStop={stop.requestStop}
             startDisabled={saving || counting || session.geoStartBlocked}
             stopDisabled={saving}
           />

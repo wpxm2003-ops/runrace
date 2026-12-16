@@ -162,12 +162,19 @@ class ReengagementSchedulerTest {
 
     @Test void 신규가입_미운동이면_onboarding_발송() {
       UUID userId = UUID.randomUUID();
-      when(workoutSessionRepository.findActiveUserLastDates(any())).thenReturn(List.of());
+      when(workoutSessionRepository.findActiveUserLastDates(any())).thenReturn(List.of(
+          lastWorkout(userId, today.minusDays(3))));
       when(appUserRepository.findInactiveSignups(any())).thenReturn(List.of(
           inactiveSignup(userId, inactivityNow.minusDays(3))));
 
       scheduler.sendInactivityPushes(inactivityNow);
 
+      verify(pushService).sendLocalized(
+          eq(userId), eq("reengage.onboarding.title"), eq("reengage.onboarding.body"),
+          eq((String) null), eq("/workout"), eq("onboarding"));
+      verify(pushService, never()).sendLocalized(eq(userId), any(), any(), any(), any(), eq("inactive3"));
+      when(systemPushHistoryRepository.existsByUserIdAndPushType(userId, "onboarding")).thenReturn(true);
+      scheduler.sendInactivityPushes(inactivityNow);
       verify(pushService).sendLocalized(
           eq(userId), eq("reengage.onboarding.title"), eq("reengage.onboarding.body"),
           eq((String) null), eq("/workout"), eq("onboarding"));

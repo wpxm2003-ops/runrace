@@ -32,7 +32,7 @@ import { track, setAnalyticsUser } from "@/lib/analytics";
 import { markLoggedIn } from "@/lib/AuthProvider";
 import { useLocale } from "@/lib/i18n";
 import { LOCALE_PARAM } from "@/lib/i18n/localeEntry";
-import { startKakaoLogin } from "@/lib/kakaoAuth";
+import { isKakaoNative, startKakaoLogin } from "@/lib/kakaoAuth";
 import { useAuthUser } from "@/lib/useAuthUser";
 
 /**
@@ -65,12 +65,28 @@ function LoginContent() {
   const [error, setError] = useState<string | null>(null);
   const [inAppHint, setInAppHint] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [kakaoBusy, setKakaoBusy] = useState(false);
   const inApp = isInAppBrowser();
   const kakaoTalkInApp = isKakaoTalkInAppBrowser();
   const { user } = useAuthUser();
   // 이 화면에서 로그인을 진행 중이면 true. 그동안 user가 채워져도 effect는 이동하지 않고,
   // 백엔드 동기화가 끝난 뒤 completeBackendLogin이 한 번만 이동한다(중복 이동·동기화 전 이동 방지).
   const signingInRef = useRef(false);
+
+  async function signInKakao() {
+    if (signingInRef.current) return;
+    signingInRef.current = true;
+    setKakaoBusy(true);
+    setError(null);
+    try {
+      await startKakaoLogin(returnTo);
+      if (!isKakaoNative()) return;
+    } catch (failure) {
+      setError(toAuthDisplayError(failure));
+    }
+    signingInRef.current = false;
+    setKakaoBusy(false);
+  }
 
   useEffect(() => {
     // 이미 로그인한 채로 들어왔으면(리다이렉트 복귀 포함) 돌아갈 곳으로 보낸다.
@@ -186,7 +202,7 @@ function LoginContent() {
           <button
             type="button"
             onClick={signInGoogle}
-            disabled={busy || inApp}
+            disabled={busy || kakaoBusy || inApp}
             data-highlighted={highlightGoogle || undefined}
             className={`flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white text-sm font-medium text-zinc-800 shadow-sm hover:bg-zinc-50 disabled:opacity-50${highlightGoogle ? " ring-2 ring-blue-500 ring-offset-2" : ""}`}
           >
@@ -213,10 +229,10 @@ function LoginContent() {
           )}
           <button
             type="button"
-            onClick={() => startKakaoLogin(returnTo)}
+            onClick={() => void signInKakao()}
             // Google OAuth만 인앱 브라우저에서 차단된다. 카카오 OAuth는 카카오톡
             // 인앱에서도 로그인 흐름을 처리할 수 있으므로 계속 제공한다.
-            disabled={busy}
+            disabled={busy || kakaoBusy}
             data-highlighted={highlightKakao || undefined}
             className={`flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#FEE500] text-sm font-medium text-[#191919] shadow-sm hover:brightness-95 disabled:opacity-50${highlightKakao ? " ring-2 ring-blue-500 ring-offset-2" : ""}`}
           >

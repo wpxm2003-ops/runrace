@@ -3,6 +3,8 @@ package com.runrace.backend.returnrun;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
 
 import com.google.firebase.messaging.Message;
 import com.runrace.backend.BackendApplication;
@@ -49,6 +51,11 @@ class PersonalRunBrowserPostgresTest {
   @Test
   void runsInMobileBrowserAgainstSpringAndPostgres() throws Exception {
     runIsolatedBrowser("personal-running", true);
+  }
+
+  @Test
+  void runsFirstUseInMobileBrowserAgainstSpringAndPostgres() throws Exception {
+    runIsolatedBrowser("first-workout", false);
   }
 
   @Test
@@ -220,7 +227,13 @@ class PersonalRunBrowserPostgresTest {
   static class BrowserFixtures {
     @Bean @Primary TestTime testTime() { return new TestTime(); }
     @Bean @Primary CapturePush capturePush() { return new CapturePush(); }
-    @Bean @Primary ImageUploadService noExternalUploads() { return mock(ImageUploadService.class); }
+    @Bean @Primary ImageUploadService noExternalUploads() {
+      var service = mock(ImageUploadService.class);
+      String proof = "https://fixture.invalid/treadmill.png";
+      when(service.store(any())).thenReturn(proof);
+      when(service.isStoredUrl(proof)).thenReturn(true);
+      return service;
+    }
 
     @Bean
     TestControls testControls(TestTime time, CapturePush push, PersonalRunReminder reminder, JdbcTemplate jdbc) {

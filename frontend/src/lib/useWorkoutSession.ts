@@ -111,7 +111,9 @@ export function useWorkoutSession(
     clearLiveRivalGaps,
   } = useWorkoutLiveProgress(status, authUserRef, runtimeRef);
 
+  const [gpsAttempt, setGpsAttempt] = useState(0);
   const warmupFixesRef = useWorkoutGpsWarmup({
+    attempt: gpsAttempt,
     authLoading: authState.loading,
     currentUid: authState.currentUid,
     status,
@@ -435,6 +437,10 @@ export function useWorkoutSession(
     elapsedSec: visibleElapsedSec,
     distanceM: visibleDistanceM,
     geoError: sessionVisible ? geoErrorMessage : null,
+    retryGps: () => {
+      setGeoErrorState(null);
+      setGpsAttempt((attempt) => attempt + 1);
+    },
     vehicleTier: sessionVisible ? vehicleTier : "normal",
     autoPaused: sessionVisible ? autoPaused : false,
     liveRivalGaps: sessionVisible ? liveRivalGaps : [],

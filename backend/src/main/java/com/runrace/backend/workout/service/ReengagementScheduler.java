@@ -19,6 +19,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -77,8 +78,26 @@ public class ReengagementScheduler {
   void sendInactivityPushes(OffsetDateTime now) {
     LocalDate queryDate = now.atZoneSameInstant(KST).toLocalDate();
 
+    // 짧은 기록으로 일반 복귀 후보에도 든 신규 사용자는 가입 3일 안내만 받는다.
+    var onboardingToday = new HashSet<UUID>();
+    for (InactiveSignupCandidate c : appUserRepository.findInactiveSignups(now.minusDays(5))) {
+      ZoneId zone = UserTimeZones.resolve(c.getTimeZone());
+      if (now.atZoneSameInstant(zone).getHour() != 17) continue;
+      LocalDate today = now.atZoneSameInstant(zone).toLocalDate();
+      LocalDate signupDate = c.getCreatedAt().atZoneSameInstant(zone).toLocalDate();
+      if (ChronoUnit.DAYS.between(signupDate, today) != 3 || !onboardingToday.add(c.getUserId())) continue;
+      OffsetDateTime weekStart = today.minusDays(7).atStartOfDay(zone).toOffsetDateTime();
+      forEachSafely(c.getUserId(), () -> {
+        if (weeklyLimitReached(c.getUserId(), weekStart)
+            || systemPushHistoryRepository.existsByUserIdAndPushType(c.getUserId(), TYPE_ONBOARDING)) return;
+        pushService.sendLocalized(
+            c.getUserId(), "reengage.onboarding.title", "reengage.onboarding.body", null, LINK_FIRST_RUN, TYPE_ONBOARDING);
+      });
+    }
+
     // 기존 운동자: 3·7일째 복귀 유도. 8일 이상 휴면 유저는 후보에서 제외.
     for (UserLastWorkoutDate c : workoutSessionRepository.findActiveUserLastDates(queryDate.minusDays(8))) {
+      if (onboardingToday.contains(c.getUserId())) continue;
       ZoneId zone = UserTimeZones.resolve(c.getTimeZone());
       if (now.atZoneSameInstant(zone).getHour() != 17) continue;
       LocalDate today = now.atZoneSameInstant(zone).toLocalDate();
@@ -96,20 +115,6 @@ public class ReengagementScheduler {
       });
     }
 
-    // 신규 가입자: 사용자 현지 날짜로 가입 3일째까지 운동 0건이면 첫 러닝 유도(1회).
-    for (InactiveSignupCandidate c : appUserRepository.findInactiveSignups(now.minusDays(5))) {
-      ZoneId zone = UserTimeZones.resolve(c.getTimeZone());
-      if (now.atZoneSameInstant(zone).getHour() != 17) continue;
-      LocalDate today = now.atZoneSameInstant(zone).toLocalDate();
-      LocalDate signupDate = c.getCreatedAt().atZoneSameInstant(zone).toLocalDate();
-      if (ChronoUnit.DAYS.between(signupDate, today) != 3) continue;
-      OffsetDateTime weekStart = today.minusDays(7).atStartOfDay(zone).toOffsetDateTime();
-      forEachSafely(c.getUserId(), () -> {
-        if (weeklyLimitReached(c.getUserId(), weekStart)) return;
-        pushService.sendLocalized(
-            c.getUserId(), "reengage.onboarding.title", "reengage.onboarding.body", null, LINK_FIRST_RUN, TYPE_ONBOARDING);
-      });
-    }
   }
 
   private boolean weeklyLimitReached(UUID userId, OffsetDateTime weekStart) {

@@ -12,9 +12,6 @@ import {
   type PendingWorkoutSave,
 } from "@/lib/workoutPendingSave";
 
-const confirm = vi.hoisted(() => vi.fn());
-vi.mock("@/app/_components/ConfirmProvider", () => ({ useConfirm: () => confirm }));
-
 const user = { uid: "runner" } as User;
 const finished: WorkoutFinishSnapshot = {
   clientWorkoutId: "workout-stop",
@@ -30,7 +27,6 @@ const finished: WorkoutFinishSnapshot = {
 
 beforeEach(() => {
   localStorage.clear();
-  confirm.mockReset();
 });
 afterEach(() => {
   cleanup();
@@ -38,8 +34,7 @@ afterEach(() => {
   clearPendingWorkoutSave(user.uid, finished.clientWorkoutId);
 });
 
-it.each([false, true])("prompts to discard an empty route and keeps it on cancel (confirmed=%s)", async (confirmed) => {
-  confirm.mockResolvedValue(confirmed);
+it.each(["keep", "discard"] as const)("protects an empty route when the choice is %s", (choice) => {
   const stop = vi.fn((_uid: string, prepareFinish: (snapshot: WorkoutFinishSnapshot) => boolean) =>
     prepareFinish({ ...finished, path: [] }) ? finished : null);
   const discardLiveRun = vi.fn();
@@ -51,13 +46,31 @@ it.each([false, true])("prompts to discard an empty route and keeps it on cancel
     user, session, t: ko, ghost: null, clearGhost: vi.fn(), trainingPlan: null,
     saveSnapshot, currentUserUidRef: { current: user.uid }, setSaveError: vi.fn(),
   }));
-  await act(() => result.current());
-  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({
-    title: ko.workout_discard_no_route_title, confirmLabel: ko.delete,
-  }));
+  act(() => result.current.requestStop());
+  expect(result.current.decision?.canSave).toBe(false);
+  act(() => result.current.resolveStop(choice));
   expect(saveSnapshot).not.toHaveBeenCalled();
-  expect(stop).toHaveBeenCalledTimes(confirmed ? 1 : 0);
-  expect(discardLiveRun).toHaveBeenCalledTimes(confirmed ? 1 : 0);
+  expect(stop).toHaveBeenCalledTimes(choice === "discard" ? 1 : 0);
+  expect(discardLiveRun).toHaveBeenCalledTimes(choice === "discard" ? 1 : 0);
+});
+
+it.each(["keep", "save", "discard"] as const)("uses the explicit zero meter choice %s", (choice) => {
+  const zero = { ...finished, durationSec: 19, distanceM: 0 };
+  const stop = vi.fn((_uid: string, prepareFinish: (snapshot: WorkoutFinishSnapshot) => boolean) =>
+    prepareFinish(zero) ? zero : null);
+  const discardLiveRun = vi.fn();
+  const saveSnapshot = vi.fn();
+  const { result } = renderHook(() => useWorkoutStop({
+    user, t: ko, ghost: null, clearGhost: vi.fn(), trainingPlan: null, saveSnapshot,
+    session: { ...zero, stop, discardLiveRun } as unknown as WorkoutSessionValue,
+    currentUserUidRef: { current: user.uid }, setSaveError: vi.fn(),
+  }));
+  act(() => result.current.requestStop());
+  expect(result.current.decision?.canSave).toBe(true);
+  act(() => result.current.resolveStop(choice));
+  expect(stop).toHaveBeenCalledTimes(choice === "keep" ? 0 : 1);
+  expect(saveSnapshot).toHaveBeenCalledTimes(choice === "save" ? 1 : 0);
+  expect(discardLiveRun).toHaveBeenCalledTimes(choice === "discard" ? 1 : 0);
 });
 
 it("기기 저장소에 쓰지 못해도 운동을 종료하고 메모리 사본으로 서버 저장을 이어 간다", async () => {
@@ -81,7 +94,7 @@ it("기기 저장소에 쓰지 못해도 운동을 종료하고 메모리 사본
     currentUserUidRef: { current: user.uid },
     setSaveError,
   }));
-  await act(() => result.current());
+  await act(() => result.current.requestStop());
 
   expect(stop).toHaveBeenCalledOnce();
   expect(saveSnapshot).toHaveBeenCalledWith(expect.objectContaining({ ownerUid: user.uid, snapshot: finished }));

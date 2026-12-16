@@ -2,6 +2,7 @@ package com.runrace.backend.workout.repository;
 
 import com.runrace.backend.common.ApiException;
 import com.runrace.backend.workout.domain.WorkoutSession;
+import com.runrace.backend.workout.domain.DirectRunning;
 import com.runrace.backend.workout.domain.WorkoutType;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -201,6 +202,13 @@ public interface WorkoutSessionRepository extends JpaRepository<WorkoutSession, 
       where user_id = :userId
       """, nativeQuery = true)
   WorkoutSummaryAggregate aggregateForUser(@Param("userId") UUID userId);
+
+  @Query(value = """
+      select w.id from workout_session w where w.user_id = :userId and
+      """ + DirectRunning.QUALIFYING_SQL + """
+      order by w.created_at, w.id limit 1
+      """, nativeQuery = true)
+  Optional<Long> findFirstQualifyingGpsId(@Param("userId") UUID userId);
 
   /** {@link #aggregateForUser} 결과 투영. */
   interface WorkoutSummaryAggregate {

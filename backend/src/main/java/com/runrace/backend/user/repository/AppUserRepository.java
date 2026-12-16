@@ -2,6 +2,7 @@ package com.runrace.backend.user.repository;
 
 import com.runrace.backend.common.ApiException;
 import com.runrace.backend.user.domain.AppUser;
+import com.runrace.backend.workout.domain.DirectRunning;
 import jakarta.persistence.LockModeType;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -59,7 +60,7 @@ public interface AppUserRepository
   Optional<AppUser> findByNicknameAndWithdrawnAtIsNull(String nickname);
 
   /**
-   * 최근 가입했으며 아직 운동 기록이 한 건도 없는 사용자와 IANA 시간대 목록.
+   * 최근 가입했으며 유효 GPS 러닝을 아직 저장하지 않은 사용자와 IANA 시간대 목록.
    * 정확한 현지 가입 경과일 판정은 스케줄러에서 수행한다.
    */
   @Query(value = """
@@ -67,7 +68,9 @@ public interface AppUserRepository
       from users u
       where u.created_at >= :createdAfter
         and u.withdrawn_at is null
-        and not exists (select 1 from workout_session w where w.user_id = u.id)
+        and not exists (select 1 from workout_session w where w.user_id = u.id and
+      """ + DirectRunning.QUALIFYING_SQL + """
+      )
       """, nativeQuery = true)
   List<InactiveSignupCandidate> findInactiveSignups(
       @Param("createdAfter") OffsetDateTime createdAfter);

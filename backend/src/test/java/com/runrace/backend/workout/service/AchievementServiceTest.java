@@ -94,7 +94,15 @@ class AchievementServiceTest {
 
     @Test void 첫_러닝은_FIRST_RUN만_노출() {
       stubSummary(1, 5_000);
+      when(workoutRepo.findFirstQualifyingGpsId(userId)).thenReturn(Optional.of(1L));
       assertEquals(List.of("FIRST_RUN"), codes(service.evaluate(userId, run(5_000))));
+    }
+
+    @Test void 짧은_이전_기록이_있어도_300미터부터_첫_GPS_성과를_받는다() {
+      stubSummary(3, 599);
+      when(workoutRepo.findFirstQualifyingGpsId(userId)).thenReturn(Optional.of(1L));
+      assertEquals(List.of(), codes(service.evaluate(userId, run(299))));
+      assertEquals(List.of("FIRST_RUN"), codes(service.evaluate(userId, run(300))));
     }
 
     @Test void 의미있는_성과가_없으면_빈_목록을_반환한다() {
@@ -499,6 +507,7 @@ class AchievementServiceTest {
 
     @Test void 첫_러닝이어도_주간_목표_달성은_함께_노출한다() {
       stubSummary(1, 5_000);
+      when(workoutRepo.findFirstQualifyingGpsId(userId)).thenReturn(Optional.of(1L));
       stubReached();
       when(weeklyGoalService.claim(userId, weekStart)).thenReturn(true);
 

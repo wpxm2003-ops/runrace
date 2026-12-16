@@ -66,7 +66,7 @@ function throwIfAborted(signal?: AbortSignal): void {
  * API 요청은 즉시 중단해 라이브 핑이 영구 pending으로 남지 않게 한다. 원 promise에는 양쪽
  * 핸들러를 붙여 나중에 실패해도 unhandled rejection이 생기지 않는다.
  */
-function waitForWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+export function waitForWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return promise;
   throwIfAborted(signal);
 
@@ -98,12 +98,13 @@ export function apiUrl(path: string): string {
 }
 
 /** 인증 없이 POST 요청을 보낸다 (카카오 로그인 등 공개 엔드포인트용). */
-export async function publicPost<T>(path: string, body: unknown): Promise<T> {
+export async function publicPost<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(apiUrl(path), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
     cache: "no-store",
+    signal,
   });
   await throwIfNotOk(res);
   if (res.status === 204) return undefined as T;
@@ -176,6 +177,17 @@ function currentUiLocale(): string | null {
   }
 }
 
+export function postFirebaseLogin(firebaseToken: string, signal?: AbortSignal, createNewAccount = false) {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${firebaseToken}`,
+  };
+  if (createNewAccount) headers[CREATE_NEW_ACCOUNT_HEADER] = "true";
+  const uiLocale = currentUiLocale();
+  if (uiLocale) headers[UI_LOCALE_HEADER] = uiLocale;
+  return fetch(apiUrl("/api/auth/login"), { method: "POST", headers, cache: "no-store", signal });
+}
+
 /**
  * Firebase 토큰을 백엔드(/api/auth/login)에 보내 자체 JWT를 발급받아 저장한다.
  * 토큰 교환의 단일 출처(로그인 동기화·만료 재발급 공용). 에러는 호출부가 처리한다(여기선 삼키지 않음).
@@ -197,19 +209,7 @@ export async function exchangeFirebaseTokenForJwt(
   const firebaseToken = await waitForWithSignal(user.getIdToken(forceRefresh), signal);
   // 토큰을 기다리는 사이 로그아웃이 시작됐으면 교환 요청을 보내지 않는다.
   if (isAuthStale(generation)) return;
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${firebaseToken}`,
-  };
-  if (opts.createNewAccount) headers[CREATE_NEW_ACCOUNT_HEADER] = "true";
-  const uiLocale = currentUiLocale();
-  if (uiLocale) headers[UI_LOCALE_HEADER] = uiLocale;
-  const res = await fetch(apiUrl("/api/auth/login"), {
-    method: "POST",
-    headers,
-    cache: "no-store",
-    signal,
-  });
+  const res = await postFirebaseLogin(firebaseToken, signal, opts.createNewAccount);
   if (res.status === 409 || (!res.ok && opts.createNewAccount)) {
     const text = await res.text().catch(() => "");
     // 응답을 기다리는 사이 로그아웃·계정 전환이 있었으면 이전 계정의 안내 창(같은 이메일)을 지금 화면에

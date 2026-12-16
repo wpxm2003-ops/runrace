@@ -12,6 +12,8 @@ import com.runrace.backend.goal.repository.WeeklyGoalRepository;
 import com.runrace.backend.goal.service.WeeklyGoalService;
 import com.runrace.backend.goal.service.WeeklyGoalService.WeeklyGoalReach;
 import com.runrace.backend.workout.domain.WorkoutSession;
+import com.runrace.backend.workout.domain.DirectRunning;
+import com.runrace.backend.workout.domain.WorkoutType;
 import com.runrace.backend.workout.dto.Achievement;
 import com.runrace.backend.workout.repository.WorkoutSessionRepository;
 import java.math.BigDecimal;
@@ -124,10 +126,14 @@ public class AchievementService {
     long totalRuns = agg.getWorkoutCount();
     long totalDistanceM = agg.getTotalDistanceM();
 
-    // 첫 러닝 — 이 경우 나머지 개인 성과는 전부 자명하므로 이것만 노출한다.
-    if (totalRuns <= 1) {
+    boolean firstRun = saved.getWorkoutType() == WorkoutType.GPS
+        ? DirectRunning.isQualifyingGps(saved)
+            && workoutRepository.findFirstQualifyingGpsId(userId).filter(id -> id.equals(saved.getId())).isPresent()
+        : totalRuns <= 1;
+    if (firstRun) {
       out.add(new Scored(100, Achievement.of("FIRST_RUN")));
-    } else {
+    }
+    if (totalRuns > 1) {
       addDistanceRecord(out, userId, saved, today);
       if (refDate.equals(today)) {
         addStreak(out, userId, todayStart);

@@ -55,22 +55,22 @@ export function WorkoutStatsGrid({
       <div className="flex min-h-[4.25rem] flex-col justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-2.5 py-2 shadow-sm sm:min-h-[5rem] sm:gap-2 sm:rounded-2xl sm:px-3 sm:py-3">
         {status === "idle" ? (
           <button type="button" onClick={onStart} disabled={startDisabled}
-            className="h-10 w-full rounded-xl bg-zinc-900 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50 sm:h-12">
+            className="min-h-11 w-full rounded-xl bg-zinc-900 px-1 py-1 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50 sm:min-h-12">
             {t.workout_start}
           </button>
         ) : status === "running" ? (
           <button type="button" onClick={onPause}
-            className="h-10 w-full rounded-xl border-2 border-zinc-900 bg-white text-sm font-medium text-zinc-900 hover:bg-zinc-50 sm:h-12">
+            className="min-h-11 w-full rounded-xl border-2 border-zinc-900 bg-white px-1 py-1 text-sm font-medium text-zinc-900 hover:bg-zinc-50 sm:min-h-12">
             {t.workout_pause}
           </button>
         ) : (
           <>
             <button type="button" onClick={onResume}
-              className="h-9 w-full rounded-xl bg-zinc-900 text-sm font-medium text-white hover:bg-zinc-800 sm:h-10">
+              className="min-h-11 w-full rounded-xl bg-zinc-900 px-1 py-1 text-sm font-medium text-white hover:bg-zinc-800">
               {t.workout_resume}
             </button>
             <button type="button" disabled={stopDisabled} onClick={onStop}
-              className="h-9 w-full rounded-xl border border-red-200 bg-red-50 text-sm font-medium text-red-700 hover:bg-red-100 disabled:opacity-50 sm:h-10">
+              className="min-h-11 w-full rounded-xl border border-red-200 bg-red-50 px-1 py-1 text-sm font-medium text-red-700 hover:bg-red-100 disabled:opacity-50">
               {stopDisabled ? t.workout_stop_saving : t.workout_stop}
             </button>
           </>

@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: () => mocks.native } }));
-vi.mock("@capacitor/browser", () => ({ Browser: { close: mocks.browserClose, open: vi.fn() } }));
+vi.mock("@capacitor/browser", () => ({ Browser: { close: mocks.browserClose, open: vi.fn().mockResolvedValue(undefined) } }));
 vi.mock("firebase/auth", () => ({ signInWithCustomToken: mocks.signInWithCustomToken }));
 vi.mock("@/lib/firebase", () => ({ auth: { currentUser: null } }));
 vi.mock("@/lib/auth", () => ({ redirectToLogin: vi.fn() }));
@@ -18,9 +18,13 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn(), setAnalyticsUser: vi.fn() })
 
 import {
   cancelKakaoPendingSignup,
+  completeKakaoLogin,
   completeKakaoNewAccount,
+  consumeKakaoAttempt,
   PENDING_CANCEL_WAIT_MS,
   processKakaoOAuthReturn,
+  showKakaoAccountConflict,
+  startKakaoLogin,
 } from "@/lib/kakaoAuth";
 import { clearAccountConflict, getAccountConflict } from "@/lib/accountConflict";
 
@@ -52,18 +56,15 @@ afterEach(() => {
 });
 
 describe("카카오 로그인 — 같은 이메일 안내", () => {
-  /** 외부 브라우저 → 딥링크 복귀 경로: 로그인 화면으로 튕기지 않고 안내 창을 띄운다. */
-  it("앱 딥링크 복귀에서 409면 보류 가입 토큰과 함께 안내 창을 띄운다", async () => {
+  it("콜백 교환 409는 보류 가입 토큰과 함께 같은 이메일 안내를 유지한다", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
       error: "account_exists_other_provider",
       providers: ["google"],
       pendingSignupToken: "pending-token",
     }), { status: 409 })));
 
-    const handled = await processKakaoOAuthReturn(
-      "com.runrace.app://kakao/callback?code=abc&state=native%3A%252Fraces%252F7");
-
-    expect(handled).toBe(true);
+    const fail = await completeKakaoLogin("abc", new AbortController().signal).catch((error) => error);
+    expect(showKakaoAccountConflict(fail, "/races/7")).toBe(true);
     expect(getAccountConflict()).toEqual({
       kind: "kakao",
       providers: ["google"],
@@ -74,14 +75,19 @@ describe("카카오 로그인 — 같은 이메일 안내", () => {
     expect(mocks.navigate).not.toHaveBeenCalledWith("/login");
   });
 
-  it("다른 실패는 예전처럼 로그인 화면으로", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ error: "kakao_auth_failed" }), { status: 400 })));
-
-    await processKakaoOAuthReturn("com.runrace.app://kakao/callback?code=abc&state=native%3A%252F");
-
-    expect(getAccountConflict()).toBeNull();
-    expect(mocks.navigate).toHaveBeenCalledWith("/login");
+  it("앱 콜백은 현재 시도와 일치해야 하며 한 번만 처리한다", async () => {
+    await startKakaoLogin("/workout/indoor");
+    const { state } = JSON.parse(sessionStorage.getItem("runrace_kakao_attempt")!);
+    const url = (value: string) => `com.runrace.app://kakao/callback?code=abc&state=${encodeURIComponent(value)}`;
+    await processKakaoOAuthReturn(url("native:wrong"));
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    await processKakaoOAuthReturn(url(state));
+    await processKakaoOAuthReturn(url(state));
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith(
+      `/kakao/callback?state=${encodeURIComponent(state)}&code=abc`, { replace: true },
+    );
+    expect(consumeKakaoAttempt(state)).toBe("/workout/indoor");
+    expect(consumeKakaoAttempt(state)).toBeNull();
   });
 
   it("새 계정 — 인가 코드가 아니라 보류 가입 토큰으로 요청한다", async () => {

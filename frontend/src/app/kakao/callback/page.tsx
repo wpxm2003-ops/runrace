@@ -1,104 +1,133 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   buildNativeKakaoCallbackUrl,
   completeKakaoLogin,
+  consumeKakaoAttempt,
+  isKakaoNative,
   isNativeKakaoOAuthState,
+  kakaoRetryDestination,
+  KAKAO_CALLBACK_TIMEOUT_MS,
   showKakaoAccountConflict,
 } from "@/lib/kakaoAuth";
-import { LOGIN_RETURN_KEY, safeReturnPath } from "@/lib/authLogin";
 import { toAuthDisplayError } from "@/lib/authErrors";
 import { nativeNavigate } from "@/lib/nativeNav";
 import { Card } from "@/app/_components/ui/Card";
 import { useLocale } from "@/lib/i18n";
+import { firstWorkoutText } from "@/lib/i18n/firstWorkout";
 import { track, setAnalyticsUser } from "@/lib/analytics";
 import { auth } from "@/lib/firebase";
+import { markLoggedIn } from "@/lib/AuthProvider";
+import { useNativeBack } from "@/lib/useNativeBack";
 
-/**
- * 카카오 OAuth 리다이렉트 콜백 페이지.
- * URL: /kakao/callback?code=...&state=...
- *
- * 네이티브 앱: state=native:... 이면 인앱 브라우저에서 앱 스킴으로 code를 넘긴다.
- * 웹: code를 백엔드로 보내 Firebase Custom Token을 받아 로그인을 완료한다.
- */
 export default function KakaoCallbackPage() {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
+  const [status, setStatus] = useState<"working" | "committing" | "invalid" | "timeout" | "conflict">("working");
   const [error, setError] = useState<string | null>(null);
+  const request = useRef<AbortController | null>(null);
 
-  const searchParams = useMemo(() => {
-    if (typeof window === "undefined") return null;
-    return new URLSearchParams(window.location.search);
-  }, []);
-
-  const code = searchParams?.get("code") ?? null;
-  const isCancelled = searchParams?.has("error") ?? false;
-  const oauthError = searchParams?.get("error");
+  function cancel() {
+    request.current?.abort();
+    nativeNavigate("/", { replace: true });
+  }
+  useNativeBack(() => { if (status !== "committing") cancel(); }, status !== "conflict");
 
   useEffect(() => {
-    if (!searchParams) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    request.current = controller;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const abandon = () => controller.abort();
+    window.addEventListener("pagehide", abandon);
 
-    const state = searchParams.get("state");
-    const nativeBridge = isNativeKakaoOAuthState(state);
-
-    if (isCancelled) {
-      if (nativeBridge) {
-        window.location.href = buildNativeKakaoCallbackUrl({ error: oauthError, state });
+    // The effect's first setup may be cleaned up immediately in Strict Mode.
+    void Promise.resolve().then(async () => {
+      if (signal.aborted) return;
+      const url = new URL(window.location.href);
+      const state = url.searchParams.get("state");
+      const code = url.searchParams.get("code");
+      const oauthError = url.searchParams.get("error");
+      url.searchParams.delete("state");
+      url.searchParams.delete("code");
+      url.searchParams.delete("error");
+      window.history.replaceState(window.history.state, "", url);
+      if (isNativeKakaoOAuthState(state) && !isKakaoNative()) {
+        window.location.href = buildNativeKakaoCallbackUrl({ code, error: oauthError, state });
         return;
       }
-      nativeNavigate("/login");
-      return;
-    }
 
-    if (!code) {
-      setError(t.kakao_callback_error);
-      return;
-    }
-
-    if (nativeBridge) {
-      window.location.href = buildNativeKakaoCallbackUrl({ code, state });
-      return;
-    }
-
-    const returnTo = safeReturnPath(sessionStorage.getItem(LOGIN_RETURN_KEY));
-    sessionStorage.removeItem(LOGIN_RETURN_KEY);
-
-    completeKakaoLogin(code)
-      .then(() => {
-        const uid = auth.currentUser?.uid;
-        if (uid) void setAnalyticsUser(uid);
+      const returnTo = consumeKakaoAttempt(state);
+      if (!returnTo || oauthError || !code) {
+        setStatus("invalid");
+        return;
+      }
+      timer = setTimeout(() => {
+        controller.abort();
+        setStatus("timeout");
+      }, KAKAO_CALLBACK_TIMEOUT_MS);
+      try {
+        await completeKakaoLogin(code, signal, () => {
+          clearTimeout(timer);
+          setStatus("committing");
+        });
+        if (signal.aborted) return;
+        const user = auth.currentUser;
+        if (user) {
+          void setAnalyticsUser(user.uid);
+          if (isKakaoNative()) {
+            const created = Date.parse(user.metadata.creationTime ?? "");
+            const lastSignIn = Date.parse(user.metadata.lastSignInTime ?? "");
+            if (Math.abs(created - lastSignIn) < 10_000) void track("sign_up", { method: "kakao" });
+          }
+        }
         void track("login", { method: "kakao" });
-        nativeNavigate(returnTo || "/");
-      })
-      .catch((e) => {
-        // 같은 이메일의 다른 방식 계정 — 전역 안내 창(AccountConflictDialog)이 이어서 처리한다.
-        if (showKakaoAccountConflict(e, returnTo || "/")) return;
-        setError(toAuthDisplayError(e));
-      });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [code, isCancelled, searchParams]);
+        markLoggedIn();
+        nativeNavigate(returnTo, { replace: true });
+      } catch (failure) {
+        if (signal.aborted) return;
+        if (showKakaoAccountConflict(failure, returnTo)) {
+          setStatus("conflict");
+        } else {
+          setError(toAuthDisplayError(failure));
+          setStatus("invalid");
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    });
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      window.removeEventListener("pagehide", abandon);
+    };
+  }, []);
 
-  if (error) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center px-6 py-10">
-        <Card padding="p-6" className="mx-auto w-full max-w-md text-center">
-          <p className="text-sm text-red-700">{error}</p>
-          <a
-            href="/login"
-            className="mt-6 block h-11 rounded-xl bg-zinc-900 py-3 text-center text-sm text-white hover:bg-zinc-800"
-          >
-            {t.kakao_callback_retry}
-          </a>
-        </Card>
-      </div>
-    );
+  function retry() {
+    const query = new URLSearchParams({ highlight: "kakao", return: kakaoRetryDestination(), lang: locale });
+    nativeNavigate(`/login?${query}`, { replace: true });
   }
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center px-6 py-10">
       <Card padding="p-6" className="mx-auto w-full max-w-md text-center">
-        <div className="text-2xl">🟡</div>
-        <p className="mt-4 text-sm text-zinc-600">{t.kakao_callback_processing}</p>
+        {status === "working" || status === "committing" || status === "conflict" ? (
+          <p role="status" className="text-sm text-zinc-600">{t.kakao_callback_processing}</p>
+        ) : (
+          <p role="alert" className="text-sm text-red-700">
+            {status === "timeout" ? firstWorkoutText[locale].loginTimeout : error ?? t.kakao_callback_error}
+          </p>
+        )}
+        {status === "invalid" || status === "timeout" ? (
+          <button type="button" onClick={retry} className="mt-4 min-h-11 w-full rounded-xl bg-night px-3 py-2 text-sm font-bold text-white">
+            {t.kakao_callback_retry}
+          </button>
+        ) : null}
+        {status !== "conflict" && status !== "committing" ? (
+          <button type="button" onClick={cancel} className="mt-2 min-h-11 w-full rounded-xl px-3 py-2 text-sm font-semibold text-ink">
+            {t.cancel}
+          </button>
+        ) : null}
       </Card>
     </div>
   );

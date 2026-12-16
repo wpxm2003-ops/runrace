@@ -10,6 +10,7 @@ import { apiErrorCode } from "@/lib/api/apiError";
 import { ymd } from "@/lib/format";
 import { useLocale } from "@/lib/i18n";
 import { runBadgeKeys, runningText } from "@/lib/i18n/personalRunning";
+import { firstWorkoutText } from "@/lib/i18n/firstWorkout";
 import { nativeNavigate } from "@/lib/nativeNav";
 import { useNotificationPermission } from "@/lib/useNotificationPermission";
 import { useUnit } from "@/lib/UnitContext";
@@ -111,11 +112,12 @@ function PlanForm({ data, save, dismiss, tomorrow, busy }: {
   );
 }
 
-export function PersonalRunCard({ user, completion = false, earned = [], home = false }: {
+export function PersonalRunCard({ user, completion = false, earned = [], home = false, showRule = true }: {
   user: User;
   completion?: boolean;
   earned?: RunBadge[];
   home?: boolean;
+  showRule?: boolean;
 }) {
   const { locale } = useLocale();
   const { unit } = useUnit();
@@ -154,7 +156,7 @@ export function PersonalRunCard({ user, completion = false, earned = [], home = 
 
   if (!data) return error ? <p role="status" className="text-sm text-muted">{s.unavailable}</p> : null;
   const { challenge, plan } = data;
-  const challengeCopy = challenge.phase === "FIRST_RUN" ? s.first
+  const challengeCopy = challenge.phase === "FIRST_RUN" ? (showRule ? firstWorkoutText[locale].rule : null)
     : challenge.phase === "EXPIRED" ? s.expired : challenge.phase === "COMPLETE" ? s.done
     : `${s.deadline} ${displayRunDate(locale, challenge.deadline!)}`;
   const nextBadge: RunBadge = data.runs < 3 ? "THREE_RUNS"
@@ -171,7 +173,10 @@ export function PersonalRunCard({ user, completion = false, earned = [], home = 
         <h2 className="min-w-0 text-base font-black text-ink">{s.challenge}</h2>
         <strong className="shrink-0 rounded-lg bg-emerald-50 px-2 py-1 text-sm text-emerald-800">{challenge.progress}/2</strong>
       </div>
-      <p className="mt-1 text-sm text-muted">{challengeCopy}</p>
+      {challengeCopy && <p className="mt-1 text-sm text-muted">{challengeCopy}</p>}
+      {showRule && challenge.phase !== "FIRST_RUN" && (home || completion) && (
+        <p className="mt-1 text-xs text-muted">{firstWorkoutText[locale].rule}</p>
+      )}
       {earned.length ? (
         <div className="mt-2 grid gap-1 text-sm font-bold text-emerald-800" role="status" data-testid="earned-run-badges">
           {earned.map((badge) => <span key={badge}>{s.newBadge} · <RunBadgeLabel badge={badge} /></span>)}

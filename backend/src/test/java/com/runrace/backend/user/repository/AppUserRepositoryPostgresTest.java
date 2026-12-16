@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.runrace.backend.support.PostgresJpaTestContext;
 import com.runrace.backend.user.domain.AppUser;
+import com.runrace.backend.workout.repository.WorkoutSessionRepository;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -135,6 +136,32 @@ class AppUserRepositoryPostgresTest {
             AppUserRepository.UserTimeZoneRow::getUserId, AppUserRepository.UserTimeZoneRow::getTimeZone));
 
     assertEquals(Map.of(seoul, "Asia/Seoul", ny, "America/New_York"), zones);
+  }
+
+  @Test
+  void firstGpsCandidateAndFirstWorkoutUseTheSameThreshold() {
+    UUID user = insertUser(null, T0, null);
+    var workouts = db.bean(WorkoutSessionRepository.class);
+    insertWorkout(user, "GPS", 0, 19);
+    insertWorkout(user, "GPS", 299, 90);
+    insertWorkout(user, "GPS", 355, 0);
+    insertWorkout(user, "INDOOR", 1200, 480);
+    assertTrue(workouts.findFirstQualifyingGpsId(user).isEmpty());
+    assertTrue(repository.findInactiveSignups(T0.minusDays(1)).stream().anyMatch(row -> user.equals(row.getUserId())));
+
+    long first = insertWorkout(user, "GPS", 300, 100);
+    insertWorkout(user, "GPS", 355, 111);
+    assertEquals(first, workouts.findFirstQualifyingGpsId(user).orElseThrow());
+    assertFalse(repository.findInactiveSignups(T0.minusDays(1)).stream().anyMatch(row -> user.equals(row.getUserId())));
+  }
+
+  private long insertWorkout(UUID user, String type, int distanceM, int durationSec) {
+    return jdbc.queryForObject("""
+        insert into workout_session
+          (user_id, workout_type, started_at, started_at_local, ended_at, duration_sec, distance_m, calories, path_json)
+        values (?, ?, now(), now(), now(), ?, ?, 0, '[]')
+        returning id
+        """, Long.class, user, type, durationSec, distanceM);
   }
 
   private UUID insertUser(String email, OffsetDateTime createdAt, OffsetDateTime withdrawnAt) {

@@ -76,7 +76,7 @@ final class WorkoutInputValidation {
     if (path.size() < minPathPoints) {
       throw ApiException.badRequest("path_too_sparse");
     }
-    validatePathPoints(path);
+    validatePathPoints(path, distanceM);
   }
 
   static GpsDistanceCheck checkGpsDistance(int distanceM, List<WorkoutService.PathPoint> path) {
@@ -140,7 +140,7 @@ final class WorkoutInputValidation {
         && point.lng() == WorkoutPathSupport.roundCoord(point.lng());
   }
 
-  private static void validatePathPoints(List<WorkoutService.PathPoint> path) {
+  private static void validatePathPoints(List<WorkoutService.PathPoint> path, int distanceM) {
     Long previousTime = null;
     boolean allSameCoordinate = path.size() > 1;
     double firstLat = path.get(0).lat();
@@ -160,7 +160,7 @@ final class WorkoutInputValidation {
         previousTime = time;
       }
     }
-    if (allSameCoordinate) {
+    if (allSameCoordinate && distanceM > 0) {
       throw ApiException.badRequest("path_all_same_point");
     }
   }

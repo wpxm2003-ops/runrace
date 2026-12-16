@@ -32,6 +32,7 @@ export type CelebrationState = {
   recordId: number; personalBest: PersonalBest | null; achievements: Achievement[];
   ghostResult: GhostRaceResult | null; ghostLabel: string | null; showNsmCta: boolean;
   personalRun: boolean;
+  shortRun?: { distanceM: number; durationSec: number };
   earned?: RunBadge[];
 };
 
@@ -88,11 +89,18 @@ export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError,
           const persistedGhostResult = ghostResult ? normalizeGhostRaceResult(ghostResult) : null;
           savedWorkout = await withRetry(() => {
             if (currentUserUidRef.current !== ownerUid) throw new StaleAuthError();
-            return withSaveTimeout((signal) => createWorkout(
-              { ...snapshot, bestSegments, ghostWorkoutId, ghostResult: persistedGhostResult },
-              user,
-              signal,
-            ));
+            return withSaveTimeout(async (signal) => {
+              const body = { ...snapshot, bestSegments, ghostWorkoutId, ghostResult: persistedGhostResult };
+              try {
+                return await createWorkout(body, user, signal);
+              } catch (error) {
+                // Older servers reject repeated coordinates even at zero meters.
+                // Validation runs before the server writes anything, so reuse the same request ID.
+                if (snapshot.distanceM !== 0 || snapshot.path.length < 2
+                    || apiErrorCode(error) !== "path_all_same_point") throw error;
+                return createWorkout({ ...body, path: snapshot.path.slice(0, 1) }, user, signal);
+              }
+            });
           }, 3, 3000, isRetryableApiError);
           // 이 쓰기가 막혀도 이전 대기열 항목은 남는다. 운동 API는 같은 clientWorkoutId를 멱등 처리한다.
           savePendingWorkoutSave({ ...pending, savedWorkout });
@@ -129,7 +137,8 @@ export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError,
             }
           }
         }
-        const personalRun = !workoutRemoved && snapshot.distanceM >= 300;
+        // GPS snapshot uses the same integer meters and positive duration as DirectRunning on the server.
+        const personalRun = !workoutRemoved && snapshot.durationSec > 0 && snapshot.distanceM >= 300;
         const earned = personalRun ? await withRetry(() => {
           if (currentUserUidRef.current !== ownerUid) throw new StaleAuthError();
           return withSaveTimeout((signal) => claimRunBadges(user, id, signal));
@@ -138,7 +147,9 @@ export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError,
         clearPendingWorkoutSave(ownerUid, snapshot.clientWorkoutId);
         if (mountedRef.current && currentUserUidRef.current === ownerUid) {
           // 첫 운동 저장 — 알림 사전 설명은 기록 화면을 벗어난 뒤(축하 모달 이후) 뜬다.
-          if (isFirstWorkoutSave(achievements)) triggerPushPrompt("first_workout");
+          if (personalRun && (earned?.includes("FIRST_RUN") || isFirstWorkoutSave(achievements))) {
+            triggerPushPrompt("first_workout");
+          }
           // 보여줄 카드가 없으면 모달을 건너뛰고 바로 상세로 — 안 그러면 종료된 운동 화면에 갇힌다.
           const { show } = celebrationTone({
             achievementCount: achievementViews(achievements, t, unit).length,
@@ -148,7 +159,7 @@ export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError,
           });
           if (workoutRemoved) {
             nativeNavigate("/records");
-          } else if (show || snapshot.path.length >= 2 || personalRun) {
+          } else if (show || snapshot.path.length >= 2 || personalRun || snapshot.distanceM < 300) {
             setCelebration({
               ownerUid,
               recordId: id,
@@ -158,6 +169,7 @@ export function useWorkoutSave({ user, t, unit, currentUserUidRef, setSaveError,
               ghostLabel,
               showNsmCta,
               personalRun,
+              shortRun: personalRun ? undefined : { distanceM: snapshot.distanceM, durationSec: snapshot.durationSec },
               earned: earned?.length ? newBadgesForDisplay(ownerUid, earned) : [],
             });
             if (earned?.length) {

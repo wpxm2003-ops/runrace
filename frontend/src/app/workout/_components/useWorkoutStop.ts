@@ -1,8 +1,7 @@
 "use client";
 
-import { useCallback, type MutableRefObject } from "react";
+import { useCallback, useState, type MutableRefObject } from "react";
 import type { User } from "firebase/auth";
-import { useConfirm } from "@/app/_components/ConfirmProvider";
 import type { GhostSelection } from "@/app/workout/_components/GhostPicker";
 import { buildNsmLog } from "@/app/workout/workoutNsmLog";
 import type { TrainingPlan } from "@/lib/api/types";
@@ -38,50 +37,32 @@ export function useWorkoutStop({
   currentUserUidRef,
   setSaveError,
 }: Props) {
-  const confirm = useConfirm();
+  const [decision, setDecision] = useState<{ ownerUid: string; workoutId: string; canSave: boolean } | null>(null);
+  const currentDecision = decision?.ownerUid === user?.uid && decision?.workoutId === session.clientWorkoutId
+    ? decision : null;
 
-  return useCallback(async () => {
+  const finish = useCallback(async (discard: boolean) => {
     if (!user || session.clientWorkoutId == null) return;
     const ownerUid = user.uid;
     const workoutId = session.clientWorkoutId;
+    if (currentUserUidRef.current !== ownerUid) return;
     const isSameWorkout = (id: string) => id === workoutId;
-    const discard = () => {
+    if (discard) {
       const discarded = session.stop(ownerUid, (finished) => isSameWorkout(finished.clientWorkoutId));
       if (!discarded) return;
       session.discardLiveRun(ownerUid);
       setSaveError(null);
       clearGhost();
-    };
-
-    if (session.path.length === 0) {
-      const confirmed = await confirm({
-        title: t.workout_discard_no_route_title,
-        message: t.workout_discard_no_route_message,
-        confirmLabel: t.delete,
-        cancelLabel: t.cancel,
-      });
-      if (confirmed && currentUserUidRef.current === ownerUid) discard();
       return;
-    }
-
-    if (session.distanceM < 1) {
-      const confirmed = await confirm({
-        title: t.workout_save_empty_title,
-        message: t.workout_save_empty_message,
-        confirmLabel: t.save,
-        cancelLabel: t.cancel,
-      });
-      if (currentUserUidRef.current !== ownerUid) return;
-      if (!confirmed) {
-        discard();
-        return;
-      }
     }
 
     const prepared: { pending?: PendingWorkoutSave } = {};
     const snapshot = session.stop(ownerUid, (finished, nsmWorkout) => {
       if (!isSameWorkout(finished.clientWorkoutId)) return false;
-      if (finished.path.length === 0) return true;
+      if (finished.path.length === 0) {
+        setSaveError(t.workout_no_route);
+        return false;
+      }
       const ghostResult = ghost ? computeGhostRaceResult(finished.path, ghost.path) : null;
       const showNsmCta = ghost != null && ghostResult != null && shouldShowNsmCta({
         hasPlan: trainingPlan !== null,
@@ -106,16 +87,11 @@ export function useWorkoutStop({
     if (!snapshot) return;
     clearGhost();
     const pending = prepared.pending;
-    if (!pending) {
-      session.discardLiveRun(ownerUid);
-      setSaveError(t.workout_no_route);
-      return;
-    }
+    if (!pending) return;
     if (ghost && pending.ghostResult) recordGhostLossStreak(ghost.id, isGhostLoss(pending.ghostResult));
     await saveSnapshot(pending);
   }, [
     clearGhost,
-    confirm,
     currentUserUidRef,
     ghost,
     saveSnapshot,
@@ -125,4 +101,23 @@ export function useWorkoutStop({
     trainingPlan,
     user,
   ]);
+
+  function requestStop() {
+    if (!user || session.clientWorkoutId == null || currentDecision) return;
+    if (session.path.length === 0 || Math.round(session.distanceM) === 0) {
+      setDecision({ ownerUid: user.uid, workoutId: session.clientWorkoutId, canSave: session.path.length > 0 });
+      return;
+    }
+    void finish(false);
+  }
+
+  function resolveStop(action: "keep" | "save" | "discard") {
+    if (!currentDecision) return;
+    setDecision(null);
+    if (action === "discard" || (action === "save" && currentDecision.canSave)) {
+      void finish(action === "discard");
+    }
+  }
+
+  return { decision: currentDecision, requestStop, resolveStop };
 }

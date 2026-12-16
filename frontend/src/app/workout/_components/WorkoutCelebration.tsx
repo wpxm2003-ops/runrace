@@ -5,7 +5,6 @@ import { useUnit } from "@/lib/UnitContext";
 import { formatDistance, formatPaceSecPerUnit } from "@/lib/units";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { nativeNavigate } from "@/lib/nativeNav";
-import { useNativeBack } from "@/lib/useNativeBack";
 import { markNsmCtaShown } from "@/lib/nsmCta";
 import { track } from "@/lib/analytics";
 import type { Achievement, PersonalBest } from "@/lib/api/types";
@@ -19,6 +18,9 @@ import { runningText } from "@/lib/i18n/personalRunning";
 import { explorationCopy } from "@/lib/i18n/explorationCopy";
 import { streetDistance } from "@/lib/explorationStreets";
 import { useWorkoutExploration } from "@/lib/useWorkoutExploration";
+import { firstWorkoutText } from "@/lib/i18n/firstWorkout";
+import { formatClock } from "@/lib/workoutDisplay";
+import { Modal } from "@/app/_components/ui/Modal";
 
 const CONFETTI_COLORS = ["#f59e0b", "#ef4444", "#3b82f6", "#10b981", "#8b5cf6", "#ec4899"] as const;
 const AUTO_NAVIGATE_SEC = 15;
@@ -42,6 +44,8 @@ type WorkoutCelebrationProps = {
   personalRunUser?: User | null;
   explorationUser?: User | null;
   earned?: RunBadge[];
+  shortRun?: { distanceM: number; durationSec: number };
+  onTryAgain?: () => void;
 };
 
 function pbDaysLabel(days: number, t: ReturnType<typeof useLocale>["t"]): string {
@@ -61,9 +65,12 @@ export function WorkoutCelebration({
   personalRunUser,
   explorationUser,
   earned,
+  shortRun,
+  onTryAgain,
 }: WorkoutCelebrationProps) {
   const { t, locale } = useLocale();
   const s = runningText[locale];
+  const first = firstWorkoutText[locale];
   const { unit } = useUnit();
   const [remaining, setRemaining] = useState(AUTO_NAVIGATE_SEC);
   const navigatedRef = useRef(false);
@@ -90,9 +97,6 @@ export function WorkoutCelebration({
     nativeNavigate(`/workouts/${recordId}${explore ? "?exploration=1" : ""}`);
   };
 
-  // 하드웨어 백버튼도 확인과 같게 — 기록은 이미 저장됐으므로 상세로 보낸다(빠져나가 버리지 않도록).
-  useNativeBack(() => goRecords());
-
   const goTraining = () => {
     if (navigatedRef.current) return;
     navigatedRef.current = true;
@@ -111,7 +115,7 @@ export function WorkoutCelebration({
   }, [nsmCtaVisible]);
 
   useEffect(() => {
-    if (personalRunUser) return;
+    if (personalRunUser || shortRun) return;
     setRemaining(AUTO_NAVIGATE_SEC);
     navigatedRef.current = false;
     const interval = window.setInterval(() => {
@@ -127,7 +131,7 @@ export function WorkoutCelebration({
     return () => clearInterval(interval);
     // 마운트 1회만 — goRecords는 navigatedRef로 중복 이동을 막는다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [personalRunUser]);
+  }, [personalRunUser, shortRun]);
 
   const particles = useMemo(
     () =>
@@ -142,9 +146,12 @@ export function WorkoutCelebration({
     [],
   );
 
+  const title = shortRun ? first.shortSaved(shortRun.distanceM)
+    : celebratory || !ghostLabel ? t.celebration_title : t.ghost_result_title(ghostLabel);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
-      {celebratory ? (
+    <Modal title={title} onDismiss={() => goRecords()}>
+      {celebratory && !shortRun ? (
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
           {particles.map((p) => (
             <span
@@ -157,22 +164,32 @@ export function WorkoutCelebration({
       ) : null}
 
       <div
-        role="dialog"
-        aria-modal="true"
-        // 축하가 아닐 땐 제목 요소가 없으므로(고스트 결과만 남음) 카드 제목을 이름으로 준다.
-        aria-label={celebratory || !ghostLabel ? t.celebration_title : t.ghost_result_title(ghostLabel)}
-        className="relative z-10 max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-4 text-center shadow-xl sm:p-6"
+        className="relative z-10 p-4 text-center sm:p-6"
       >
+        {shortRun && (
+          <div className="mb-3 text-left">
+            <h2 className="text-lg font-bold">{title}</h2>
+            <p className="mt-1 text-sm tabular-nums text-ink">{formatClock(shortRun.durationSec)}</p>
+            <p className="mt-2 text-sm text-muted">{first.rule}</p>
+            <p className="mt-2 text-sm text-muted">{first.signal}</p>
+            <div className="mt-3 grid gap-2">
+              <button type="button" onClick={onTryAgain}
+                className="min-h-11 rounded-xl bg-night px-3 py-2 text-sm font-bold text-white">{first.tryNow}</button>
+              <button type="button" onClick={() => nativeNavigate("/workout/indoor")}
+                className="min-h-11 rounded-xl border border-line px-3 py-2 text-sm font-semibold">{first.indoor}</button>
+            </div>
+          </div>
+        )}
         {explorationUser && (
           <WorkoutDiscovery key={explorationUser.uid} user={explorationUser} recordId={recordId} onExplore={() => goRecords(true)} />
         )}
         {personalRunUser && (
           <div className="mb-3">
-            <h2 className="mb-2 text-lg font-bold text-ink">{s.saved}</h2>
-            <PersonalRunCard key={personalRunUser.uid} user={personalRunUser} completion earned={earned} />
+            {!shortRun && <h2 className="mb-2 text-lg font-bold text-ink">{s.saved}</h2>}
+            <PersonalRunCard key={personalRunUser.uid} user={personalRunUser} completion earned={earned} showRule={!shortRun} />
           </div>
         )}
-        {celebratory ? (
+        {celebratory && !shortRun ? (
           <>
             <div className="text-4xl">🎉</div>
             <h2 className="mt-3 text-xl font-semibold text-zinc-900">{t.celebration_title}</h2>
@@ -261,11 +278,11 @@ export function WorkoutCelebration({
 
         <button type="button" onClick={() => goRecords()}
           className="mt-5 h-12 w-full rounded-xl bg-zinc-900 text-sm font-medium text-white hover:bg-zinc-800">
-          {personalRunUser ? s.skip : t.celebration_confirm}
+          {shortRun ? first.details : personalRunUser ? s.skip : t.celebration_confirm}
         </button>
-        {!personalRunUser ? <p className="mt-2 text-xs text-zinc-400">{t.celebration_auto(remaining)}</p> : null}
+        {!personalRunUser && !shortRun ? <p className="mt-2 text-xs text-zinc-400">{t.celebration_auto(remaining)}</p> : null}
       </div>
-    </div>
+    </Modal>
   );
 }
 

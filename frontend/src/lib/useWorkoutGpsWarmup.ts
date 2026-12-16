@@ -21,6 +21,7 @@ type MutableRef<T> = { current: T };
 export type GeoErrorState = { code: GeoErrorCode } | { text: string } | { pendingPermission: true };
 
 type WorkoutGpsWarmupInput = {
+  attempt?: number;
   authLoading: boolean;
   currentUid: string | null;
   status: WorkoutStatus;
@@ -33,6 +34,7 @@ type WorkoutGpsWarmupInput = {
 
 /** 운동 화면의 idle 상태에서 GPS를 미리 데우고, 시작점 후보를 짧게 보관한다. */
 export function useWorkoutGpsWarmup({
+  attempt,
   authLoading,
   currentUid,
   status,
@@ -56,7 +58,7 @@ export function useWorkoutGpsWarmup({
     const isCurrent = () => !cancelled
       && currentUidRef.current === warmupUid && runtimeRef.current.status === "idle";
 
-    function onPermissionChange() {
+    function onPermissionChange(event?: Event) {
       if (!isCurrent()) return;
       if (permission?.state === "denied") {
         setGeoErrorState({ code: "permission" });
@@ -64,7 +66,7 @@ export function useWorkoutGpsWarmup({
         setGeoErrorState({ pendingPermission: true });
       } else {
         setGeoErrorState((error) => error && (
-          "pendingPermission" in error || ("code" in error && error.code === "permission")
+          "pendingPermission" in error || (event && "code" in error && error.code === "permission")
         ) ? null : error);
       }
     }
@@ -121,6 +123,7 @@ export function useWorkoutGpsWarmup({
       }
     };
   }, [
+    attempt,
     authLoading,
     currentUid,
     currentUidRef,

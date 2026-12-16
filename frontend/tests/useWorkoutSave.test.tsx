@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useWorkoutSave } from "@/app/workout/_components/useWorkoutSave";
 import { ko } from "@/lib/i18n/locales/ko";
 import { ApiError } from "@/lib/api/apiError";
+import { onPushPromptTrigger } from "@/lib/pushPrompt";
 import {
   clearPendingWorkoutSave,
   loadPendingWorkoutSaves,
@@ -111,6 +112,41 @@ function saveProps(setSaveError = vi.fn()) {
     setCelebration: vi.fn(),
   };
 }
+
+it("keeps the zero meter outcome and retries the same request on a legacy server", async () => {
+  const path = [pending.snapshot.path[0], { ...pending.snapshot.path[0], t: 19_000 }];
+  const zero = {
+    ...pending, nsmLog: null,
+    snapshot: { ...pending.snapshot, durationSec: 19, distanceM: 0, path },
+  };
+  mocks.create.mockRejectedValueOnce(new ApiError(400, 'API 400: {"error":"path_all_same_point"}'))
+    .mockResolvedValueOnce({ id: 10, personalBest: null, achievements: [] });
+  const props = saveProps();
+  const hook = renderHook(() => useWorkoutSave(props));
+  await act(() => hook.result.current(zero));
+  expect(mocks.create.mock.calls.map(([body]) => [body.clientWorkoutId, body.path.length]))
+    .toEqual([[pending.snapshot.clientWorkoutId, 2], [pending.snapshot.clientWorkoutId, 1]]);
+  expect(zero.snapshot.path).toHaveLength(2);
+  expect(mocks.receiveBadges).not.toHaveBeenCalled();
+  expect(props.setCelebration).toHaveBeenCalledWith(expect.objectContaining({
+    shortRun: { durationSec: 19, distanceM: 0 },
+  }));
+});
+
+it("can explain notifications using the first GPS receipt after a deduplicated save", async () => {
+  const listener = vi.fn();
+  const unsubscribe = onPushPromptTrigger(listener);
+  try {
+    const first = { ...pending, nsmLog: null, snapshot: { ...pending.snapshot, distanceM: 300 } };
+    mocks.create.mockResolvedValue({ id: 10, personalBest: null, achievements: [] });
+    mocks.receiveBadges.mockResolvedValue(["FIRST_RUN"]);
+    const hook = renderHook(() => useWorkoutSave(saveProps()));
+    await act(() => hook.result.current(first));
+    expect(listener).toHaveBeenCalledExactlyOnceWith("first_workout");
+  } finally {
+    unsubscribe();
+  }
+});
 
 it("NSM 기록이 거부되면(그 사이 운동 삭제 등) 대기열을 비우고 넘어간다 — 재시도해도 같은 결과다", async () => {
   const setSaveError = vi.fn();

@@ -22,16 +22,20 @@ export async function completeFixtureRequest(complete) {
   }
 }
 
-export async function fixture(browser, width, locale, now, { notify = true, token = jwt, uid = "browser-runner", exportDir = output, initial = [37.5, 127], meters = [], unit = "km", deviceScaleFactor = 1 } = {}) {
+export async function fixture(browser, width, locale, now, {
+  notify = true, token = jwt, uid = "browser-runner", exportDir = output, initial = [37.5, 127],
+  meters = [], unit = "km", deviceScaleFactor = 1, guest = false, onboarding = false, location = "ready", height = 740,
+  userAgent,
+} = {}) {
   exportDir = resolve(exportDir);
   const firebase = JSON.parse(readFileSync(resolve(exportDir, "firebase/init.json"), "utf8"));
   const context = await browser.newContext({
-    viewport: { width, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor,
+    viewport: { width, height }, isMobile: true, hasTouch: true, deviceScaleFactor, userAgent,
     locale, timezoneId: uid === "browser-runner" ? "Asia/Kolkata" : "Asia/Seoul", serviceWorkers: "block",
     permissions: notify ? ["notifications", "geolocation"] : ["geolocation"],
   });
   const profile = { localId: uid, displayName: "Browser Fixture Runner", email: "fixture@example.test", emailVerified: true };
-  await context.addInitScript(({ apiKey, profile, token, initial, unit }) => {
+  await context.addInitScript(({ apiKey, profile, token, initial, unit, guest, onboarding, location }) => {
     Object.defineProperty(window, "indexedDB", { get: () => undefined });
     const saveFixtureCredentials = (nextProfile, nextToken) => {
       const fake = btoa(JSON.stringify({ sub: nextProfile.localId, exp: 2_000_000_000, iat: 1_786_000_000 }));
@@ -47,17 +51,30 @@ export async function fixture(browser, width, locale, now, { notify = true, toke
       const { nextProfile, nextToken } = JSON.parse(restore);
       sessionStorage.removeItem("runrace.fixture.restore-user");
       saveFixtureCredentials(nextProfile, nextToken);
-    } else if (!localStorage.getItem("insights-fixture-switch")) {
+    } else if (!guest && !localStorage.getItem("insights-fixture-switch")) {
       saveFixtureCredentials(profile, token);
     }
-    localStorage.setItem("runrace_onboarded", "1");
+    if (!onboarding) localStorage.setItem("runrace_onboarded", "1");
     const watches = new Map();
     let current = { latitude: initial[0], longitude: initial[1], accuracy: 5, speed: 3.2, heading: 0, altitude: null };
     let watchId = 0;
     const fix = () => ({ coords: current, timestamp: Date.now() });
+    window.fixtureLocation = location;
+    if (location !== "ready") {
+      const query = navigator.permissions.query.bind(navigator.permissions);
+      navigator.permissions.query = (permission) => permission.name === "geolocation"
+        ? Promise.resolve(Object.assign(new EventTarget(), {
+          state: window.fixtureLocation === "denied" ? "denied" : "granted",
+        }))
+        : query(permission);
+    }
+    const getFix = (success, failure) => {
+      if (window.fixtureLocation === "ready") queueMicrotask(() => success(fix()));
+      if (window.fixtureLocation === "denied") queueMicrotask(() => failure?.({ code: 1 }));
+    };
     Object.defineProperty(navigator, "geolocation", { value: {
-      getCurrentPosition(callback) { queueMicrotask(() => callback(fix())); },
-      watchPosition(callback) { watches.set(++watchId, callback); queueMicrotask(() => callback(fix())); return watchId; },
+      getCurrentPosition: getFix,
+      watchPosition(callback, failure) { watches.set(++watchId, callback); getFix(callback, failure); return watchId; },
       clearWatch(id) { watches.delete(id); },
     } });
     window.emitRunPoint = (latitude, longitude = current.longitude) => {
@@ -79,7 +96,7 @@ export async function fixture(browser, width, locale, now, { notify = true, toke
     window.fixtureRestoreUserOnReentry = (account) => {
       sessionStorage.setItem("runrace.fixture.restore-user", JSON.stringify(account));
     };
-  }, { apiKey: firebase.apiKey, profile, token, initial, unit });
+  }, { apiKey: firebase.apiKey, profile, token, initial, unit, guest, onboarding, location });
 
   await context.route("**/*", async (route) => {
     const request = route.request();
@@ -99,7 +116,7 @@ export async function fixture(browser, width, locale, now, { notify = true, toke
         return route.fulfill({ response });
       });
     }
-    const pathname = url.pathname.replace(/^\/workouts\/\d+(?=\/share$|\/__next\.[A-Za-z0-9_.$!-]+\.txt$|$)/, "/workouts/view");
+    const pathname = url.pathname.replace(/^\/(workouts|challenges)\/\d+(?=\/share$|\/__next\.[A-Za-z0-9_.$!-]+\.txt$|$)/, "/$1/view");
     for (const candidate of [pathname, pathname + ".html", pathname.replace(/\/$/, "") + "/index.html"]) {
       const path = resolve(exportDir, "." + decodeURIComponent(candidate));
       if (path.startsWith(exportDir + sep) && existsSync(path) && statSync(path).isFile()) {

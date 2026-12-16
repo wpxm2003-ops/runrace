@@ -214,7 +214,7 @@ export default function WorkoutDetailContent() {
         <LoadingCard />
       ) : (
         <>
-          {user && !isIndoor && (importedLabel || detail.path.length >= 2) ? (
+          {detail.workoutType === "GPS" && detail.distanceM === 0 ? null : user && !isIndoor && (importedLabel || detail.path.length >= 2) ? (
             <WorkoutExplorationMedia key={`${user.uid}:${detail.id}`} user={user} workoutId={detail.id} media={media} initiallyOpen={fromExploration} />
           ) : (
             <>
