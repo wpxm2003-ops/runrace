@@ -30,6 +30,7 @@ type WorkoutGpsWarmupInput = {
   runtimeRef: MutableRef<Pick<WorkoutRuntime, "status">>;
   setPosition: Dispatch<SetStateAction<LatLng | null>>;
   setGeoErrorState: Dispatch<SetStateAction<GeoErrorState | null>>;
+  setPermissionObserved: (permission: "granted" | "denied" | "unavailable") => void;
 };
 
 /** 운동 화면의 idle 상태에서 GPS를 미리 데우고, 시작점 후보를 짧게 보관한다. */
@@ -43,6 +44,7 @@ export function useWorkoutGpsWarmup({
   runtimeRef,
   setPosition,
   setGeoErrorState,
+  setPermissionObserved,
 }: WorkoutGpsWarmupInput) {
   const warmupFixesRef = useRef<WorkoutStartFix[]>([]);
 
@@ -61,10 +63,12 @@ export function useWorkoutGpsWarmup({
     function onPermissionChange(event?: Event) {
       if (!isCurrent()) return;
       if (permission?.state === "denied") {
+        setPermissionObserved("denied");
         setGeoErrorState({ code: "permission" });
       } else if (permission?.state === "prompt" && !Capacitor.isNativePlatform()) {
         setGeoErrorState({ pendingPermission: true });
       } else {
+        if (permission?.state === "granted") setPermissionObserved("granted");
         setGeoErrorState((error) => error && (
           "pendingPermission" in error || (event && "code" in error && error.code === "permission")
         ) ? null : error);
@@ -74,6 +78,7 @@ export function useWorkoutGpsWarmup({
     async function warmUp() {
       const blocked = geolocationBlockedCode();
       if (blocked) {
+        setPermissionObserved("unavailable");
         setGeoErrorState({ code: blocked });
         return;
       }
@@ -90,6 +95,7 @@ export function useWorkoutGpsWarmup({
       watchId = navigator.geolocation.watchPosition(
         (position) => {
           if (!isCurrent() || permission?.state === "denied") return;
+          setPermissionObserved("granted");
 
           const receivedAtMs = Date.now();
           warmupFixesRef.current = [
@@ -107,7 +113,10 @@ export function useWorkoutGpsWarmup({
           setGeoErrorState(null);
         },
         (error) => {
-          if (isCurrent()) setGeoErrorState({ code: geolocationErrorCode(error) });
+          if (!isCurrent()) return;
+          const code = geolocationErrorCode(error);
+          if (code === "permission") setPermissionObserved("denied");
+          setGeoErrorState({ code });
         },
         { enableHighAccuracy: true, maximumAge: 1_000, timeout: 30_000 },
       );
@@ -130,6 +139,7 @@ export function useWorkoutGpsWarmup({
     pathname,
     runtimeRef,
     setGeoErrorState,
+    setPermissionObserved,
     setPosition,
     status,
   ]);

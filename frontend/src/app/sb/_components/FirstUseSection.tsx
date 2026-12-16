@@ -37,6 +37,9 @@ const clientSteps: Record<Exclude<FirstUseKind, ButtonKind>, string> = {
 };
 
 const buttonLabels: Record<ButtonKind, string> = {
+  INDOOR_SAVE_TAP: "실내 · 저장 선택",
+  SHORT_RETRY_TAP: "짧은 운동 · GPS 재시도",
+  SHORT_INDOOR_TAP: "짧은 운동 · 실내 선택",
   HOME_GPS_TAP: "홈 · GPS 운동",
   HOME_INDOOR_TAP: "홈 · 실내 운동",
   HOME_RACE_TAP: "홈 · 레이스",
@@ -151,7 +154,7 @@ function FirstUseReport({ user }: { user: User }) {
     : "동의 후 전송된 화면·버튼 이벤트 없음";
 
   return (
-    <section aria-labelledby="sb-first-use" className="mb-8 min-w-0 rounded-2xl border border-zinc-200 bg-white px-4 py-5 shadow-sm sm:px-5">
+    <section aria-labelledby="sb-first-use" className="mb-8 min-w-0 break-keep [overflow-wrap:anywhere] rounded-2xl border border-zinc-200 bg-white px-4 py-5 shadow-sm sm:px-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="sb-first-use" className="text-lg font-semibold text-zinc-950">신규 이용 전환</h2>
@@ -160,7 +163,7 @@ function FirstUseReport({ user }: { user: User }) {
         <div role="group" aria-label="신규 이용 가입 기간" className="flex flex-wrap gap-1 rounded-xl bg-zinc-100 p-1">
           {periods.map(({ days: value, label }) => (
             <button key={value} type="button" aria-pressed={days === value} onClick={() => setDays(value)}
-              className={`min-h-10 min-w-12 rounded-lg px-2 text-sm font-medium ${days === value ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-600"}`}>
+              className={`min-h-11 min-w-12 rounded-lg px-2 text-sm font-medium ${days === value ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-600"}`}>
               {label}
             </button>
           ))}

@@ -28,10 +28,12 @@ public class FirstUseMetrics {
   private static final List<Integer> PERIODS = List.of(1, 7, 30);
   private final FirstUseStore store;
   private final FirstUseSettings settings;
+  private final FirstUseTime time;
 
-  FirstUseMetrics(FirstUseStore store, FirstUseSettings settings) {
+  FirstUseMetrics(FirstUseStore store, FirstUseSettings settings, FirstUseTime time) {
     this.store = store;
     this.settings = settings;
+    this.time = time;
   }
 
   public record Report(Instant asOf, Instant clientCollectionFrom, Instant visitFirstObservedAt, List<Period> periods) {}
@@ -50,7 +52,7 @@ public class FirstUseMetrics {
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Report report() {
-    return reportAt(Instant.now());
+    return reportAt(time.now());
   }
 
   Report reportAt(Instant now) {

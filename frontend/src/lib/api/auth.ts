@@ -8,7 +8,7 @@ import { setWorkoutInsightsOwner } from "@/lib/workoutInsightsStore";
  * Firebase 로그인 직후 백엔드에 사용자 upsert를 트리거하고 자체 JWT를 발급받는다.
  * Firebase 토큰을 직접 사용해 새 JWT를 받아오므로 기존 저장 토큰을 우선하지 않는다.
  */
-export function syncBackendLogin(user: User): Promise<void> {
+export function syncBackendLogin(user: User) {
   return exchangeFirebaseTokenForJwt(user);
 }
 

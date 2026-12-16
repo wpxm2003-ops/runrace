@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { GoogleAuthProvider, signInWithRedirect } from "firebase/auth";
+import { GoogleAuthProvider, signInWithRedirect, type UserCredential } from "firebase/auth";
 import { useSearchParams } from "next/navigation";
 import { auth } from "@/lib/firebase";
 import { syncBackendLogin } from "@/lib/api";
@@ -34,6 +34,8 @@ import { useLocale } from "@/lib/i18n";
 import { LOCALE_PARAM } from "@/lib/i18n/localeEntry";
 import { isKakaoNative, startKakaoLogin } from "@/lib/kakaoAuth";
 import { useAuthUser } from "@/lib/useAuthUser";
+import { FirstUseConsent } from "@/app/_components/FirstUseConsent";
+import { beginFirstUseLogin, cancelFirstUseLogin, completeFirstUseLogin, isFirstUseNewCredential, recordFirstUse } from "@/lib/firstUsePreferences";
 
 /**
  * 팝업 차단은 호출부에서 이미 걸러진 뒤 들어온다. 예전에는 여기서 /popup|blocked|closed/로
@@ -75,6 +77,8 @@ function LoginContent() {
 
   async function signInKakao() {
     if (signingInRef.current) return;
+    recordFirstUse("LOGIN_KAKAO_TAP");
+    beginFirstUseLogin();
     signingInRef.current = true;
     setKakaoBusy(true);
     setError(null);
@@ -82,6 +86,7 @@ function LoginContent() {
       await startKakaoLogin(returnTo);
       if (!isKakaoNative()) return;
     } catch (failure) {
+      cancelFirstUseLogin();
       setError(toAuthDisplayError(failure));
     }
     signingInRef.current = false;
@@ -102,8 +107,10 @@ function LoginContent() {
     }
   }, [t.login_popup_blocked]);
 
-  async function completeBackendLogin(user: Parameters<typeof syncBackendLogin>[0]) {
-    await syncBackendLogin(user);
+  async function completeBackendLogin(credential: UserCredential) {
+    const { user } = credential;
+    const session = await syncBackendLogin(user);
+    completeFirstUseLogin(user, session?.createdAt, isFirstUseNewCredential(credential));
     void setAnalyticsUser(user.uid);
     const created = user.metadata.creationTime ? new Date(user.metadata.creationTime).getTime() : 0;
     const lastSignIn = user.metadata.lastSignInTime ? new Date(user.metadata.lastSignInTime).getTime() : 0;
@@ -120,8 +127,11 @@ function LoginContent() {
   }
 
   async function signInGoogle() {
+    if (signingInRef.current) return;
     setError(null);
     if (inApp) { setError(t.login_inapp_message); return; }
+    recordFirstUse("LOGIN_GOOGLE_TAP");
+    beginFirstUseLogin();
     setBusy(true);
     signingInRef.current = true;
     let redirecting = false;
@@ -129,11 +139,12 @@ function LoginContent() {
     try {
       const cred = await signInWithGoogleApp();
       markLoggedIn(); // 페이지 이동 전에 플래그 세팅 → 다음 페이지 redirect 차단
-      await completeBackendLogin(cred.user);
+      await completeBackendLogin(cred);
       navigated = true;
     } catch (e) {
       if (isPopupBlockedError(e)) {
         if (!canOAuthRedirectFallback()) {
+          cancelFirstUseLogin();
           setError(t.login_popup_blocked);
           sessionStorage.removeItem(LOGIN_PENDING_KEY);
           return;
@@ -144,6 +155,7 @@ function LoginContent() {
         return;
       }
       if (e instanceof StaleAuthError) {
+        cancelFirstUseLogin();
         // 기다리는 사이 다른 탭에서 로그아웃·계정 전환이 있었다 — 이 로그인 결과는 버린다(오류도 띄우지 않는다).
         sessionStorage.removeItem(LOGIN_PENDING_KEY);
         return;
@@ -157,6 +169,7 @@ function LoginContent() {
         return;
       }
       setError(toSignInErrorMessage(e, t.login_popup_blocked));
+      cancelFirstUseLogin();
       sessionStorage.removeItem(LOGIN_PENDING_KEY);
     } finally {
       // 안내 창이 떠 있으면 그 결정이 이동을 맡으므로 진행 중 표시를 풀지 않는다.
@@ -197,6 +210,7 @@ function LoginContent() {
           </p>
         )}
 
+        <FirstUseConsent compact />
         <div className="mt-6 space-y-3">
           {!kakaoTalkInApp && (
           <button

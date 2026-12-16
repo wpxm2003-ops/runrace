@@ -15,6 +15,7 @@ import {
 import { markLoggedIn } from "@/lib/AuthProvider";
 import { nativeNavigate } from "@/lib/nativeNav";
 import { track, setAnalyticsUser } from "@/lib/analytics";
+import { cancelFirstUseLogin, completeFirstUseLogin, isFirstUseNewCredential } from "@/lib/firstUsePreferences";
 
 /**
  * Google redirect 로그인은 /login 이 아닌 URL로 돌아올 수 있어 앱 전역에서 1회 처리
@@ -33,6 +34,7 @@ export function AuthRedirectHandler() {
         const user = cred?.user ?? (pending ? auth.currentUser : null);
         if (!user) {
           if (pending) {
+            cancelFirstUseLogin();
             sessionStorage.setItem(OAUTH_REDIRECT_FAILED_KEY, "1");
             sessionStorage.removeItem(LOGIN_PENDING_KEY);
           }
@@ -42,10 +44,14 @@ export function AuthRedirectHandler() {
         sessionStorage.removeItem(LOGIN_PENDING_KEY);
         markLoggedIn();
         try {
-          await syncBackendLogin(user);
+          const session = await syncBackendLogin(user);
+          completeFirstUseLogin(user, session?.createdAt, isFirstUseNewCredential(cred));
         } catch (e) {
           // 기다리는 사이 로그아웃·계정 전환이 있었다 — 이 로그인 결과는 버린다(실패 안내도 하지 않는다).
-          if (e instanceof StaleAuthError) return;
+          if (e instanceof StaleAuthError) {
+            cancelFirstUseLogin();
+            return;
+          }
           if (!isAccountExistsError(e)) throw e;
           // 같은 이메일의 다른 방식 계정 — 안내 창에서 "원래 방법"·"새 계정"을 고르게 한다.
           const saved = sessionStorage.getItem(LOGIN_RETURN_KEY);
@@ -67,6 +73,7 @@ export function AuthRedirectHandler() {
         sessionStorage.removeItem(LOGIN_RETURN_KEY);
         nativeNavigate(safeReturnPath(saved) || "/");
       } catch (e) {
+        cancelFirstUseLogin();
         console.error("OAuth redirect login failed", e);
         sessionStorage.removeItem(LOGIN_PENDING_KEY);
         if (pending) sessionStorage.setItem(OAUTH_REDIRECT_FAILED_KEY, "1");

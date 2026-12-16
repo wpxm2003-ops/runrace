@@ -11,9 +11,10 @@ record FirstUseEvent(UUID id, Kind kind, Instant at) {
     HOME_GPS_TAP, HOME_INDOOR_TAP, HOME_RACE_TAP,
     ONBOARDING_NEXT_TAP, ONBOARDING_SKIP_TAP, ONBOARDING_GPS_TAP, ONBOARDING_INDOOR_TAP,
     ONBOARDING_RACE_TAP, LOGIN_GOOGLE_TAP, LOGIN_KAKAO_TAP, LOGIN_RETRY_TAP,
+    INDOOR_SAVE_TAP,
     GPS_START_TAP, LOCATION_RETRY_TAP, LOCATION_SETTINGS_TAP, INDOOR_FALLBACK_TAP,
     ZERO_KEEP_TAP, ZERO_DISCARD_TAP, ZERO_SAVE_TAP, ZERO_RETRY_TAP, ZERO_INDOOR_TAP,
-    SHORT_KEEP_TAP, SHORT_DISCARD_TAP, SHORT_SAVE_TAP,
+    SHORT_KEEP_TAP, SHORT_DISCARD_TAP, SHORT_SAVE_TAP, SHORT_RETRY_TAP, SHORT_INDOOR_TAP,
     RESERVATION_OPEN_TAP, RESERVATION_SAVE_TAP, RACE_JOIN_TAP;
 
     boolean isButton() {
@@ -21,7 +22,7 @@ record FirstUseEvent(UUID id, Kind kind, Instant at) {
     }
 
     boolean canPrecedeSignup() {
-      return name().startsWith("HOME_") || name().startsWith("ONBOARDING_") || name().startsWith("LOGIN_");
+      return name().startsWith("HOME_") || name().startsWith("ONBOARDING_") || name().startsWith("LOGIN_") || this == RACE_JOIN_TAP;
     }
   }
 }

@@ -10,6 +10,8 @@ import com.google.firebase.messaging.Message;
 import com.runrace.backend.BackendApplication;
 import com.runrace.backend.auth.AuthPrincipal;
 import com.runrace.backend.auth.JwtService;
+import com.runrace.backend.auth.service.UserProvisioningService;
+import com.runrace.backend.firstuse.FirstUseTime;
 import com.runrace.backend.push.service.PushGateway;
 import com.runrace.backend.upload.ImageUploadService;
 import java.net.URI;
@@ -20,6 +22,7 @@ import java.nio.file.Path;
 import java.nio.file.Files;
 import java.sql.DriverManager;
 import java.time.OffsetDateTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +62,12 @@ class PersonalRunBrowserPostgresTest {
   }
 
   @Test
+  @EnabledIfEnvironmentVariable(named = "NEXT_PUBLIC_FIRST_USE_ANALYTICS_ENABLED", matches = "1")
+  void runsFirstUseMeasurementFromSignupToAdminInMobileBrowser() throws Exception {
+    runIsolatedBrowser("first-use-integrated", false);
+  }
+
+  @Test
   void runsLocalRouteInsightsInMobileBrowser() throws Exception {
     runIsolatedBrowser("workout-insights", false);
   }
@@ -90,19 +99,22 @@ class PersonalRunBrowserPostgresTest {
   }
 
   private void runBrowser(String dbUrl, String username, String password, String suite, boolean verifyReturnRun) throws Exception {
+    boolean measure = suite.equals("first-use-integrated");
     try (var app = new SpringApplicationBuilder(BackendApplication.class, BrowserFixtures.class).run(
         "--server.port=0", "--server.address=127.0.0.1",
         "--spring.datasource.url=" + dbUrl,
         "--spring.datasource.username=" + username,
         "--spring.datasource.password=" + password,
         "--runrace.auth.jwt.secret=synthetic-browser-only-secret-never-used-in-production",
-        "--runrace.admin.firebase-uids=" + (verifyReturnRun ? "browser-runner" : ""),
+        "--runrace.admin.firebase-uids=" + (verifyReturnRun || measure ? "browser-runner" : ""),
+        "--RUNRACE_FIRST_USE_COLLECTION_FROM=" + (measure ? "2026-01-01T00:00:00Z" : ""),
         "--runrace.auth.firebase.enabled=false", "--runrace.personal-running.reminder-cron=-",
         "--app.aws.access-key=isolated-fixture-key", "--app.aws.secret-key=isolated-fixture-secret",
         "--spring.main.banner-mode=off")) {
       var jdbc = app.getBean(JdbcTemplate.class);
       insertRunner(jdbc, RUNNER, "browser-runner", "Asia/Kolkata", true);
       insertRunner(jdbc, OTHER, "browser-other", "Asia/Seoul", false);
+      if (measure) jdbc.update("update users set created_at = now() - interval '20 days' where id = ?", OTHER);
       if (suite.equals("workout-exploration")) {
         seedExploration(jdbc);
         insertRunner(jdbc, IMPORTER, "browser-importer", "Asia/Seoul", false);
@@ -120,6 +132,19 @@ class PersonalRunBrowserPostgresTest {
           for each row when (new.workout_type = 'GPS')
           execute function fixture_set_workout_save_time();
           """);
+      if (measure) {
+        jdbc.execute("""
+            create function fixture_set_visit_time() returns trigger language plpgsql as $$
+            begin
+              select current_time_value into new.created_at from fixture_workout_clock;
+              select (new.created_at at time zone time_zone)::date into new.local_date from users where id = new.user_id;
+              return new;
+            end;
+            $$;
+            create trigger fixture_set_visit_time before insert on user_daily_active
+            for each row execute function fixture_set_visit_time();
+            """);
+      }
       jdbc.update("""
           insert into device_token (user_id, platform, fcm_token) values (?, 'web-test', 'isolated-fcm-token')
           """, RUNNER);
@@ -226,6 +251,11 @@ class PersonalRunBrowserPostgresTest {
   @TestConfiguration(proxyBeanMethods = false)
   static class BrowserFixtures {
     @Bean @Primary TestTime testTime() { return new TestTime(); }
+    @Bean @Primary FirstUseTime firstUseTime(TestTime time) {
+      return new FirstUseTime() {
+        @Override public Instant now() { return time.now().toInstant(); }
+      };
+    }
     @Bean @Primary CapturePush capturePush() { return new CapturePush(); }
     @Bean @Primary ImageUploadService noExternalUploads() {
       var service = mock(ImageUploadService.class);
@@ -236,8 +266,9 @@ class PersonalRunBrowserPostgresTest {
     }
 
     @Bean
-    TestControls testControls(TestTime time, CapturePush push, PersonalRunReminder reminder, JdbcTemplate jdbc) {
-      return new TestControls(time, push, reminder, jdbc);
+    TestControls testControls(TestTime time, CapturePush push, PersonalRunReminder reminder, JdbcTemplate jdbc,
+                              JwtService jwt, UserProvisioningService provisioning) {
+      return new TestControls(time, push, reminder, jdbc, jwt, provisioning);
     }
   }
 
@@ -258,12 +289,39 @@ class PersonalRunBrowserPostgresTest {
 
   @RestController
   @TestComponent
-  record TestControls(TestTime time, CapturePush push, PersonalRunReminder reminder, JdbcTemplate jdbc) {
+  record TestControls(TestTime time, CapturePush push, PersonalRunReminder reminder, JdbcTemplate jdbc,
+                      JwtService jwt, UserProvisioningService provisioning) {
     @PostMapping("/__runrace-test/time")
     void setTime(@RequestBody Map<String, String> body) {
       OffsetDateTime instant = OffsetDateTime.parse(body.get("now"));
       jdbc.update("update fixture_workout_clock set current_time_value = ?", instant);
       time.current = instant;
+    }
+
+    @PostMapping("/__runrace-test/first-use-signup")
+    Map<String, String> signup(@RequestBody Map<String, String> body) {
+      String uid = body.get("uid");
+      if (uid == null || !uid.startsWith("first-use-fixture-")) throw new IllegalArgumentException("fixture UID");
+      var user = provisioning.upsert(new UserProvisioningService.LoginIdentity(
+          uid, null, "Synthetic first use runner", "kakao", false, Instant.now(), false), "ko");
+      return Map.of("token", jwt.issue(new AuthPrincipal(user.getId(), uid)));
+    }
+
+    @GetMapping("/__runrace-test/first-use-audit")
+    Map<String, Object> firstUseAudit() {
+      return Map.of(
+          "workouts", jdbc.queryForList("""
+              select distance_m, duration_sec, workout_type from workout_session w join users u on u.id = w.user_id
+              where u.firebase_uid = 'first-use-fixture-runner' order by w.id
+              """),
+          "events", jdbc.queryForList("""
+              select kind, count(*) as selections from first_use_event e join users u on u.id = e.user_id
+              where u.firebase_uid = 'first-use-fixture-runner' group by kind
+              """),
+          "visits", jdbc.queryForList("""
+              select distinct local_date from user_daily_active a join users u on u.id = a.user_id
+              where u.firebase_uid = 'first-use-fixture-runner' order by local_date
+              """));
     }
 
     @PostMapping("/__runrace-test/tick")

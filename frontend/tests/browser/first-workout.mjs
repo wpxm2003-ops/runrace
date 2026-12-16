@@ -132,6 +132,7 @@ test("Korean 320 and 390 px GPS permission and zero meter controls", { skip: !ap
     await go("/workout");
     const start = page.getByRole("button", { name: "운동 시작", exact: true });
     await expect(start).toBeDisabled();
+    await page.getByText("위치 설정 안내", { exact: true }).click();
     await expect(page.getByText(width === 320 ? /Android 설정/ : /iPhone·iPad 설정/)).toBeVisible();
     await screenshot(page, `permission-denied-ko-${width}`);
     await page.evaluate(() => { window.fixtureLocation = "ready"; });

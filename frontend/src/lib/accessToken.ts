@@ -1,5 +1,11 @@
 const TOKEN_KEY = "runrace_access_token";
 const UID_KEY = "runrace_auth_uid";
+const tokenListeners = new Set<() => void>();
+
+export function onAccessTokenStored(listener: () => void) {
+  tokenListeners.add(listener);
+  return () => { tokenListeners.delete(listener); };
+}
 
 export function storeAccessToken(token: string, uid: string): void {
   // 로그아웃 중에는 어떤 경로로도 토큰을 저장하지 않는다.
@@ -7,6 +13,9 @@ export function storeAccessToken(token: string, uid: string): void {
   if (typeof window !== "undefined") {
     localStorage.setItem(TOKEN_KEY, token);
     localStorage.setItem(UID_KEY, uid);
+    for (const listener of tokenListeners) {
+      try { listener(); } catch { /* Optional consumers must not interrupt login. */ }
+    }
   }
 }
 

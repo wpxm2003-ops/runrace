@@ -41,7 +41,7 @@ class FirstUsePostgresTest {
     jdbc.execute("truncate table users restart identity cascade");
     store = new FirstUseStore(new NamedParameterJdbcTemplate(jdbc), SETTINGS);
     ingest = new FirstUseIngestion(store, SETTINGS);
-    metrics = new FirstUseMetrics(store, SETTINGS);
+    metrics = new FirstUseMetrics(store, SETTINGS, new FirstUseTime());
   }
 
   @Test
@@ -81,6 +81,16 @@ class FirstUsePostgresTest {
     jdbc.update("update users set withdrawn_at = ? where id = ?", date(NOW), user.userId());
     assertEquals(0, store.eventCount(user.userId()));
     assertEquals(0, jdbc.queryForObject("select count(*) from first_use_consent", Integer.class));
+  }
+
+  @Test
+  void recentExistingLoginCannotAdoptGuestConsentAfterItsCreation() {
+    var existing = user("recent-existing", "Runner", "Asia/Seoul", "2026-12-16T15:59:00Z");
+    assertFalse(db.<Boolean>inTx(tx -> ingest.changeConsent(existing, true, NOW.minusSeconds(2), NOW)));
+    assertNull(ingest.consent(existing));
+    assertTrue(consent(existing, false, NOW));
+    assertFalse(db.<Boolean>inTx(tx -> ingest.changeConsent(existing, true, NOW.minusSeconds(80), NOW)));
+    assertFalse(ingest.consent(existing));
   }
 
   @Test
@@ -163,7 +173,7 @@ class FirstUsePostgresTest {
   @Test
   void emptyAndDisabledCollectionReportExplicitly() {
     var disabled = new FirstUseSettings("", "", "");
-    var empty = new FirstUseMetrics(new FirstUseStore(new NamedParameterJdbcTemplate(jdbc), disabled), disabled)
+    var empty = new FirstUseMetrics(new FirstUseStore(new NamedParameterJdbcTemplate(jdbc), disabled), disabled, new FirstUseTime())
         .reportAt(NOW);
     assertNull(empty.clientCollectionFrom());
     assertNull(empty.visitFirstObservedAt());
@@ -172,11 +182,11 @@ class FirstUsePostgresTest {
   }
 
   private boolean consent(AuthPrincipal user, boolean granted, Instant at) {
-    return db.inTx(tx -> ingest.changeConsent(user, granted, false, at));
+    return db.inTx(tx -> ingest.changeConsent(user, granted, null, at));
   }
 
   private boolean handoff(AuthPrincipal user, Instant at) {
-    return db.inTx(tx -> ingest.changeConsent(user, true, true, at));
+    return db.inTx(tx -> ingest.changeConsent(user, true, at.minusSeconds(20), at));
   }
 
   private void record(AuthPrincipal user, Instant at, FirstUseEvent... events) {

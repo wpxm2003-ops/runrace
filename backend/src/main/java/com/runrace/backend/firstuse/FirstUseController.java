@@ -28,10 +28,12 @@ class FirstUseController {
   private static final int MAX_EVENTS = 16;
   private final FirstUseIngestion ingestion;
   private final ObjectMapper mapper;
+  private final FirstUseTime time;
 
-  FirstUseController(FirstUseIngestion ingestion, ObjectMapper mapper) {
+  FirstUseController(FirstUseIngestion ingestion, ObjectMapper mapper, FirstUseTime time) {
     this.ingestion = ingestion;
     this.mapper = mapper;
+    this.time = time;
   }
 
   record Consent(Boolean granted) {}
@@ -45,11 +47,14 @@ class FirstUseController {
   ResponseEntity<Void> changeConsent(AuthPrincipal principal, HttpServletRequest request) throws IOException {
     JsonNode json = body(request);
     if (!json.isObject() || !json.path("granted").isBoolean()) throw invalid();
-    boolean onboarding = json.size() == 2 && json.path("onboarding").isBoolean()
+    boolean onboarding = json.path("onboarding").isBoolean()
         && json.path("onboarding").booleanValue();
-    if (json.size() != 1 && !onboarding) throw invalid();
+    if (onboarding ? json.size() != 3 || !json.path("startedAt").isIntegralNumber()
+        || !json.path("startedAt").canConvertToLong() : json.size() != 1) throw invalid();
     boolean granted = json.path("granted").booleanValue();
-    if ((granted && privacySignal(request)) || !ingestion.changeConsent(principal, granted, onboarding, Instant.now())) {
+    Instant now = time.now();
+    Instant startedAt = onboarding ? Instant.ofEpochMilli(json.path("startedAt").longValue()) : null;
+    if ((granted && privacySignal(request)) || !ingestion.changeConsent(principal, granted, startedAt, now)) {
       throw ApiException.forbidden("first_use_unavailable");
     }
     return ResponseEntity.noContent().build();
@@ -58,7 +63,7 @@ class FirstUseController {
   @PostMapping(value = "/events", consumes = MediaType.APPLICATION_JSON_VALUE)
   ResponseEntity<Void> events(AuthPrincipal principal, HttpServletRequest request) throws IOException {
     JsonNode json = body(request);
-    if (!privacySignal(request)) ingestion.ingest(principal, parseEvents(json), Instant.now());
+    if (!privacySignal(request)) ingestion.ingest(principal, parseEvents(json), time.now());
     return ResponseEntity.noContent().build();
   }
 

@@ -28,17 +28,18 @@ class FirstUseIngestion {
   }
 
   @Transactional
-  public boolean changeConsent(AuthPrincipal principal, boolean granted, boolean onboarding, Instant now) {
+  public boolean changeConsent(AuthPrincipal principal, boolean granted, Instant startedAt, Instant now) {
     if (granted && !settings.collectingAt(now)) return false;
     var account = store.account(principal, true).orElse(null);
     if (account == null) return false;
-    if (onboarding) {
-      if (!granted || account.joinedAt().isBefore(now.minus(PRE_SIGNUP)) || account.joinedAt().isAfter(now)) {
+    if (startedAt != null) {
+      if (startedAt.isBefore(now.minus(PRE_SIGNUP))
+          || account.joinedAt().isBefore(startedAt) || account.joinedAt().isAfter(now)) {
         return false;
       }
-      if (account.granted() != null) return account.granted() && account.allowPreSignup();
+      if (account.granted() != null) return account.granted() == granted && (!granted || account.allowPreSignup());
     }
-    store.saveConsent(principal.userId(), granted, onboarding, now);
+    store.saveConsent(principal.userId(), granted, granted && startedAt != null, now);
     return true;
   }
 

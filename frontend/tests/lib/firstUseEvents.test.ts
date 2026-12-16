@@ -53,7 +53,7 @@ test("pre-signup choices are sent only after same-tab opt-in handoff", async () 
   trackFirstUse("ONBOARDING_GPS_TAP", { consent: true });
   trackFirstUse("ZERO_SAVE_TAP", { consent: true }); // Outside the pre-signup allowlist
   expect(fetchStub).not.toHaveBeenCalled();
-  expect(await handoffFirstUseSignup({ consent: true, user })).toBe(true);
+  expect(await handoffFirstUseSignup({ consent: true, user, startedAt: Date.now() })).toBe(true);
   await vi.waitFor(() => expect(fetchStub).toHaveBeenCalledTimes(2));
   const [, request] = fetchStub.mock.calls[1];
   const { events } = JSON.parse(String(request?.body));

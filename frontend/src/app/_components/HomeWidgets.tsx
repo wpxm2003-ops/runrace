@@ -183,9 +183,11 @@ function longestWordLength(text: string): number {
   return Math.max(0, ...text.split(/\s+/).map((w) => w.length));
 }
 
-export function QuickAction({ href, icon, label }: { href: string; icon: HomeIconName; label: string }) {
+export function QuickAction({ href, icon, label, onClick }: {
+  href: string; icon: HomeIconName; label: string; onClick?: () => void;
+}) {
   return (
-    <Link href={href} className="group flex min-w-0 flex-col items-center gap-2 text-center">
+    <Link href={href} onClick={onClick} className="group flex min-w-0 flex-col items-center gap-2 text-center">
       <span className="flex h-14 w-14 items-center justify-center rounded-control border border-line bg-panel text-ink shadow-card transition-colors group-hover:border-brand/35 group-hover:bg-brand-soft group-hover:text-brand">
         <HomeIcon name={icon} />
       </span>

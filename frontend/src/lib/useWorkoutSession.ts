@@ -112,6 +112,7 @@ export function useWorkoutSession(
   } = useWorkoutLiveProgress(status, authUserRef, runtimeRef);
 
   const [gpsAttempt, setGpsAttempt] = useState(0);
+  const [permissionObserved, setPermissionObserved] = useState<"granted" | "denied" | "unavailable" | null>(null);
   const warmupFixesRef = useWorkoutGpsWarmup({
     attempt: gpsAttempt,
     authLoading: authState.loading,
@@ -122,6 +123,7 @@ export function useWorkoutSession(
     runtimeRef,
     setPosition,
     setGeoErrorState,
+    setPermissionObserved,
   });
 
   // ── GPS 유틸 ──────────────────────────────────────────────────────────────
@@ -425,6 +427,9 @@ export function useWorkoutSession(
   const visibleDistanceM = sessionVisible ? distanceM : 0;
   // ref가 아니라 prop을 읽는다 — 로케일이 바뀌면 이미 떠 있는 배너도 함께 바뀌어야 한다.
   const geoErrorMessage = resolveWorkoutGeoError(geoErrorState, geoMessages);
+  const geoSignal: "ready" | "timeout" | "unavailable" | null = !sessionVisible ? null
+    : geoErrorState && "code" in geoErrorState && geoErrorState.code !== "permission"
+      ? geoErrorState.code === "timeout" ? "timeout" : "unavailable" : visiblePosition ? "ready" : null;
 
   return {
     status: visibleStatus,
@@ -437,8 +442,11 @@ export function useWorkoutSession(
     elapsedSec: visibleElapsedSec,
     distanceM: visibleDistanceM,
     geoError: sessionVisible ? geoErrorMessage : null,
+    permissionObserved: sessionVisible ? permissionObserved : null,
+    geoSignal,
     retryGps: () => {
       setGeoErrorState(null);
+      setPermissionObserved(null);
       setGpsAttempt((attempt) => attempt + 1);
     },
     vehicleTier: sessionVisible ? vehicleTier : "normal",

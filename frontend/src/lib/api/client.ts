@@ -201,7 +201,7 @@ export async function exchangeFirebaseTokenForJwt(
   forceRefresh = false,
   signal?: AbortSignal,
   opts: { createNewAccount?: boolean } = {},
-): Promise<void> {
+): Promise<{ createdAt?: string } | undefined> {
   // 로그아웃 중에는 새 교환을 시작하지 않는다(signOut 전까지 currentUser가 이전 계정이라서).
   if (isLoggingOut()) return;
   // 이 교환이 시작된 인증 세대. 끝나기 전에 로그아웃이 시작되면 결과를 버린다.
@@ -222,7 +222,7 @@ export async function exchangeFirebaseTokenForJwt(
     }
   }
   if (res.ok) {
-    const data = (await res.json()) as { accessToken?: string; firebaseUid?: string };
+    const data = (await res.json()) as { accessToken?: string; firebaseUid?: string; createdAt?: string };
     throwIfAborted(signal);
     // 교환 응답이 돌아오는 사이 로그아웃/계정 전환이 일어날 수 있다. 요청 사용자와
     // 현재 Firebase 사용자, 백엔드가 확인한 UID가 모두 같고, 그사이 로그아웃이 시작되지
@@ -235,6 +235,7 @@ export async function exchangeFirebaseTokenForJwt(
       && auth.currentUser?.uid === user.uid
     ) {
       storeAccessToken(data.accessToken, data.firebaseUid);
+      return { createdAt: data.createdAt };
     }
   }
 }

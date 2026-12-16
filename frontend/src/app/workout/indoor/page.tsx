@@ -10,6 +10,7 @@ import { track, distanceBucket } from "@/lib/analytics";
 import { withRetry } from "@/lib/retry";
 import { workoutStartedAtFromPhotoEnd } from "@/lib/imageExif";
 import { useRequireAuth } from "@/lib/useRequireAuth";
+import { recordFirstUse, useFirstUseView } from "@/lib/firstUsePreferences";
 import { useLocale } from "@/lib/i18n";
 import { toWallClockIso } from "@/lib/format";
 import { useUnit } from "@/lib/UnitContext";
@@ -41,6 +42,7 @@ type PendingIndoorSubmission = {
 
 export default function IndoorRunPage() {
   const { user, loading } = useRequireAuth("/workout/indoor");
+  useFirstUseView("INDOOR_VIEW", Boolean(user && !loading));
   const { t } = useLocale();
   const { unit } = useUnit();
 
@@ -58,6 +60,7 @@ export default function IndoorRunPage() {
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!user) return;
+    recordFirstUse("INDOOR_SAVE_TAP");
 
     const errors: FieldErrors = {};
 

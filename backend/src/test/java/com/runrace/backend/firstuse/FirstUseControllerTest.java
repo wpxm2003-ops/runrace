@@ -31,7 +31,7 @@ class FirstUseControllerTest {
   private final AuthPrincipal principal = new AuthPrincipal(UUID.randomUUID(), "test-user");
   private final ObjectMapper mapper = new ObjectMapper();
   private final org.springframework.test.web.servlet.MockMvc mvc = MockMvcBuilders
-      .standaloneSetup(new FirstUseController(ingestion, mapper))
+      .standaloneSetup(new FirstUseController(ingestion, mapper, new FirstUseTime()))
       .setCustomArgumentResolvers(new CurrentUserArgumentResolver())
       .setControllerAdvice(new ApiExceptionHandler(mock(ErrorLogService.class))).build();
 

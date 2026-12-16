@@ -20,6 +20,7 @@ import { track, setAnalyticsUser } from "@/lib/analytics";
 import { auth } from "@/lib/firebase";
 import { markLoggedIn } from "@/lib/AuthProvider";
 import { useNativeBack } from "@/lib/useNativeBack";
+import { cancelFirstUseLogin, completeFirstUseLogin, recordFirstUse } from "@/lib/firstUsePreferences";
 
 export default function KakaoCallbackPage() {
   const { t, locale } = useLocale();
@@ -29,6 +30,7 @@ export default function KakaoCallbackPage() {
 
   function cancel() {
     request.current?.abort();
+    cancelFirstUseLogin();
     nativeNavigate("/", { replace: true });
   }
   useNativeBack(() => { if (status !== "committing") cancel(); }, status !== "conflict");
@@ -59,21 +61,24 @@ export default function KakaoCallbackPage() {
 
       const returnTo = consumeKakaoAttempt(state);
       if (!returnTo || oauthError || !code) {
+        cancelFirstUseLogin();
         setStatus("invalid");
         return;
       }
       timer = setTimeout(() => {
         controller.abort();
+        cancelFirstUseLogin();
         setStatus("timeout");
       }, KAKAO_CALLBACK_TIMEOUT_MS);
       try {
-        await completeKakaoLogin(code, signal, () => {
+        const session = await completeKakaoLogin(code, signal, () => {
           clearTimeout(timer);
           setStatus("committing");
         });
         if (signal.aborted) return;
         const user = auth.currentUser;
         if (user) {
+          completeFirstUseLogin(user, session?.createdAt, session?.newCredential);
           void setAnalyticsUser(user.uid);
           if (isKakaoNative()) {
             const created = Date.parse(user.metadata.creationTime ?? "");
@@ -89,6 +94,7 @@ export default function KakaoCallbackPage() {
         if (showKakaoAccountConflict(failure, returnTo)) {
           setStatus("conflict");
         } else {
+          cancelFirstUseLogin();
           setError(toAuthDisplayError(failure));
           setStatus("invalid");
         }
@@ -104,6 +110,7 @@ export default function KakaoCallbackPage() {
   }, []);
 
   function retry() {
+    recordFirstUse("LOGIN_RETRY_TAP");
     const query = new URLSearchParams({ highlight: "kakao", return: kakaoRetryDestination(), lang: locale });
     nativeNavigate(`/login?${query}`, { replace: true });
   }

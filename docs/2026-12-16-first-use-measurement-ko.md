@@ -1,6 +1,6 @@
 # 런레이스 신규 이용 계측 · B 통합 안내
 
-기준은 `origin/main`의 `29a46c100379f0b8b2e74889313792ec34b72b5b`다. B는 수집 API, 개인정보 선택 처리, 집계, 관리자 `/sb`를 구현했다. 홈·온보딩·인증·운동·재방문 화면과 훅의 연결은 A+B 통합에서 이 문서의 체크리스트를 적용한다.
+기준은 `origin/main`의 `29a46c100379f0b8b2e74889313792ec34b72b5b`다. B는 수집 API, 개인정보 선택 처리, 집계, 관리자 `/sb`를 구현했다. [A+B 통합 보고서](2026-12-16-first-use-integration-ko.md)에 실제 선택 동의와 화면별 호출, 검증 결과를 정리했다.
 
 ## 관리자 화면
 
@@ -35,7 +35,7 @@ trackFirstUse("LOCATION_DENIED", context); // 관측한 권한 결과
 
 // 가입 전에 같은 탭에서 승인된 경우의 예
 trackFirstUse("ONBOARDING_GPS_TAP", { consent: optionalAnalyticsConsent });
-void handoffFirstUseSignup({ user: provisionedUser, consent: optionalAnalyticsConsent })
+void handoffFirstUseSignup({ user: provisionedUser, consent: optionalAnalyticsConsent, startedAt })
   .then((accepted) => { /* 다음 이벤트에 사용할 동의 상태 동기화 */ });
 
 // authenticated settings 화면
@@ -45,7 +45,7 @@ void setFirstUseConsent(user, false).then((confirmed) => {
 });
 ```
 
-- 서버는 같은 탭 사전 동의 전달 시 활성 RunRace 계정 생성 30분 이내인지 확인한다. 기존 거부를 사전 동의로 덮어쓰지 않는다. 기존 로그인 응답에는 서버 신규 여부 플래그가 없으므로 연결부는 확정된 신규 흐름에서 이 헬퍼를 호출한다. 신규 여부를 확정할 수 있는 플래그를 A에서 제공하지 않는 경로에서는 서버 계정 생성 시각 검증으로 오래된 계정의 전달을 제한하되, 사전 이벤트 전달이 필요한 흐름의 가입 판정은 통합 테스트로 확인한다.
+- 서버는 같은 탭 사전 동의 전달 시 30분 이내의 로그인 시도 시작보다 계정 생성 시각이 뒤인지 확인한다. 기존 거부를 사전 동의로 덮어쓰지 않는다. 연결부는 공급자가 신규 자격 증명을 반환했거나 사용자가 계정 충돌 화면에서 신규 계정 만들기를 선택했고, 서버 로그인 응답의 `createdAt`도 일치하는 경우에만 넘긴다.
 - 인증 후 기기와 서버가 모두 승인한 상태에서만 전송한다. 승인 확인 전엔 `null`을 사용한다. 설정 저장의 실패·오프라인 상태에서 UI 행동을 대기시키지 않는다. 사용자가 거부를 누르면 기기 선택은 즉시 거부로 저장하고 큐를 비운 뒤, 서버 확인까지 연결 복구 때 재요청한다. 동의 변경 호출은 같은 UI에서 순서대로 처리한다. GPC·DNT와 내부 표시도 클라이언트·서버의 해당 범위에서 수집을 막는다.
 - 로그인 전 이벤트는 같은 탭 `sessionStorage`에 최대 16건을 두고, 30분 지난 항목은 꺼낼 때 버린다. 확인된 가입 뒤 승인된 흐름에서만 넘긴다. 브라우저 탭을 새로 시작하거나 WebView가 바뀌면 해당 연결은 관측되지 않을 수 있다. 인증 후 큐는 메모리 최대 48건, 재시도 가능 시간 24시간이다. 기존 자체 JWT를 인증 헤더에만 쓰며 계측이 토큰 교환을 시작하지 않는다.
 

@@ -7,6 +7,8 @@ import { WeeklyGoalCard } from "@/app/_components/WeeklyGoalCard";
 import { PersonalRunCard } from "@/app/_components/PersonalRunCard";
 import { WeeklyGoalSheet } from "@/app/_components/WeeklyGoalSheet";
 import { WelcomeOnboarding } from "@/app/_components/WelcomeOnboarding";
+import { FirstUseConsent } from "@/app/_components/FirstUseConsent";
+import { recordFirstUse, useFirstUseView } from "@/lib/firstUsePreferences";
 import { firstWorkoutText } from "@/lib/i18n/firstWorkout";
 import { Card } from "@/app/_components/ui/Card";
 import { EmptyState } from "@/app/_components/ui/EmptyState";
@@ -48,6 +50,7 @@ export default function HomeContent() {
   const { t, locale } = useLocale();
   const { unit } = useUnit();
   const { user, loading: authLoading, hint } = useAuthUser();
+  useFirstUseView("HOME_VIEW", !authLoading);
   // /en 같은 언어별 홈에서는 공개 페이지 링크도 같은 언어 사본으로(크롤러가 한국어 페이지로 빠지지 않게).
   const seoHref = useSeoHref();
   const today = useMemo(() => new Date(), []);
@@ -92,7 +95,7 @@ export default function HomeContent() {
     : "0";
 
   const quickActions = [
-    { href: "/challenges", icon: "race" as const, label: t.home_quick_races },
+    { href: "/challenges", icon: "race" as const, label: t.home_quick_races, onClick: () => recordFirstUse("HOME_RACE_TAP") },
     { href: seoHref("/training"), icon: "training" as const, label: t.home_quick_training },
     { href: "/workout/indoor", icon: "indoor" as const, label: t.indoor_title },
     isCrewAvailable(locale)
@@ -111,16 +114,17 @@ export default function HomeContent() {
         </h1>
       </section>
 
-      <div className="mb-4 grid grid-cols-2 gap-2">
-        <Link href="/workout" className="flex min-h-11 items-center justify-center gap-2 rounded-control bg-brand px-2 py-2 text-center text-sm font-black text-night">
+      <div className="mb-4 grid grid-cols-2 gap-2 break-keep [overflow-wrap:anywhere]">
+        <Link href="/workout" onClick={() => recordFirstUse("HOME_GPS_TAP")} className="flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-control bg-brand px-2 py-2 text-center text-sm font-black text-night">
           <HomeIcon name="run" className="h-5 w-5 shrink-0" />
           {firstWorkoutText[locale].gps}
         </Link>
-        <Link href="/workout/indoor" className="flex min-h-11 items-center justify-center gap-2 rounded-control border border-line bg-panel px-2 py-2 text-center text-sm font-bold text-ink">
+        <Link href="/workout/indoor" onClick={() => recordFirstUse("HOME_INDOOR_TAP")} className="flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-control border border-line bg-panel px-2 py-2 text-center text-sm font-bold text-ink">
           <HomeIcon name="indoor" className="h-5 w-5 shrink-0" />
           {firstWorkoutText[locale].indoor}
         </Link>
       </div>
+      <FirstUseConsent />
 
       {user ? <div className="mb-4"><PersonalRunCard key={user.uid} user={user} home /></div> : null}
 

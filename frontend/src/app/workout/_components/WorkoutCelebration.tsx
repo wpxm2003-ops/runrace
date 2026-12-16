@@ -21,6 +21,7 @@ import { useWorkoutExploration } from "@/lib/useWorkoutExploration";
 import { firstWorkoutText } from "@/lib/i18n/firstWorkout";
 import { formatClock } from "@/lib/workoutDisplay";
 import { Modal } from "@/app/_components/ui/Modal";
+import { recordFirstUse } from "@/lib/firstUsePreferences";
 
 const CONFETTI_COLORS = ["#f59e0b", "#ef4444", "#3b82f6", "#10b981", "#8b5cf6", "#ec4899"] as const;
 const AUTO_NAVIGATE_SEC = 15;
@@ -164,7 +165,7 @@ export function WorkoutCelebration({
       ) : null}
 
       <div
-        className="relative z-10 p-4 text-center sm:p-6"
+        className="relative z-10 break-keep [overflow-wrap:anywhere] p-4 text-center sm:p-6"
       >
         {shortRun && (
           <div className="mb-3 text-left">
@@ -175,7 +176,10 @@ export function WorkoutCelebration({
             <div className="mt-3 grid gap-2">
               <button type="button" onClick={onTryAgain}
                 className="min-h-11 rounded-xl bg-night px-3 py-2 text-sm font-bold text-white">{first.tryNow}</button>
-              <button type="button" onClick={() => nativeNavigate("/workout/indoor")}
+              <button type="button" onClick={() => {
+                recordFirstUse(shortRun.distanceM === 0 ? "ZERO_INDOOR_TAP" : "SHORT_INDOOR_TAP");
+                nativeNavigate("/workout/indoor");
+              }}
                 className="min-h-11 rounded-xl border border-line px-3 py-2 text-sm font-semibold">{first.indoor}</button>
             </div>
           </div>

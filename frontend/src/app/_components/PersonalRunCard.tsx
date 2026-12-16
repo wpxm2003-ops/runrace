@@ -9,6 +9,7 @@ import {
 import { apiErrorCode } from "@/lib/api/apiError";
 import { ymd } from "@/lib/format";
 import { useLocale } from "@/lib/i18n";
+import { recordFirstUse } from "@/lib/firstUsePreferences";
 import { runBadgeKeys, runningText } from "@/lib/i18n/personalRunning";
 import { firstWorkoutText } from "@/lib/i18n/firstWorkout";
 import { nativeNavigate } from "@/lib/nativeNav";
@@ -67,6 +68,8 @@ function PlanForm({ data, save, dismiss, tomorrow, busy }: {
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy) return;
+    recordFirstUse("RESERVATION_SAVE_TAP");
     const local = new Date(`${date}T${time}:00`);
     if (!Number.isFinite(local.getTime()) || dateKey(local) !== date || timeKey(local) !== time || local <= new Date()) {
       setValid(false);
@@ -127,6 +130,10 @@ export function PersonalRunCard({ user, completion = false, earned = [], home = 
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  function openForm(value: "tomorrow" | "choose") {
+    recordFirstUse("RESERVATION_OPEN_TAP");
+    setForm(value);
+  }
   useEffect(() => {
     if (completion) void mutate();
   }, [completion, mutate]);
@@ -193,7 +200,11 @@ export function PersonalRunCard({ user, completion = false, earned = [], home = 
         </div>
       ) : null}
       {form ? <PlanForm key={form} data={data} busy={busy} tomorrow={form === "tomorrow"} dismiss={() => setForm(null)}
-        save={(body) => act(() => saveRunPlan(user, body))} /> : (
+        save={(body) => act(async () => {
+          const result = await saveRunPlan(user, body);
+          recordFirstUse("RESERVATION_SAVED");
+          return result;
+        })} /> : (
         <div className="mt-3 flex flex-wrap gap-2">
           {challenge.phase === "EXPIRED" ? (
             <button type="button" className={primary} disabled={busy} onClick={() => void act(() => restartRunChallenge(user))}>{s.restart}</button>
@@ -202,8 +213,8 @@ export function PersonalRunCard({ user, completion = false, earned = [], home = 
               {data.ghostId ? s.ghost : s.start}
             </button>
           ) : null}
-          {completion && !activePlan ? <button className={primary} type="button" onClick={() => setForm("tomorrow")}>{s.tomorrow}</button> : null}
-          <button className={secondary} type="button" onClick={() => setForm("choose")}>{activePlan ? s.change : s.choose}</button>
+          {completion && !activePlan ? <button className={primary} type="button" onClick={() => openForm("tomorrow")}>{s.tomorrow}</button> : null}
+          <button className={secondary} type="button" onClick={() => openForm("choose")}>{activePlan ? s.change : s.choose}</button>
           {activePlan ? (
             <button className={secondary} type="button" disabled={busy}
               onClick={() => void act(() => cancelRunPlan(user, plan.revision))}>{s.cancel}</button>

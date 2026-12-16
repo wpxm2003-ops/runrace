@@ -6,6 +6,7 @@ import { markLoggedIn } from "./AuthProvider";
 import { nativeNavigate } from "./nativeNav";
 import { setAnalyticsUser, track } from "./analytics";
 import { cancelKakaoPendingSignup, completeKakaoNewAccount } from "./kakaoAuth";
+import { cancelFirstUseLogin, completeFirstUseLogin } from "./firstUsePreferences";
 import {
   clearAccountConflict,
   loginUrlForOriginalMethod,
@@ -17,6 +18,7 @@ import {
  * 폐기) 기존 계정의 방법 버튼을 강조한 로그인 화면으로 간다. 로그아웃이 실패하면 false.
  */
 export async function continueWithOriginalMethod(conflict: AccountConflict): Promise<boolean> {
+  cancelFirstUseLogin();
   const loginUrl = loginUrlForOriginalMethod(conflict);
   if (conflict.kind === "kakao") {
     await cancelKakaoPendingSignup(conflict.pendingSignupToken);
@@ -39,17 +41,19 @@ export async function continueWithOriginalMethod(conflict: AccountConflict): Pro
  */
 export async function startNewAccount(conflict: AccountConflict): Promise<void> {
   let method: "google" | "kakao";
+  let session: { createdAt?: string } | undefined;
   if (conflict.kind === "kakao") {
-    await completeKakaoNewAccount(conflict.pendingSignupToken);
+    session = await completeKakaoNewAccount(conflict.pendingSignupToken);
     method = "kakao";
   } else {
     const user = auth.currentUser;
     if (!user) throw new ApiError(401, "API 401: no_firebase_user");
-    await exchangeFirebaseTokenForJwt(user, false, undefined, { createNewAccount: true });
+    session = await exchangeFirebaseTokenForJwt(user, false, undefined, { createNewAccount: true });
     method = "google";
   }
   markLoggedIn();
   const uid = auth.currentUser?.uid;
+  if (auth.currentUser) completeFirstUseLogin(auth.currentUser, session?.createdAt, true);
   if (uid) void setAnalyticsUser(uid);
   void track("sign_up", { method });
   void track("login", { method });

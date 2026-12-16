@@ -39,6 +39,11 @@ import { useWorkoutGhostRace } from "./useWorkoutGhostRace";
 import { useWorkoutNsmGuide } from "./useWorkoutNsmGuide";
 import { NsmPlanLookupNotice } from "@/app/_components/NsmPlanLookupNotice";
 import { useWorkoutStop } from "./useWorkoutStop";
+import { recordFirstUse, useFirstUsePreference } from "@/lib/firstUsePreferences";
+import type { FirstUseKind } from "@/lib/firstUseEvents";
+
+const permissionEvents = { granted: "LOCATION_GRANTED", denied: "LOCATION_DENIED", unavailable: "LOCATION_UNAVAILABLE" } as const;
+const signalEvents = { ready: "GPS_FIX_READY", timeout: "GPS_FIX_TIMEOUT", unavailable: "GPS_FIX_UNAVAILABLE" } as const;
 
 /** 러닝 화면에 동시에 띄우는 라이벌 격차 배너 상한 — 지도가 배너로 덮이지 않게. */
 const MAX_RIVAL_GAP_BANNERS = 3;
@@ -71,6 +76,23 @@ export default function WorkoutPageContent() {
   const counting = ownerUid != null && countdownOwnerUid === ownerUid;
 
   const active = session.status !== "idle";
+  const firstUse = useFirstUsePreference();
+  const latestObservation = useRef<{ owner: string | null; permission?: FirstUseKind; signal?: FirstUseKind }>({ owner: null });
+  const zeroRetryOwner = useRef<string | null>(null);
+  const { permissionObserved, geoSignal } = session;
+  useEffect(() => {
+    const uid = ownerUid ?? null;
+    if (latestObservation.current.owner !== uid) latestObservation.current = { owner: uid };
+    if (!firstUse.allowed || active || !uid) return;
+    const permission = permissionObserved ? permissionEvents[permissionObserved] : undefined;
+    const signal = geoSignal ? signalEvents[geoSignal] : undefined;
+    if (permission && permission !== latestObservation.current.permission && recordFirstUse(permission)) {
+      latestObservation.current.permission = permission;
+    }
+    if (signal && permissionObserved !== "denied" && signal !== latestObservation.current.signal && recordFirstUse(signal)) {
+      latestObservation.current.signal = signal;
+    }
+  }, [firstUse.allowed, active, geoSignal, ownerUid, permissionObserved]);
   const locked = session.clientWorkoutId != null && session.clientWorkoutId === lockedWorkoutId;
 
   /**
@@ -210,6 +232,9 @@ export default function WorkoutPageContent() {
           explorationUser={celebration.shortRun ? undefined : user}
           shortRun={celebration.shortRun}
           onTryAgain={() => {
+            const zero = celebration.shortRun?.distanceM === 0;
+            zeroRetryOwner.current = zero ? user.uid : null;
+            recordFirstUse(zero ? "ZERO_RETRY_TAP" : "SHORT_RETRY_TAP");
             setCelebration(null);
             session.retryGps();
           }}
@@ -219,20 +244,24 @@ export default function WorkoutPageContent() {
 
       {stop.decision ? (
         <Modal title={stopTitle} onDismiss={() => stop.resolveStop("keep")}>
-          <div className="p-5">
+          <div className="break-keep [overflow-wrap:anywhere] p-5">
             <h2 className="text-lg font-bold">{stopTitle}</h2>
             <p className="mt-2 text-sm text-muted">{stop.decision.canSave ? first.zeroMessage : first.noRoute}</p>
             <div className="mt-4 grid gap-2">
               <button type="button" autoFocus onClick={() => {
+                if (Math.round(session.distanceM) === 0) recordFirstUse("ZERO_KEEP_TAP");
                 stop.resolveStop("keep");
                 session.resume(user.uid);
               }}
                 className="min-h-11 rounded-xl bg-night px-3 py-2 text-sm font-bold text-white">{first.keep}</button>
               {stop.decision.canSave ? (
-                <button type="button" onClick={() => stop.resolveStop("save")}
+                <button type="button" onClick={() => { recordFirstUse("ZERO_SAVE_TAP"); stop.resolveStop("save"); }}
                   className="min-h-11 rounded-xl border border-line px-3 py-2 text-sm font-semibold">{first.saveZero}</button>
               ) : null}
-              <button type="button" onClick={() => stop.resolveStop("discard")}
+              <button type="button" onClick={() => {
+                if (Math.round(session.distanceM) === 0) recordFirstUse("ZERO_DISCARD_TAP");
+                stop.resolveStop("discard");
+              }}
                 className="min-h-11 rounded-xl px-3 py-2 text-sm font-semibold text-red-700">{first.discard}</button>
             </div>
           </div>
@@ -246,19 +275,32 @@ export default function WorkoutPageContent() {
         user={user}
       />
 
-      <div className="shrink-0 border-b border-zinc-200 bg-white px-4 py-2.5 sm:px-6 sm:py-3">
+      <div className="shrink-0 break-keep [overflow-wrap:anywhere] border-b border-zinc-200 bg-white px-4 py-2.5 sm:px-6 sm:py-3">
         <h1 className="text-lg font-semibold sm:text-xl">{t.workout_title}</h1>
         {!active ? (
           <>
             <p className="mt-0.5 text-xs text-zinc-600">{first.rule}</p>
             <div className="flex flex-wrap gap-x-4 text-sm font-semibold">
-              <Link className="inline-flex min-h-11 items-center text-ink underline" href="/workout/indoor">{first.indoor}</Link>
+              <Link className="inline-flex min-h-11 items-center text-ink underline" href="/workout/indoor"
+                onClick={() => { if (!session.position || session.geoError) recordFirstUse("INDOOR_FALLBACK_TAP"); }}>{first.indoor}</Link>
               {(!session.position || session.geoError) && (
-                <button type="button" className="min-h-11 text-ink underline" onClick={session.retryGps}>{first.retryLocation}</button>
+                <button type="button" className="min-h-11 text-ink underline" onClick={() => {
+                  recordFirstUse("LOCATION_RETRY_TAP");
+                  session.retryGps();
+                }}>{first.retryLocation}</button>
               )}
             </div>
             {session.geoError && (
-              <p role="status" className="text-xs text-red-800">{session.geoError} {settings}</p>
+              <>
+                <p role="status" className="text-xs text-red-800">{session.geoError}</p>
+                <details>
+                  <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold"
+                    onClick={(event) => { if (!event.currentTarget.closest("details")?.open) recordFirstUse("LOCATION_SETTINGS_TAP"); }}>
+                    {first.settings}
+                  </summary>
+                  <p className="pb-2 text-xs text-zinc-700">{settings}</p>
+                </details>
+              </>
             )}
             {!session.geoError && !session.position && <p className="text-xs text-zinc-600">{first.signal}</p>}
           </>
@@ -280,6 +322,8 @@ export default function WorkoutPageContent() {
               // 반환해도 이력만 남으면 운영 화면의 "운동 시작" 건수가 실제와 어긋난다.
               if (session.start(user.uid, trainingPlan)) {
                 void recordWorkoutStart(user).catch(() => undefined);
+                if (zeroRetryOwner.current === user.uid) recordFirstUse("ZERO_RETRY_STARTED");
+                zeroRetryOwner.current = null;
               }
             }}
             onComplete={() => setCountdownOwnerUid(null)}
@@ -451,12 +495,17 @@ export default function WorkoutPageContent() {
             distanceM={session.distanceM}
             paceLabel={session.paceLabel}
             onStart={() => {
+              recordFirstUse("GPS_START_TAP");
               setSaveError(null);
               setCountdownOwnerUid(user.uid);
             }}
             onPause={() => session.pause(user.uid)}
             onResume={() => session.resume(user.uid)}
-            onStop={stop.requestStop}
+            onStop={() => {
+              const rounded = Math.round(session.distanceM);
+              if (rounded > 0 && rounded < 300 && session.path.length) recordFirstUse("SHORT_SAVE_TAP");
+              stop.requestStop();
+            }}
             startDisabled={saving || counting || session.geoStartBlocked}
             stopDisabled={saving}
           />

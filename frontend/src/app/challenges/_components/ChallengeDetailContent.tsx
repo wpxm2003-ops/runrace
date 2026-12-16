@@ -46,6 +46,7 @@ import { formatDateRange } from "@/lib/format";
 import { useAuthUser } from "@/lib/useAuthUser";
 import { nativeNavigate } from "@/lib/nativeNav";
 import { useLocale } from "@/lib/i18n";
+import { recordFirstUse } from "@/lib/firstUsePreferences";
 import { useUnit } from "@/lib/UnitContext";
 import { formatGoalDistance } from "@/lib/units";
 import { useRouteId } from "@/lib/useRouteId";
@@ -241,6 +242,7 @@ export default function ChallengeDetailContent() {
   }, [user, detail, id, confirm, t]);
 
   async function onJoin() {
+    recordFirstUse("RACE_JOIN_TAP");
     const { search, hash } = window.location;
     const returnPath = id == null ? undefined : raceReturnPath(id, invite?.inviterId, search, hash);
     if (!user || !id) { redirectToLogin(returnPath); return; }

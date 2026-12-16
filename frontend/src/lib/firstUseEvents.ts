@@ -11,9 +11,10 @@ export const firstUseKinds = [
   "HOME_GPS_TAP", "HOME_INDOOR_TAP", "HOME_RACE_TAP",
   "ONBOARDING_NEXT_TAP", "ONBOARDING_SKIP_TAP", "ONBOARDING_GPS_TAP", "ONBOARDING_INDOOR_TAP",
   "ONBOARDING_RACE_TAP", "LOGIN_GOOGLE_TAP", "LOGIN_KAKAO_TAP", "LOGIN_RETRY_TAP",
+  "INDOOR_SAVE_TAP",
   "GPS_START_TAP", "LOCATION_RETRY_TAP", "LOCATION_SETTINGS_TAP", "INDOOR_FALLBACK_TAP",
   "ZERO_KEEP_TAP", "ZERO_DISCARD_TAP", "ZERO_SAVE_TAP", "ZERO_RETRY_TAP", "ZERO_INDOOR_TAP",
-  "SHORT_KEEP_TAP", "SHORT_DISCARD_TAP", "SHORT_SAVE_TAP",
+  "SHORT_KEEP_TAP", "SHORT_DISCARD_TAP", "SHORT_SAVE_TAP", "SHORT_RETRY_TAP", "SHORT_INDOOR_TAP",
   "RESERVATION_OPEN_TAP", "RESERVATION_SAVE_TAP", "RACE_JOIN_TAP",
 ] as const;
 
@@ -53,15 +54,19 @@ async function requestFirstUse(path: string, user: User, signal: AbortSignal, me
   return response;
 }
 
-function allowedToCollect(context: FirstUseContext) {
+export function firstUseAvailable() {
   if (typeof window === "undefined" || process.env.NEXT_PUBLIC_FIRST_USE_ANALYTICS_ENABLED !== "1") return false;
   const browser = navigator as Navigator & { globalPrivacyControl?: boolean };
-  return context.consent === true && !context.internal && internalTrafficState() !== "internal"
+  return internalTrafficState() !== "internal"
     && !browser.globalPrivacyControl && browser.doNotTrack !== "1";
 }
 
+function allowedToCollect(context: FirstUseContext) {
+  return context.consent === true && !context.internal && firstUseAvailable();
+}
+
 function canPrecedeSignup(kind: FirstUseKind) {
-  return kind.startsWith("HOME_") || kind.startsWith("ONBOARDING_") || kind.startsWith("LOGIN_");
+  return kind.startsWith("HOME_") || kind.startsWith("ONBOARDING_") || kind.startsWith("LOGIN_") || kind === "RACE_JOIN_TAP";
 }
 
 function readPreSignup(now: number): Event[] {
@@ -84,7 +89,7 @@ export function clearFirstUseEvents(): void {
 }
 
 function pending(user: User): Queue {
-  if (queue?.user !== user) {
+  if (queue?.user.uid !== user.uid) {
     queue?.request?.abort();
     queue = { user, events: [] };
   }
@@ -151,11 +156,12 @@ export async function getFirstUseConsent(user: User): Promise<boolean | null> {
 }
 
 /** Use only for an explicit authenticated preference change. */
-export async function setFirstUseConsent(user: User, granted: boolean): Promise<boolean> {
+export async function setFirstUseConsent(user: User, granted: boolean, startedAt?: number): Promise<boolean> {
   if (!granted) clearFirstUseEvents();
   else if (!allowedToCollect({ consent: true })) return false;
   try {
-    await requestFirstUse(consentPath, user, AbortSignal.timeout(4_000), "PUT", { granted });
+    await requestFirstUse(consentPath, user, AbortSignal.timeout(4_000), "PUT",
+      { granted, ...(startedAt ? { onboarding: true, startedAt } : {}) });
     return true;
   } catch {
     return false;
@@ -163,16 +169,20 @@ export async function setFirstUseConsent(user: User, granted: boolean): Promise<
 }
 
 /** Call after the signup flow has an authenticated RunRace session and the same-tab optional consent is still true. */
-export async function handoffFirstUseSignup(context: FirstUseContext & { user: User }): Promise<boolean> {
+export async function handoffFirstUseSignup(
+  context: FirstUseContext & { user: User; startedAt: number },
+  current = () => true,
+): Promise<boolean> {
   if (!allowedToCollect(context)) {
     clearFirstUseEvents();
     return false;
   }
   try {
     await requestFirstUse(consentPath, context.user, AbortSignal.timeout(4_000), "PUT",
-      { granted: true, onboarding: true });
-    const current = pending(context.user);
-    current.events = [...readPreSignup(Math.floor(Date.now() / 1000)), ...current.events].slice(0, MAX_PENDING);
+      { granted: true, onboarding: true, startedAt: context.startedAt });
+    if (!current()) return false;
+    const active = pending(context.user);
+    active.events = [...readPreSignup(Math.floor(Date.now() / 1000)), ...active.events].slice(0, MAX_PENDING);
     preSignup.remove();
     flushFirstUseEvents(context);
     return true;

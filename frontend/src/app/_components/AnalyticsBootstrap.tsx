@@ -12,6 +12,7 @@ import { captureRaceInviteFromLocation, reportRaceInvite } from "@/lib/raceInvit
 import { detectClientPlatform } from "@/lib/clientPlatform";
 import { detectInternalTraffic } from "@/lib/internalTraffic";
 import { isNsmReportPath } from "@/lib/nsmReportRoute";
+import { refreshFirstUse } from "@/lib/firstUsePreferences";
 
 /**
  * 재방문 측정 부팅 — AppShell에 한 번 마운트한다.
@@ -73,6 +74,7 @@ export function AnalyticsBootstrap() {
     const platform = detectClientPlatform();
     const ping = () => {
       void pingDailyActivity(user, platform);
+      refreshFirstUse();
     };
     ping();
 

@@ -18,6 +18,8 @@ import { useLocale } from "@/lib/i18n";
 import { useRequireAuth } from "@/lib/useRequireAuth";
 import { useUnit } from "@/lib/UnitContext";
 import { useWorkoutSessionContext } from "@/lib/WorkoutSessionProvider";
+import { FirstUseConsent } from "@/app/_components/FirstUseConsent";
+import { forgetFirstUseAccount } from "@/lib/firstUsePreferences";
 
 function MySettingsContent({ user }: { user: User }) {
   const { t } = useLocale();
@@ -45,6 +47,7 @@ function MySettingsContent({ user }: { user: User }) {
       </Card>
 
       <NotificationToggle user={user} />
+      <FirstUseConsent settings />
       <LiveProgressToggle user={user} />
       {/* Android 앱에서만 보인다(웹·iOS에서는 렌더하지 않음). */}
       <HealthConnectSettingsCard user={user} />
@@ -73,6 +76,7 @@ function MySettingsContent({ user }: { user: User }) {
             });
             if (!ok) return;
             await deleteAccount(user);
+            forgetFirstUseAccount(user.uid);
             if ((await logout()) === "failed") toast.error(t.logout_failed);
           }}
           className="min-h-12 w-full border-t border-line px-4 text-left text-sm font-medium text-red-600 transition-colors hover:bg-red-50"

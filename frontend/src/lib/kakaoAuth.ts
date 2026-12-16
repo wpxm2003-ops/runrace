@@ -2,12 +2,13 @@ import { Capacitor } from "@capacitor/core";
 import { deleteApp, initializeApp } from "firebase/app";
 import { inMemoryPersistence, initializeAuth, signInWithCustomToken, updateCurrentUser } from "firebase/auth";
 import { auth } from "./firebase";
-import { publicPost, apiFetch, postFirebaseLogin, waitForWithSignal } from "./api/client";
+import { publicPost, exchangeFirebaseTokenForJwt, postFirebaseLogin, waitForWithSignal } from "./api/client";
 import { safeReturnPath } from "./authLogin";
 import { currentAuthGeneration, isAuthStale, storeAccessToken } from "./accessToken";
 import { nativeNavigate } from "./nativeNav";
 import { isAccountExistsError, StaleAuthError } from "./api/apiError";
 import { showAccountConflict } from "./accountConflict";
+import { isFirstUseNewCredential } from "./firstUsePreferences";
 
 /** 네이티브 앱 복귀용 커스텀 스킴 — 카카오 OAuth redirect_uri로는 사용 불가(KOE006) */
 export const KAKAO_NATIVE_CALLBACK_SCHEME = "com.runrace.app://kakao/callback";
@@ -180,7 +181,7 @@ export function showKakaoAccountConflict(e: unknown, returnTo: string): boolean 
  * authorization code → 백엔드 → Firebase Custom Token → Firebase 세션 생성.
  * 같은 이메일의 다른 방식 계정이 있으면 AccountExistsError(보류 가입 토큰 포함)를 던진다.
  */
-export async function completeKakaoLogin(code: string, signal: AbortSignal, onCommit?: () => void): Promise<void> {
+export async function completeKakaoLogin(code: string, signal: AbortSignal, onCommit?: () => void) {
   const previousUser = auth.currentUser;
   const generation = currentAuthGeneration();
   const redirectUri = kakaoRedirectUri();
@@ -196,29 +197,35 @@ export async function completeKakaoLogin(code: string, signal: AbortSignal, onCo
   const app = initializeApp(auth.app.options, `kakao-${crypto.randomUUID()}`);
   try {
     const temporaryAuth = initializeAuth(app, { persistence: inMemoryPersistence });
-    const { user } = await waitForWithSignal(signInWithCustomToken(temporaryAuth, firebaseCustomToken), signal);
+    const credential = await waitForWithSignal(signInWithCustomToken(temporaryAuth, firebaseCustomToken), signal);
+    const { user } = credential;
     const token = await waitForWithSignal(user.getIdToken(), signal);
     const response = await postFirebaseLogin(token, signal);
     if (!response.ok) throw new Error("Kakao backend sign-in failed");
-    const session = await response.json() as { accessToken?: string; firebaseUid?: string };
+    const session = await response.json() as { accessToken?: string; firebaseUid?: string; createdAt?: string };
     signal.throwIfAborted();
     if (auth.currentUser !== previousUser || isAuthStale(generation)) throw new StaleAuthError();
     if (!session.accessToken || session.firebaseUid !== user.uid) throw new Error("Kakao backend session invalid");
     onCommit?.();
     await updateCurrentUser(auth, user);
-    if (auth.currentUser?.uid === user.uid) storeAccessToken(session.accessToken, user.uid);
+    if (auth.currentUser?.uid === user.uid) {
+      storeAccessToken(session.accessToken, user.uid);
+      return { createdAt: session.createdAt, newCredential: isFirstUseNewCredential(credential) };
+    }
   } finally {
     void deleteApp(app).catch(() => {});
   }
 }
 
 /** 같은 이메일 안내에서 "새 계정으로 시작" — 보류 가입 토큰으로 새 카카오 계정을 만들고 로그인한다. */
-export async function completeKakaoNewAccount(pendingSignupToken: string): Promise<void> {
+export async function completeKakaoNewAccount(pendingSignupToken: string) {
   const { firebaseCustomToken } = await publicPost<{ firebaseCustomToken: string }>(
     "/api/auth/kakao/new-account",
     { pendingSignupToken },
   );
-  await finishKakaoSignIn(firebaseCustomToken);
+  await signInWithCustomToken(auth, firebaseCustomToken);
+  const user = auth.currentUser;
+  if (user) return exchangeFirebaseTokenForJwt(user, false, undefined, { createNewAccount: true });
 }
 
 /** 보류 가입 버리기를 기다리는 최대 시간 — 넘으면 요청은 두고 로그인 화면으로 간다. */
@@ -237,14 +244,5 @@ export async function cancelKakaoPendingSignup(pendingSignupToken: string): Prom
     await Promise.race([request, waitLimit]);
   } finally {
     clearTimeout(timer);
-  }
-}
-
-async function finishKakaoSignIn(firebaseCustomToken: string): Promise<void> {
-  await signInWithCustomToken(auth, firebaseCustomToken);
-
-  const user = auth.currentUser;
-  if (user) {
-    await apiFetch("/api/auth/login", { method: "POST", user, redirectOn401: false });
   }
 }
