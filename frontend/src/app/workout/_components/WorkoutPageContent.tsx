@@ -197,6 +197,7 @@ export default function WorkoutPageContent() {
   const settings = /Android/i.test(ua) ? first.android
     : isIosWeb() || /iPhone|iPad|iPod/i.test(ua) ? first.ios : first.desktop;
   const stopTitle = stop.decision?.canSave ? first.zeroTitle : t.workout_no_route;
+  const visibleCelebration = celebration?.ownerUid === ownerUid ? celebration : null;
   const guide = session.nsmWorkout?.session && workoutId ? (
     <NsmSessionGuide
       workout={session.nsmWorkout}
@@ -220,25 +221,25 @@ export default function WorkoutPageContent() {
         />
       ) : null}
 
-      {celebration && celebration.ownerUid === ownerUid ? (
+      {visibleCelebration ? (
         <WorkoutCelebration
-          recordId={celebration.recordId}
-          personalBest={celebration.personalBest}
-          achievements={celebration.achievements}
-          ghostResult={celebration.ghostResult}
-          ghostLabel={celebration.ghostLabel}
-          showNsmCta={celebration.showNsmCta}
-          personalRunUser={celebration.personalRun || celebration.shortRun ? user : undefined}
-          explorationUser={celebration.shortRun ? undefined : user}
-          shortRun={celebration.shortRun}
+          recordId={visibleCelebration.recordId}
+          personalBest={visibleCelebration.personalBest}
+          achievements={visibleCelebration.achievements}
+          ghostResult={visibleCelebration.ghostResult}
+          ghostLabel={visibleCelebration.ghostLabel}
+          showNsmCta={visibleCelebration.showNsmCta}
+          personalRunUser={visibleCelebration.personalRun || visibleCelebration.shortRun ? user : undefined}
+          explorationUser={visibleCelebration.shortRun ? undefined : user}
+          shortRun={visibleCelebration.shortRun}
           onTryAgain={() => {
-            const zero = celebration.shortRun?.distanceM === 0;
+            const zero = visibleCelebration.shortRun?.distanceM === 0;
             zeroRetryOwner.current = zero ? user.uid : null;
             recordFirstUse(zero ? "ZERO_RETRY_TAP" : "SHORT_RETRY_TAP");
             setCelebration(null);
             session.retryGps();
           }}
-          earned={celebration.earned}
+          earned={visibleCelebration.earned}
         />
       ) : null}
 
@@ -277,7 +278,7 @@ export default function WorkoutPageContent() {
 
       <div className="shrink-0 break-keep [overflow-wrap:anywhere] border-b border-zinc-200 bg-white px-4 py-2.5 sm:px-6 sm:py-3">
         <h1 className="text-lg font-semibold sm:text-xl">{t.workout_title}</h1>
-        {!active ? (
+        {!active && !visibleCelebration?.shortRun ? (
           <>
             <p className="mt-0.5 text-xs text-zinc-600">{first.rule}</p>
             <div className="flex flex-wrap gap-x-4 text-sm font-semibold">
@@ -304,7 +305,7 @@ export default function WorkoutPageContent() {
             )}
             {!session.geoError && !session.position && <p className="text-xs text-zinc-600">{first.signal}</p>}
           </>
-        ) : <p className="mt-0.5 text-xs text-zinc-500">{t.workout_subtitle}</p>}
+        ) : active ? <p className="mt-0.5 text-xs text-zinc-500">{t.workout_subtitle}</p> : null}
       </div>
 
       <div className="relative min-h-0 flex-1">

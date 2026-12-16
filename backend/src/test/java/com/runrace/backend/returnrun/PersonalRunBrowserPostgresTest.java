@@ -83,6 +83,11 @@ class PersonalRunBrowserPostgresTest {
   }
 
   @Test
+  void runsHomeMissionInMobileBrowser() throws Exception {
+    runIsolatedBrowser("home-mission", false);
+  }
+
+  @Test
   void runsNsmCoachAndGuidedWorkoutInMobileBrowser() throws Exception {
     runIsolatedBrowser("nsm-workout", false);
   }

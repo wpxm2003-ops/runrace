@@ -228,7 +228,7 @@ test("daily mission uses saved integer meters, persists across dates, and render
     await mobile.go("/");
     const panel = mobile.page.getByRole("region", { name: title });
     await expect(panel).toBeVisible();
-    const controlBox = await panel.getByRole("link").boundingBox();
+    const controlBox = await panel.locator('a[href="/workout"]').boundingBox();
     assert.ok(controlBox.height >= 44 && controlBox.x >= 0 && controlBox.x + controlBox.width <= 320);
     assert.equal(await mobile.page.evaluate(() => document.documentElement.scrollWidth), 320);
     if (locale === "ko") {

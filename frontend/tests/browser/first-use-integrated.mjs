@@ -177,7 +177,7 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
   await expect.poll(() => replayedBatch).toBe(true);
   await screenshot(page, "first-workout-en-390");
   await go("/");
-  await page.getByRole("link", { name: "Start today’s mission", exact: true }).click();
+    await page.getByRole("link", { name: "Start mission with GPS", exact: true }).click();
   await expect(page).toHaveURL(/\/workout(?:\?|$)/);
 
   await start(page);
@@ -256,6 +256,7 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
     if (kind === "HOME_VIEW") assert.ok(counts.get(kind) >= total);
     else assert.equal(counts.get(kind), total, kind);
   }
+  assert.equal(counts.has("HOME_GPS_TAP"), false);
   assert.equal((await apiRequest("/api/admin/first-use", { token })).status, 403);
 
   // Advance the isolated clock to show both mature and waiting denominators on the actual /sb page.

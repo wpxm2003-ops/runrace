@@ -177,6 +177,8 @@ export function WorkoutCelebration({
               <button type="button" onClick={onTryAgain}
                 className="min-h-11 rounded-xl bg-night px-3 py-2 text-sm font-bold text-white">{first.tryNow}</button>
               <button type="button" onClick={() => {
+                if (navigatedRef.current) return;
+                navigatedRef.current = true;
                 recordFirstUse(shortRun.distanceM === 0 ? "ZERO_INDOOR_TAP" : "SHORT_INDOOR_TAP");
                 nativeNavigate("/workout/indoor");
               }}

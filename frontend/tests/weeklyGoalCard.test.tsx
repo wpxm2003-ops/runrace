@@ -45,14 +45,14 @@ describe("WeeklyGoalCard states", () => {
     expect(container.innerHTML).toBe("");
   });
 
-  it("no goal: invites setting one with the 4-week suggestion and tracks the tap", () => {
+  it("no goal: explains the weekly measure and tracks opening the sheet", () => {
     const onOpen = vi.fn();
     render(<WeeklyGoalCard status={status()} loading={false} onOpen={onOpen} />);
 
     const card = screen.getByTestId("weekly-goal-card");
     expect(card.getAttribute("data-state")).toBe("none");
     expect(card.textContent).toContain("이번 주 목표 정하기");
-    expect(card.textContent).toContain("최근 4주 기록 기준 추천: 11 km");
+    expect(card.textContent).toContain("월~일 운동 기록의 거리 합 또는 횟수");
     expect(card.textContent).not.toContain("연속"); // 연속 0일은 노출하지 않는다
 
     fireEvent.click(card);
@@ -60,7 +60,7 @@ describe("WeeklyGoalCard states", () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
-  it("no goal and no history: suggests an easy run-count start", () => {
+  it("shows the current streak before a goal is set", () => {
     render(
       <WeeklyGoalCard
         status={status({ suggestion: { distanceM: 5_000, runs: 2, fromHistory: false }, currentStreakDays: 2 })}
@@ -69,7 +69,6 @@ describe("WeeklyGoalCard states", () => {
       />,
     );
     const card = screen.getByTestId("weekly-goal-card");
-    expect(card.textContent).toContain("가볍게 2회부터 시작해 보세요");
     expect(card.textContent).toContain("2일 연속");
   });
 

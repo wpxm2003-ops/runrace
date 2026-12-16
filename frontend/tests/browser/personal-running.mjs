@@ -85,7 +85,7 @@ test("GPS save, reservation, timed push, ghost return and mobile layout", { skip
   await go("/");
   let card = page.getByTestId("personal-run-card");
   await expect(card).toContainText("0/2");
-  await card.getByRole("button", { name: "Start a run", exact: true }).click();
+  await page.getByRole("link", { name: "Start mission with GPS", exact: true }).click();
   await control("time", { now: "2026-10-26T12:12:00Z" });
   const first = await record(page, false);
   card = page.getByRole("dialog").getByTestId("personal-run-card");

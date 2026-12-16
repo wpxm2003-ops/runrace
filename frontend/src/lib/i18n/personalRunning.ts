@@ -3,6 +3,9 @@ import type { RunBadge } from "@/lib/api/personalRunning";
 
 export const runningText = {
   en: {
+    weekly: "Weekly running",
+    goalBasis: "Saved workout distance or session count, Mon–Sun.",
+    challengeBasis: "GPS runs of 300 m or more on two different days.",
     challenge: "Two runs in seven days",
     first: "Save your first GPS run to start.",
     deadline: "Run on a different day by",
@@ -56,6 +59,9 @@ export const runningText = {
     saved: "Run saved",
   },
   ko: {
+    weekly: "주간 러닝",
+    goalBasis: "월~일 운동 기록의 거리 합 또는 횟수",
+    challengeBasis: "서로 다른 날에 GPS로 300m 이상씩 2회",
     challenge: "7일 안에 두 번 달리기",
     first: "첫 GPS 러닝을 저장하면 시작돼요.",
     deadline: "다른 날에 다시 달리기 · 마감",
@@ -109,6 +115,9 @@ export const runningText = {
     saved: "러닝 저장 완료",
   },
   ja: {
+    weekly: "週間ランニング",
+    goalBasis: "月〜日に保存した運動の合計距離または回数。",
+    challengeBasis: "別々の2日間にGPSで各300 m以上。",
     challenge: "7日以内に2回走ろう",
     first: "最初のGPSランを保存すると開始します。",
     deadline: "別の日に走る期限",
@@ -162,6 +171,9 @@ export const runningText = {
     saved: "ランを保存しました",
   },
   zh: {
+    weekly: "每周跑步",
+    goalBasis: "按周一至周日的运动记录计算总距离或次数。",
+    challengeBasis: "在不同的两天各完成至少 300 米 GPS 跑步。",
     challenge: "7 天内跑两次",
     first: "保存第一次 GPS 跑步即可开始。",
     deadline: "在另一天再跑一次 · 截止日期",
@@ -215,6 +227,9 @@ export const runningText = {
     saved: "跑步已保存",
   },
   es: {
+    weekly: "Carrera semanal",
+    goalBasis: "Distancia total o número de sesiones de lunes a domingo.",
+    challengeBasis: "Dos días distintos con al menos 300 m de GPS cada día.",
     challenge: "Dos carreras en siete días",
     first: "Guarda tu primera carrera con GPS para empezar.",
     deadline: "Corre otro día antes del",

@@ -218,6 +218,7 @@ test("GPS permission recovery, protected finish, offline 0 m, 299/300/355 m, pla
   await expect(dialog).toContainText("00:19");
   await expect(dialog).toContainText("0/2");
   await expect(dialog.getByRole("button", { name: "View exploration map" })).toHaveCount(0);
+  await expect(page.getByText("Log an indoor run", { exact: true })).toHaveCount(1);
   await screenshot(page, "saved-zero-en-390");
   await dialog.getByRole("button", { name: "Plan a run tomorrow" }).click();
   await expect(dialog.getByRole("checkbox")).toHaveCount(0);
@@ -230,7 +231,11 @@ test("GPS permission recovery, protected finish, offline 0 m, 299/300/355 m, pla
   await expect(dialog).toContainText("299 m run saved");
   await expect(dialog).toContainText("0/2");
   await screenshot(page, "saved-299-en-390");
-  await dialog.getByRole("button", { name: "Try the GPS challenge now" }).click();
+  await dialog.getByRole("button", { name: "Log an indoor run", exact: true }).click();
+  await expect(page).toHaveURL(/\/workout\/indoor(?:\?|$)/);
+  await go("/workout");
+  await page.evaluate(() => { window.fixtureLocation = "ready"; });
+  await page.getByRole("button", { name: "Check location again" }).click();
   const first = await runDistance(page, 300);
   assert.ok(first.saved.achievements.some(({ code }) => code === "FIRST_RUN"));
   await expect(dialog).toContainText("1/2");

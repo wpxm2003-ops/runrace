@@ -5,11 +5,13 @@ import Link from "next/link";
 import { PageLayout } from "@/app/_components/PageLayout";
 import { WeeklyGoalCard } from "@/app/_components/WeeklyGoalCard";
 import { PersonalRunCard } from "@/app/_components/PersonalRunCard";
+import { DailyMissionCard, dailyMissionText } from "@/app/_components/DailyMissionCard";
 import { WeeklyGoalSheet } from "@/app/_components/WeeklyGoalSheet";
-import { WelcomeOnboarding } from "@/app/_components/WelcomeOnboarding";
+import { WelcomeOnboarding, useWelcomeOnboarding } from "@/app/_components/WelcomeOnboarding";
 import { FirstUseConsent } from "@/app/_components/FirstUseConsent";
 import { recordFirstUse, useFirstUseView } from "@/lib/firstUsePreferences";
 import { firstWorkoutText } from "@/lib/i18n/firstWorkout";
+import { runningText } from "@/lib/i18n/personalRunning";
 import { Card } from "@/app/_components/ui/Card";
 import { EmptyState } from "@/app/_components/ui/EmptyState";
 import { HomeIntroSection } from "@/app/_components/HomeIntroSection";
@@ -50,6 +52,7 @@ export default function HomeContent() {
   const { t, locale } = useLocale();
   const { unit } = useUnit();
   const { user, loading: authLoading, hint } = useAuthUser();
+  const { open: onboardingOpen, close: closeOnboarding } = useWelcomeOnboarding();
   useFirstUseView("HOME_VIEW", !authLoading);
   // /en 같은 언어별 홈에서는 공개 페이지 링크도 같은 언어 사본으로(크롤러가 한국어 페이지로 빠지지 않게).
   const seoHref = useSeoHref();
@@ -70,6 +73,9 @@ export default function HomeContent() {
   const needsLegacyGoal = personal.error || (personal.data && !personal.data.weeklyGoal);
   const legacyGoal = useWeeklyGoal(needsLegacyGoal ? user : null);
   const weeklyGoal = personal.data?.weeklyGoal ?? legacyGoal.data;
+  const mission = personal.data?.dailyMission;
+  const startingMission = Boolean(mission && !mission.today.complete);
+  const running = runningText[locale];
   const [goalSheetOpen, setGoalSheetOpen] = useState(false);
 
   const weekly = useMemo(
@@ -97,7 +103,6 @@ export default function HomeContent() {
   const quickActions = [
     { href: "/challenges", icon: "race" as const, label: t.home_quick_races, onClick: () => recordFirstUse("HOME_RACE_TAP") },
     { href: seoHref("/training"), icon: "training" as const, label: t.home_quick_training },
-    { href: "/workout/indoor", icon: "indoor" as const, label: t.indoor_title },
     isCrewAvailable(locale)
       ? { href: "/crew", icon: "crew" as const, label: t.home_quick_crew }
       : { href: "/rivals", icon: "rival" as const, label: t.home_quick_rivals },
@@ -105,37 +110,37 @@ export default function HomeContent() {
 
   return (
     <PageLayout className="pb-10">
-      <WelcomeOnboarding />
+      {onboardingOpen && <WelcomeOnboarding onDismiss={closeOnboarding} />}
 
-      <section className="pb-5 pt-1">
-        <p className="text-[13px] font-medium text-muted">{t.home_greeting(displayName)}</p>
-        <h1 className="mt-2 max-w-sm text-balance text-[1.625rem] font-black leading-[1.32] tracking-[-0.045em] text-ink sm:text-[2rem]">
-          {t.home_headline}
-        </h1>
-      </section>
-
-      <div className="mb-4 grid grid-cols-2 gap-2 break-keep [overflow-wrap:anywhere]">
-        <Link href="/workout" onClick={() => recordFirstUse("HOME_GPS_TAP")} className="flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-control bg-brand px-2 py-2 text-center text-sm font-black text-night">
-          <HomeIcon name="run" className="h-5 w-5 shrink-0" />
-          {firstWorkoutText[locale].gps}
-        </Link>
-        <Link href="/workout/indoor" onClick={() => recordFirstUse("HOME_INDOOR_TAP")} className="flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-control border border-line bg-panel px-2 py-2 text-center text-sm font-bold text-ink">
-          <HomeIcon name="indoor" className="h-5 w-5 shrink-0" />
-          {firstWorkoutText[locale].indoor}
-        </Link>
-      </div>
-      <FirstUseConsent />
-
-      {user ? <div className="mb-4"><PersonalRunCard key={user.uid} user={user} home /></div> : null}
+      <p className="mb-2 text-[13px] font-medium text-muted">{t.home_greeting(displayName)}</p>
+      <DailyMissionCard mission={mission} home>
+        {!onboardingOpen && (
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <Link href="/workout" onClick={() => recordFirstUse(startingMission ? "MISSION_START_TAP" : "HOME_GPS_TAP")}
+              className="flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-control bg-brand px-2 py-2 text-center text-sm font-black text-night">
+              <HomeIcon name="run" className="h-5 w-5 shrink-0" />
+              <span>{startingMission ? dailyMissionText[locale].gps : firstWorkoutText[locale].gps}</span>
+            </Link>
+            <Link href="/workout/indoor" onClick={() => recordFirstUse("HOME_INDOOR_TAP")}
+              className="flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-control border border-line bg-panel px-2 py-2 text-center text-sm font-bold text-ink">
+              <HomeIcon name="indoor" className="h-5 w-5 shrink-0" />
+              <span>{firstWorkoutText[locale].indoor}</span>
+            </Link>
+          </div>
+        )}
+      </DailyMissionCard>
+      {!onboardingOpen && <FirstUseConsent />}
 
       {user || authRestoring ? (
-        <div className="mb-4">
+        <section aria-labelledby="home-weekly-heading" className="mb-4 rounded-card border border-line bg-panel px-3 py-2.5 break-keep [overflow-wrap:anywhere]">
+          <h2 id="home-weekly-heading" className="px-1 text-sm font-bold text-muted">{running.weekly}</h2>
           <WeeklyGoalCard
             status={weeklyGoal}
             loading={authRestoring || personal.isLoading || legacyGoal.isLoading}
             onOpen={() => setGoalSheetOpen(true)}
           />
-        </div>
+          {user && <PersonalRunCard key={user.uid} user={user} home />}
+        </section>
       ) : null}
 
       {user || authRestoring ? (
@@ -156,7 +161,7 @@ export default function HomeContent() {
         </section>
       )}
 
-      <nav className="mt-6 grid grid-cols-4 gap-3" aria-label={t.home_quick_menu_label}>
+      <nav className="mt-6 grid grid-cols-3 gap-3" aria-label={t.home_quick_menu_label}>
         {quickActions.map((action) => (
           <QuickAction key={action.href} {...action} />
         ))}
