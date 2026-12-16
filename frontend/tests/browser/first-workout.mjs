@@ -207,6 +207,7 @@ test("GPS permission recovery, protected finish, offline 0 m, 299/300/355 m, pla
   for (let i = 0; i < 4; i++) await page.clock.runFor(4000);
   await expect(page.getByText(/Your record is kept safely/)).toBeVisible();
   await page.reload();
+  await page.evaluate(() => { window.fixtureLocation = "ready"; });
   await page.unroute("**/api/workouts", offline);
   const retry = page.getByRole("button", { name: /try again|retry/i }).last();
   const zero = await finish(page, retry);
@@ -244,6 +245,9 @@ test("GPS permission recovery, protected finish, offline 0 m, 299/300/355 m, pla
   await expect(page.getByTestId("personal-run-card")).toContainText("Next run");
   await screenshot(page, "return-next-day-en-390");
   await go("/workout");
+  await expect(page.getByRole("button", { name: "Start", exact: true })).toBeDisabled();
+  await page.evaluate(() => { window.fixtureLocation = "ready"; });
+  await page.getByRole("button", { name: "Check location again" }).click();
   const second = await runDistance(page, 355);
   assert.ok(!second.saved.achievements.some(({ code }) => code === "FIRST_RUN"));
   await expect(dialog).toContainText("2/2");
