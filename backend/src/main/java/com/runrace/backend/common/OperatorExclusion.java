@@ -11,6 +11,8 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
  * true가 아니라 NULL이라 조건만 걸면 탈퇴 회원이 통째로 빠진다.
  */
 public final class OperatorExclusion {
+  public static final List<String> DASHBOARD_DISPLAY_NAMES = List.of("노광고", "방지훈", "배하영");
+
   private OperatorExclusion() {}
 
   /** 바인딩 이름. {@link #bind}가 같은 이름으로 값을 넣는다. */

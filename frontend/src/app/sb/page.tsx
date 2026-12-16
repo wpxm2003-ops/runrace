@@ -7,6 +7,7 @@ import { LOCALES } from "@/lib/i18n";
 import { formatDistance } from "@/lib/units";
 import { useAuthUser } from "@/lib/useAuthUser";
 import { AcquisitionSection } from "./_components/AcquisitionSection";
+import { FirstUseSection } from "./_components/FirstUseSection";
 import { InternalTrafficToggle } from "./_components/InternalTrafficToggle";
 import { InviteSection } from "./_components/InviteSection";
 import { RetentionSection } from "./_components/RetentionSection";
@@ -129,6 +130,7 @@ export default function AdminDashboardPage() {
         <span className="rounded-pill bg-brand px-3 py-1.5 text-xs font-bold text-night">LIVE</span>
       </div>
 
+      <FirstUseSection user={user} />
       <RetentionSection user={user} />
 
       <AcquisitionSection user={user} />
@@ -194,7 +196,7 @@ export default function AdminDashboardPage() {
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1200px] text-left text-sm">
-            <thead className="bg-zinc-50 text-xs font-medium text-zinc-500"><tr><th className="px-5 py-3">디스플레이네임</th><th className="px-5 py-3">거리</th><th className="px-5 py-3">시간</th><th className="px-5 py-3">시작일</th><th className="px-5 py-3">종료일</th><th className="px-5 py-3">생성일</th><th className="px-5 py-3">이미지여부</th><th className="px-5 py-3">메모여부</th></tr></thead>
+            <thead className="bg-zinc-50 text-xs font-medium text-zinc-500"><tr><th className="px-5 py-3">디스플레이네임</th><th className="px-5 py-3">거리</th><th className="px-5 py-3">운동 시간</th><th className="px-5 py-3">시작일</th><th className="px-5 py-3">종료일</th><th className="px-5 py-3">생성일</th><th className="px-5 py-3">이미지여부</th><th className="px-5 py-3">메모여부</th></tr></thead>
             <tbody className="divide-y divide-zinc-100">
               {dashboard.workouts.length === 0 ? <tr><td colSpan={8}><EmptyState>운동 기록이 없습니다.</EmptyState></td></tr> : dashboard.workouts.map((workout) => (
                 <tr key={workout.id} className="hover:bg-zinc-50"><td className="px-5 py-3.5 font-medium text-zinc-900">{workout.displayName || "(이름 없음)"}</td><td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-zinc-700">{formatDistance(workout.distanceM, "km")}</td><td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-zinc-700">{duration(workout.durationSec)}</td><td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-zinc-500">{dateTime(workout.startedAt)}</td><td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-zinc-500">{dateTime(workout.endedAt)}</td><td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-zinc-500">{dateTime(workout.createdAt)}</td><td className="px-5 py-3.5 text-zinc-600">{workout.hasImage ? "있음" : "없음"}</td><td className="px-5 py-3.5 text-zinc-600">{workout.hasMemo ? "있음" : "없음"}</td></tr>

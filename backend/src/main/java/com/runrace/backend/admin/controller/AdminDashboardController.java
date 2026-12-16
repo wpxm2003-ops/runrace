@@ -9,8 +9,10 @@ import com.runrace.backend.activity.service.RetentionMetricsService;
 import com.runrace.backend.auth.AuthPrincipal;
 import com.runrace.backend.common.ApiException;
 import com.runrace.backend.common.IsoTime;
+import com.runrace.backend.common.OperatorExclusion;
 import com.runrace.backend.feedback.domain.Feedback;
 import com.runrace.backend.feedback.repository.FeedbackRepository;
+import com.runrace.backend.firstuse.FirstUseMetrics;
 import com.runrace.backend.history.domain.ActivityAction;
 import com.runrace.backend.history.repository.UserActivityHistoryRepository;
 import com.runrace.backend.invite.repository.RaceInviteRepository.Totals;
@@ -39,7 +41,7 @@ public class AdminDashboardController {
   /**
    * 대시보드 목록과 집계에서 운영 활동을 제외하는 기준.
    */
-  private static final List<String> STATISTICS_EXCLUDED_DISPLAY_NAMES = List.of("노광고", "방지훈", "배하영");
+  private static final List<String> STATISTICS_EXCLUDED_DISPLAY_NAMES = OperatorExclusion.DASHBOARD_DISPLAY_NAMES;
 
   private final AppUserRepository appUserRepository;
   private final WorkoutSessionRepository workoutSessionRepository;
@@ -48,6 +50,7 @@ public class AdminDashboardController {
   private final RetentionMetricsService retentionMetricsService;
   private final SignupSourceService signupSourceService;
   private final RaceInviteService raceInviteService;
+  private final FirstUseMetrics firstUseMetrics;
   private final ObjectMapper objectMapper;
 
   private Set<String> allowedFirebaseUids = Set.of();
@@ -123,6 +126,12 @@ public class AdminDashboardController {
   public Totals invites(AuthPrincipal principal) {
     ensureAdmin(principal);
     return raceInviteService.totals(STATISTICS_EXCLUDED_DISPLAY_NAMES);
+  }
+
+  @GetMapping("/first-use")
+  public ResponseEntity<FirstUseMetrics.Report> firstUse(AuthPrincipal principal) {
+    ensureAdmin(principal);
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(firstUseMetrics.report());
   }
 
   private void ensureAdmin(AuthPrincipal principal) {

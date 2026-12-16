@@ -17,6 +17,7 @@ import com.runrace.backend.invite.repository.RaceInviteRepository.Totals;
 import com.runrace.backend.invite.service.RaceInviteService;
 import com.runrace.backend.common.ApiException;
 import com.runrace.backend.feedback.repository.FeedbackRepository;
+import com.runrace.backend.firstuse.FirstUseMetrics;
 import com.runrace.backend.history.repository.UserActivityHistoryRepository;
 import com.runrace.backend.user.domain.AppUser;
 import com.runrace.backend.user.repository.AppUserRepository;
@@ -36,6 +37,7 @@ class AdminDashboardControllerTest {
   private final RetentionMetricsService retentionMetricsService = mock(RetentionMetricsService.class);
   private final SignupSourceService signupSourceService = mock(SignupSourceService.class);
   private final RaceInviteService raceInviteService = mock(RaceInviteService.class);
+  private final FirstUseMetrics firstUseMetrics = mock(FirstUseMetrics.class);
 
   private AdminDashboardController controller(String adminUids) {
     AdminDashboardController controller = new AdminDashboardController(
@@ -46,6 +48,7 @@ class AdminDashboardControllerTest {
         retentionMetricsService,
         signupSourceService,
         raceInviteService,
+        firstUseMetrics,
         mock(ObjectMapper.class));
     controller.setAllowedFirebaseUids(adminUids);
     return controller;
@@ -90,6 +93,21 @@ class AdminDashboardControllerTest {
 
     assertEquals("admin_access_required", e.code());
     verifyNoInteractions(appUserRepository);
+  }
+
+  @Test
+  void firstUseRequiresActiveAdminUidAndDisablesCaching() {
+    var controller = controller("admin-uid");
+    assertThrows(ApiException.class,
+        () -> controller.firstUse(new AuthPrincipal(UUID.randomUUID(), "regular-user")));
+    assertThrows(ApiException.class,
+        () -> controller.firstUse(new AuthPrincipal(UUID.randomUUID(), "admin-uid")));
+    verifyNoInteractions(firstUseMetrics);
+    var report = new FirstUseMetrics.Report(java.time.Instant.EPOCH, null, null, List.of());
+    when(firstUseMetrics.report()).thenReturn(report);
+    var response = controller.firstUse(activeAdmin());
+    assertSame(report, response.getBody());
+    assertEquals("no-store", response.getHeaders().getCacheControl());
   }
 
   @Test
