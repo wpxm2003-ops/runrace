@@ -151,6 +151,8 @@ test("Korean 320 and 390 px GPS permission and zero meter controls", { skip: !ap
       await expect(dialog.getByRole("button", { name: "저장한 기록 보기", exact: true })).toBeVisible();
       await expect(dialog.getByRole("button", { name: "내일 다시 달리기", exact: true })).toHaveCount(0);
       await expect(dialog).not.toContainText("7일 안에 두 번 달리기");
+      await expect(dialog).toContainText("러닝 배지와 성장 리포트에 반영돼요");
+      await expect(page.getByText(/7일 도전/)).toHaveCount(0);
       await screenshot(page, "saved-zero-ko-390");
     } else {
       await page.keyboard.press("Escape");
@@ -225,7 +227,7 @@ test("GPS permission recovery, protected finish, offline 0 m, 299/300/355 m and 
   await expect(dialog.getByRole("button", { name: "Plan a run tomorrow" })).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Choose a date" })).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "View saved run" })).toBeVisible();
-  await dialog.getByRole("button", { name: "Try the GPS challenge now" }).click();
+  await dialog.getByRole("button", { name: "Run again with GPS now" }).click();
 
   const short = await runDistance(page, 299);
   assert.ok(!short.saved.achievements.some(({ code }) => code === "FIRST_RUN"));

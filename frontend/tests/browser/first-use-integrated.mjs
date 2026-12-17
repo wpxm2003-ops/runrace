@@ -186,12 +186,12 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
   await expect(dialog(page)).toContainText("0 m run saved");
   await expect(dialog(page)).not.toContainText("Two runs in seven days");
   await screenshot(page, "zero-retry-en-390");
-  await dialog(page).getByRole("button", { name: "Try the GPS challenge now" }).click();
+  await dialog(page).getByRole("button", { name: "Run again with GPS now" }).click();
   await start(page);
   let origin = await move(page, 37.5, 299);
   await finish(page, 299);
   await expect(dialog(page)).toContainText("299 m run saved");
-  await dialog(page).getByRole("button", { name: "Try the GPS challenge now" }).click();
+  await dialog(page).getByRole("button", { name: "Run again with GPS now" }).click();
   await start(page);
   origin = await move(page, origin, 300);
   const threeHundred = await finish(page, 300);

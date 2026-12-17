@@ -23,7 +23,7 @@ export function RunBadgeLabel({ badge }: { badge: RunBadge }) {
 
 /**
  * 운동 저장 직후 화면의 러닝 진행 요약: 오늘의 러닝 미션과 이번 저장으로 새로 얻은 배지.
- * 7일 도전 카드와 다음 러닝 예약은 2026-12에 화면에서 뺐다(백엔드는 그대로).
+ * 2회 러닝 도전 카드와 다음 러닝 예약은 2026-12에 화면에서 뺐다(백엔드는 그대로).
  */
 export function PersonalRunCard({ user, earned = [] }: { user: User; earned?: RunBadge[] }) {
   const { locale } = useLocale();
