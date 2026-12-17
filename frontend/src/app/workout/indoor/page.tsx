@@ -173,7 +173,7 @@ export default function IndoorRunPage() {
   const visibleCompletion = completion?.ownerUid === user?.uid ? completion : null;
   if (user && visibleCompletion && !visibleCompletion.celebrate) return (
     <PageLayout title={runningText[locale].saved}>
-      <PersonalRunCard key={user.uid} user={user} completion />
+      <PersonalRunCard key={user.uid} user={user} />
       <Link href={`/workouts/${visibleCompletion.recordId}`}
         className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-night px-3 py-2 text-sm font-bold text-white">
         {firstWorkoutText[locale].details}

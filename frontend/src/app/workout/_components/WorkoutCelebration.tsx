@@ -192,7 +192,7 @@ export function WorkoutCelebration({
         {personalRunUser && (
           <div className="mb-3">
             {!shortRun && <h2 className="mb-2 text-lg font-bold text-ink">{s.saved}</h2>}
-            <PersonalRunCard key={personalRunUser.uid} user={personalRunUser} completion earned={earned} showRule={!shortRun} />
+            <PersonalRunCard key={personalRunUser.uid} user={personalRunUser} earned={earned} />
           </div>
         )}
         {celebratory && !shortRun ? (
@@ -284,7 +284,7 @@ export function WorkoutCelebration({
 
         <button type="button" onClick={() => goRecords()}
           className="mt-5 h-12 w-full rounded-xl bg-zinc-900 text-sm font-medium text-white hover:bg-zinc-800">
-          {shortRun ? first.details : personalRunUser ? s.skip : t.celebration_confirm}
+          {shortRun || personalRunUser ? first.details : t.celebration_confirm}
         </button>
         {!personalRunUser && !shortRun ? <p className="mt-2 text-xs text-zinc-400">{t.celebration_auto(remaining)}</p> : null}
       </div>

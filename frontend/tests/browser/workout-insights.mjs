@@ -59,7 +59,7 @@ async function record({ page, go }, day, { reverse = false, varied = false, paus
     assert.ok(Date.parse(body.endedAt) - Date.parse(body.startedAt) > body.durationSec * 1000 + 35_000);
   }
   const { id } = await response.json();
-  await page.getByRole("dialog").getByRole("button", { name: "Skip for now" }).tap();
+  await page.getByRole("dialog").getByRole("button", { name: "View saved run" }).tap();
   await page.waitForURL((url) => url.pathname === `/workouts/${id}`);
   await expect(page.getByTestId("workout-insights")).toBeVisible();
   return { id, body };

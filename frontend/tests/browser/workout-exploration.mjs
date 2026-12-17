@@ -298,8 +298,8 @@ test("the earlier export also reports zero on a successful GPS save observed wit
   assert.ok(Date.parse(saved.submitted.endedAt) > Date.parse(serverTime));
   const immediate = await progress(otherToken);
   const card = page.getByRole("dialog").getByTestId("personal-run-card");
-  await expect(card).toContainText("0/2");
-  await expect(card).toContainText("첫 GPS 러닝을 저장하면 시작돼요");
+  await expect(card.getByTestId("daily-running-mission")).toBeVisible();
+  await expect(card).not.toContainText("7일 안에 두 번 달리기");
   await page.waitForLoadState("networkidle");
   const settled = await progress(otherToken);
   assert.deepEqual(immediate, { phase: "FIRST_RUN", progress: 0, runs: 0, distanceM: 0 });
@@ -485,11 +485,11 @@ test("Korean mobile app saves a run, renders the actual street overlay, and reus
   await expect(page.getByTestId("completion-street-distance")).toHaveText(metersLabel);
   const dialog = page.getByRole("dialog").filter({ has: page.getByTestId("completion-street-distance") });
   const card = dialog.getByTestId("personal-run-card");
-  await expect(card).toContainText("2/2");
-  await expect(card).not.toContainText("첫 GPS 러닝을 저장하면 시작돼요");
+  await expect(card.getByTestId("daily-running-mission")).toBeVisible();
+  await expect(card).not.toContainText("7일 안에 두 번 달리기");
   await page.waitForLoadState("networkidle");
   await page.clock.runFor(3000);
-  await expect(card).toContainText("2/2");
+  await expect(card.getByTestId("daily-running-mission")).toBeVisible();
   const settled = await progress(runner);
   assert.deepEqual(settled, immediate);
   assert.ok(saved.response.achievements.some(({ code, value }) => code === "STREAK" && value === 3));
@@ -497,7 +497,7 @@ test("Korean mobile app saves a run, renders the actual street overlay, and reus
   writeFileSync(resolve(output, "completion-clock-verified.json"), JSON.stringify({
     ...saved, beforeSave, immediate, settled, discoveredMeters: data.workout.newMeters,
   }, null, 2));
-  await page.getByRole("button", { name: "지금은 건너뛰기", exact: true }).tap();
+  await page.getByRole("button", { name: "저장한 기록 보기", exact: true }).tap();
   await page.waitForURL((url) => url.pathname === `/workouts/${id}`);
   const region = page.getByRole("region", { name: titles[0] });
   const canvas = region.locator(".mapboxgl-canvas");

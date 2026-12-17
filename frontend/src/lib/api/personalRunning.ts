@@ -14,18 +14,7 @@ type RunPeriod = {
   paceSecPerKm: number | null;
 };
 
-export type RunPlan = {
-  revision: string;
-  scheduledAt: string;
-  date: string;
-  time: string;
-  timeZone: string;
-  reminderRequested: boolean;
-  status: "PLANNED" | "COMPLETE" | "PAST";
-};
-
 export type PersonalRunning = {
-  challenge: { phase: "FIRST_RUN" | "IN_PROGRESS" | "EXPIRED" | "COMPLETE"; deadline: string | null; progress: number };
   badges: RunBadge[];
   runs: number;
   distanceM: number;
@@ -37,9 +26,6 @@ export type PersonalRunning = {
     nextDays: number;
     nextDistanceM: number;
   };
-  plan: RunPlan | null;
-  planRevision: string | null;
-  pushAvailable: boolean;
   weeklyGoal?: WeeklyGoalStatus | null;
   dailyMission?: {
     today: DailyMissionDay;
@@ -84,24 +70,4 @@ export function newBadgesForDisplay(uid: string, earned: RunBadge[]): RunBadge[]
   } catch {
     return earned;
   }
-}
-
-export function restartRunChallenge(user: User) {
-  return apiFetch<PersonalRunning>(`${endpoint}/restart`, { method: "POST", user });
-}
-
-export function saveRunPlan(user: User, body: {
-  revision: string;
-  previousRevision: string | null;
-  date: string;
-  time: string;
-  offset: string;
-  timeZone: string;
-  reminderRequested: boolean;
-}) {
-  return apiFetch<PersonalRunning>(`${endpoint}/plan`, { method: "PUT", user, body });
-}
-
-export function cancelRunPlan(user: User, revision: string) {
-  return apiFetch<PersonalRunning>(`${endpoint}/plan/${revision}/cancel`, { method: "POST", user });
 }

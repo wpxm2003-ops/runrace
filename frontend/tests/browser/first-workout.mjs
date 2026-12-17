@@ -148,7 +148,9 @@ test("Korean 320 and 390 px GPS permission and zero meter controls", { skip: !ap
       assert.equal(zero.request.distanceM, 0);
       await expect(dialog).toContainText("0m 기록 저장 완료");
       await expect(dialog).toContainText("00:19");
-      await expect(dialog.getByRole("button", { name: "내일 다시 달리기", exact: true })).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "저장한 기록 보기", exact: true })).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "내일 다시 달리기", exact: true })).toHaveCount(0);
+      await expect(dialog).not.toContainText("7일 안에 두 번 달리기");
       await screenshot(page, "saved-zero-ko-390");
     } else {
       await page.keyboard.press("Escape");
@@ -164,7 +166,7 @@ test("Korean 320 and 390 px GPS permission and zero meter controls", { skip: !ap
   }
 });
 
-test("GPS permission recovery, protected finish, offline 0 m, 299/300/355 m, plan and next-day return", {
+test("GPS permission recovery, protected finish, offline 0 m, 299/300/355 m and next-day return", {
   skip: !api, timeout: 180_000,
 }, async (t) => {
   const browser = await chromium.launch({ channel: "chrome" });
@@ -216,20 +218,18 @@ test("GPS permission recovery, protected finish, offline 0 m, 299/300/355 m, pla
   assert.equal(zero.request.durationSec, 19);
   await expect(dialog).toContainText("0 m run saved");
   await expect(dialog).toContainText("00:19");
-  await expect(dialog).toContainText("0/2");
+  await expect(dialog).not.toContainText("Two runs in seven days");
   await expect(dialog.getByRole("button", { name: "View exploration map" })).toHaveCount(0);
   await expect(page.getByText("Log an indoor run", { exact: true })).toHaveCount(1);
   await screenshot(page, "saved-zero-en-390");
-  await dialog.getByRole("button", { name: "Plan a run tomorrow" }).click();
-  await expect(dialog.getByRole("checkbox")).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Save plan" }).click();
-  await expect(dialog).toContainText("No push reminder");
+  await expect(dialog.getByRole("button", { name: "Plan a run tomorrow" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Choose a date" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "View saved run" })).toBeVisible();
   await dialog.getByRole("button", { name: "Try the GPS challenge now" }).click();
 
   const short = await runDistance(page, 299);
   assert.ok(!short.saved.achievements.some(({ code }) => code === "FIRST_RUN"));
   await expect(dialog).toContainText("299 m run saved");
-  await expect(dialog).toContainText("0/2");
   await screenshot(page, "saved-299-en-390");
   await dialog.getByRole("button", { name: "Log an indoor run", exact: true }).click();
   await expect(page).toHaveURL(/\/workout\/indoor(?:\?|$)/);
@@ -238,10 +238,10 @@ test("GPS permission recovery, protected finish, offline 0 m, 299/300/355 m, pla
   await page.getByRole("button", { name: "Check location again" }).click();
   const first = await runDistance(page, 300);
   assert.ok(first.saved.achievements.some(({ code }) => code === "FIRST_RUN"));
-  await expect(dialog).toContainText("1/2");
   await expect(dialog).toContainText("Badge earned · First steps");
+  await expect(dialog).not.toContainText("Two runs in seven days");
   await screenshot(page, "saved-300-en-390");
-  await dialog.getByRole("button", { name: "Skip for now" }).click();
+  await dialog.getByRole("button", { name: "View saved run" }).click();
   await expect(page).toHaveURL(/\/workouts\/\d+(?:\?|$)/);
 
   const tomorrow = "2026-10-27T08:00:00Z";
@@ -256,7 +256,8 @@ test("GPS permission recovery, protected finish, offline 0 m, 299/300/355 m, pla
   await page.getByRole("button", { name: "Check location again" }).click();
   const second = await runDistance(page, 355);
   assert.ok(!second.saved.achievements.some(({ code }) => code === "FIRST_RUN"));
-  await expect(dialog).toContainText("2/2");
+  await expect(dialog).toContainText("Badge earned · Second run");
+  await expect(dialog.getByRole("button", { name: "View saved run" })).toBeVisible();
   await screenshot(page, "saved-355-en-390");
 });
 

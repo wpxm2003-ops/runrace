@@ -184,31 +184,28 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
   await page.clock.runFor(19_000);
   assert.equal((await finish(page, 0)).durationSec, 19);
   await expect(dialog(page)).toContainText("0 m run saved");
-  await expect(dialog(page)).toContainText("0/2");
+  await expect(dialog(page)).not.toContainText("Two runs in seven days");
   await screenshot(page, "zero-retry-en-390");
   await dialog(page).getByRole("button", { name: "Try the GPS challenge now" }).click();
   await start(page);
   let origin = await move(page, 37.5, 299);
   await finish(page, 299);
   await expect(dialog(page)).toContainText("299 m run saved");
-  await expect(dialog(page)).toContainText("0/2");
   await dialog(page).getByRole("button", { name: "Try the GPS challenge now" }).click();
   await start(page);
   origin = await move(page, origin, 300);
   const threeHundred = await finish(page, 300);
-  await expect(dialog(page)).toContainText("1/2");
   await expect(dialog(page)).toContainText("First steps");
   await expect(dialog(page).getByTestId("daily-running-mission")).toContainText("599 m / 500 m");
   assert.ok(threeHundred.clientWorkoutId);
   assert.ok((await apiRequest("/api/workouts", { method: "POST", body: threeHundred, token })).ok);
   assert.deepEqual((await audit()).workouts.map(({ distance_m }) => distance_m), [0, 299, 300]);
   await screenshot(page, "valid-300-en-390");
-  await dialog(page).getByRole("button", { name: "Plan a run tomorrow" }).click();
-  await dialog(page).getByRole("button", { name: "Save plan" }).click();
-  await expect(dialog(page)).toContainText("No push reminder");
+  await expect(dialog(page).getByRole("button", { name: "Plan a run tomorrow" })).toHaveCount(0);
+  await expect(dialog(page).getByRole("button", { name: "View saved run" })).toBeVisible();
 
   const report = () => read("/api/admin/first-use", admin);
-  await expect.poll(async () => (await report()).periods[0].stages.RESERVATION_SAVED).toBe(1);
+  await expect.poll(async () => (await report()).periods[0].stages.GPS_VALID).toBe(1);
   const before = await report();
   const today = before.periods[0];
   assert.equal(today.signups, 1);
@@ -239,9 +236,9 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
   await start(page);
   await move(page, 37.5, 355);
   await finish(page, 355);
-  await expect(dialog(page)).toContainText("2/2");
+  await expect(dialog(page)).toContainText("Badge earned · Second run");
 
-  await expect.poll(async () => (await audit()).events.find((row) => row.kind === "RESERVATION_SAVED")?.selections).toBe(1);
+  await expect.poll(async () => (await audit()).events.find((row) => row.kind === "GPS_START_TAP")?.selections).toBe(4);
   const stored = await audit();
   assert.deepEqual(stored.workouts.map(({ distance_m }) => distance_m), [0, 299, 300, 355]);
   assert.equal(stored.visits.length, 2);
@@ -249,7 +246,7 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
   for (const [kind, total] of Object.entries({
     HOME_VIEW: 1, ONBOARDING_VIEW: 1, ONBOARDING_GPS_TAP: 1, LOGIN_KAKAO_TAP: 1,
     GPS_START_TAP: 4, ZERO_SAVE_TAP: 1, ZERO_RETRY_TAP: 1, ZERO_RETRY_STARTED: 1,
-    SHORT_SAVE_TAP: 1, SHORT_RETRY_TAP: 1, RESERVATION_OPEN_TAP: 1, RESERVATION_SAVE_TAP: 1, RESERVATION_SAVED: 1,
+    SHORT_SAVE_TAP: 1, SHORT_RETRY_TAP: 1,
     MISSION_START_TAP: 1,
   })) {
     // Home can also be viewed by the signed-in runner on the next day.
@@ -257,6 +254,7 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
     else assert.equal(counts.get(kind), total, kind);
   }
   assert.equal(counts.has("HOME_GPS_TAP"), false);
+  for (const kind of ["RESERVATION_OPEN_TAP", "RESERVATION_SAVE_TAP", "RESERVATION_SAVED"]) assert.equal(counts.has(kind), false, kind);
   assert.equal((await apiRequest("/api/admin/first-use", { token })).status, 403);
 
   // Advance the isolated clock to check both mature and waiting denominators in the admin report.

@@ -12,11 +12,11 @@ const otherJwt = process.env.RUNRACE_BROWSER_OTHER_JWT;
 const start = "2026-10-26T12:00:00Z";
 const nextDay = "2026-10-27T12:46:00Z";
 const copy = {
-  en: ["Two runs in seven days", "Save plan", "Your GPS running progress", "Try again"],
-  ko: ["7일 안에 두 번 달리기", "예약 저장", "내 GPS 러닝 성장 리포트", "다시 시도"],
-  ja: ["7日以内に2回走ろう", "予定を保存", "GPSランの成長レポート", "再試行"],
-  zh: ["7 天内跑两次", "保存计划", "我的 GPS 跑步进展", "重试"],
-  es: ["Dos carreras en siete días", "Guardar plan", "Tu progreso con GPS", "Reintentar"],
+  en: ["Two runs in seven days", "View saved run", "Your GPS running progress", "Try again"],
+  ko: ["7일 안에 두 번 달리기", "저장한 기록 보기", "내 GPS 러닝 성장 리포트", "다시 시도"],
+  ja: ["7日以内に2回走ろう", "保存したランを見る", "GPSランの成長レポート", "再試行"],
+  zh: ["7 天内跑两次", "查看已保存的记录", "我的 GPS 跑步进展", "重试"],
+  es: ["Dos carreras en siete días", "Ver carrera guardada", "Tu progreso con GPS", "Reintentar"],
 };
 
 async function control(action, body) {
@@ -74,7 +74,7 @@ async function checkControls(page, root, description) {
   }
 }
 
-test("GPS save, reservation, timed push, ghost return and mobile layout", { skip: !api, timeout: 225_000 }, async (t) => {
+test("GPS save without plan UI, stored-plan push, ghost return and mobile layout", { skip: !api, timeout: 225_000 }, async (t) => {
   mkdirSync(artifacts, { recursive: true });
   const browser = await chromium.launch({ channel: process.env.RUNRACE_LAYOUT_BROWSER_CHANNEL || "chrome" });
   t.after(() => browser.close());
@@ -87,48 +87,28 @@ test("GPS save, reservation, timed push, ghost return and mobile layout", { skip
   await page.getByRole("link", { name: "Start mission with GPS", exact: true }).click();
   await control("time", { now: "2026-10-26T12:12:00Z" });
   const first = await record(page, false);
-  let card = page.getByRole("dialog").getByTestId("personal-run-card");
-  await expect(card).toContainText("1/2");
-  await expect(card).toContainText("Nov 2, 2026");
+  const dialog = page.getByRole("dialog");
+  const card = dialog.getByTestId("personal-run-card");
+  await expect(card.getByTestId("daily-running-mission")).toBeVisible();
   await expect(card).toContainText("First steps");
+  await expect(dialog).not.toContainText("Two runs in seven days");
+  for (const name of ["Plan a run tomorrow", "Choose a date", "Change plan", "Cancel plan"]) {
+    await expect(dialog.getByRole("button", { name })).toHaveCount(0);
+  }
+  await expect(dialog.getByRole("button", { name: "View saved run" })).toBeVisible();
   await page.screenshot({ path: resolve(artifacts, "01-first-save-360.png") });
   assert.equal((await apiGet("/personal-running", "")).status, 401);
   assert.equal((await apiGet(`/workouts/${first.saved.id}`, otherJwt)).status, 404);
   assert.equal((await (await apiGet("/personal-running", otherJwt)).json()).challenge.progress, 0);
 
-  await card.getByRole("button", { name: "Plan a run tomorrow" }).click();
-  await expect(card.getByRole("checkbox")).not.toBeChecked();
-  await card.getByText("Send me a reminder at this time").click();
-  await card.getByRole("button", { name: "Save plan" }).click();
-  await expect(card).toContainText("18:00");
-  await card.getByRole("button", { name: "Change plan" }).click();
-  await card.locator('input[type="time"]').fill("18:10");
-  await expect(card.getByRole("checkbox")).toBeChecked();
-  await card.getByRole("button", { name: "Save plan" }).click();
-  await expect(card).toContainText("18:10");
-  assert.equal((await (await apiGet("/personal-running")).json()).plan.reminderRequested, true);
-  await card.getByRole("button", { name: "Change plan" }).click();
-  await card.getByRole("checkbox").uncheck();
-  await card.locator('input[type="time"]').fill("18:11");
-  await card.getByRole("button", { name: "Save plan" }).click();
-  await expect(card).toContainText("18:11");
-  assert.equal((await (await apiGet("/personal-running")).json()).plan.reminderRequested, false);
-  await card.getByRole("button", { name: "Change plan" }).click();
-  await card.getByRole("checkbox").check();
-  await card.locator('input[type="time"]').fill("18:12");
-  await context.clearPermissions();
-  await card.getByRole("button", { name: "Save plan" }).click();
-  await expect(card).toContainText("18:12");
-  assert.equal((await (await apiGet("/personal-running")).json()).plan.reminderRequested, false);
-  await context.grantPermissions(["notifications", "geolocation"]);
-  await card.getByRole("button", { name: "Cancel plan" }).click();
-  await expect(card.getByRole("button", { name: "Cancel plan" })).toHaveCount(0);
-  await card.getByRole("button", { name: "Plan a run tomorrow" }).click();
-  await card.locator('input[type="time"]').fill("18:15");
-  await card.getByText("Send me a reminder at this time").click();
-  await card.getByRole("button", { name: "Save plan" }).click();
-  await expect(card).toContainText("18:15");
-  await page.screenshot({ path: resolve(artifacts, "02-plan-360.png") });
+  // The plan UI is gone, but a plan already stored on the server must still send its reminder.
+  const { planRevision } = await (await apiGet("/personal-running")).json();
+  const storedPlan = await apiWrite("/personal-running/plan", "PUT", {
+    revision: crypto.randomUUID(), previousRevision: planRevision, date: "2026-10-27",
+    time: "18:15", timeZone: "Asia/Kolkata", offset: "+05:30", reminderRequested: true,
+  });
+  assert.equal(storedPlan.status, 200, await storedPlan.clone().text());
+  assert.equal((await storedPlan.json()).plan.reminderRequested, true);
   await control("time", { now: "2026-10-27T12:44:59Z" });
   await control("tick");
   assert.deepEqual(await control("pushes"), []);
@@ -154,7 +134,7 @@ test("GPS save, reservation, timed push, ghost return and mobile layout", { skip
     await route.abort("failed");
   }, { times: 1 });
   const second = await record(page, true);
-  await expect(page.getByRole("dialog")).toContainText("2/2");
+  await expect(page.getByRole("dialog")).not.toContainText("Two runs in seven days");
   await expect(page.getByRole("dialog").getByText("Badge earned · Second run", { exact: true })).toHaveCount(1);
   assert.ok(second.submitted.ghostResult, "The saved GPS payload should include the ghost comparison");
   await expect(page.getByText(/Vs [0-9]/)).toBeVisible();
@@ -180,7 +160,7 @@ test("GPS save, reservation, timed push, ghost return and mobile layout", { skip
   assert.equal((await apiWrite("/personal-running/plan", "PUT", noPushPlan, otherJwt)).status, 409);
   assert.equal((await apiWrite(`/personal-running/plan/${noPushPlan.revision}/cancel`, "POST")).status, 409);
 
-  for (const [locale, [title, , report, retry]] of Object.entries(copy)) {
+  for (const [locale, [title, details, report, retry]] of Object.entries(copy)) {
     for (const width of [320, 360, 412]) {
       const mobile = await fixture(browser, width, locale, "2026-11-02T12:00:00Z", { notify: false });
       try {
@@ -204,7 +184,9 @@ test("GPS save, reservation, timed push, ghost return and mobile layout", { skip
         await mobile.go("/workout");
         await mobile.page.getByRole("button", { name: new RegExp(retry) }).click();
         const completion = mobile.page.getByRole("dialog");
-        await expect(completion.getByTestId("personal-run-card")).toContainText("2/2");
+        await expect(completion.getByTestId("daily-running-mission")).toBeVisible();
+        await expect(completion).not.toContainText(title);
+        await expect(completion.getByRole("button", { name: details, exact: true })).toBeVisible();
         await expect(completion.getByTestId("earned-run-badges")).toHaveCount(0);
         await checkControls(mobile.page, completion, `${locale}/${width} completion`);
         if (width === 320) await mobile.page.screenshot({ path: resolve(artifacts, `completion-${locale}-320.png`) });
