@@ -6,7 +6,6 @@ import { getAdminDashboard, type AdminDashboard } from "@/lib/api";
 import { LOCALES } from "@/lib/i18n";
 import { formatDistance } from "@/lib/units";
 import { useAuthUser } from "@/lib/useAuthUser";
-import { AcquisitionSection } from "./_components/AcquisitionSection";
 import { InternalTrafficToggle } from "./_components/InternalTrafficToggle";
 import { RetentionSection } from "./_components/RetentionSection";
 
@@ -129,8 +128,6 @@ export default function AdminDashboardPage() {
       </div>
 
       <RetentionSection user={user} />
-
-      <AcquisitionSection user={user} />
       <InternalTrafficToggle />
 
       <section className="mb-8 overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">

@@ -417,7 +417,6 @@ for (const [locale, [dashboardLabel, settingsLabel]] of Object.entries(dashboard
         if (pathname === "/api/admin/dashboard") {
           return route.fulfill({ json: { members: [], workouts: [], activities: [], feedback: [] } });
         }
-        if (pathname === "/api/admin/acquisition") return route.fulfill({ json: { totalSignups: 0, rows: [] } });
         const activity = { dau: 0, avgDau7d: 0, avgDauDays: 0, wau: 0, mau: 0 };
         return route.fulfill({ json: {
           referenceDate: "2026-09-22", referenceTimeZone: "Asia/Seoul", newSignups7d: 0,
