@@ -112,8 +112,8 @@ describe("/sb 재방문 지표 카드", () => {
       "—",
       "—",
     ]);
-    // 정의를 화면에 적는다
-    expect(screen.getByText(/가입 후 정확히 n일째/)).toBeTruthy();
+    // 정의를 한 줄로 화면에 적는다
+    expect(screen.getByText(/가입 n일째\(현지 날짜\)에 활동한 비율/)).toBeTruthy();
   });
 
   it("방문 기록이 아직 없으면 평균을 0이 아니라 —로 보여 준다", async () => {

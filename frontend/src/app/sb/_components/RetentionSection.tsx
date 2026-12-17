@@ -108,10 +108,7 @@ export function RetentionSection({ user }: { user: User }) {
           {data.gpsReturn ? (
             <div>
               <h3 className="font-semibold text-zinc-900">첫 GPS 러닝의 시작일 기준 7일 내 재러닝</h3>
-              <p className="mt-1 text-xs text-zinc-500">
-                처음 저장한 직접 GPS 기록을 기준으로 시작일 다음 날부터 7일째까지 달린 기록을 집계합니다.
-                방문은 첫 저장일 이후 7일을 별도로 관찰합니다.
-              </p>
+              <p className="mt-1 text-xs text-zinc-500">첫 GPS 저장 다음 날~7일째에 다시 달린 비율</p>
               <div className="mt-2 overflow-x-auto">
                 <table className="w-full min-w-[490px] text-left text-sm">
                   <thead className="bg-zinc-50"><tr>
@@ -154,6 +151,7 @@ export function RetentionSection({ user }: { user: User }) {
 
           <div>
             <h3 className="font-semibold text-zinc-900">가입 주별 재방문율 (최근 8주)</h3>
+            <p className="mt-1 text-xs text-zinc-500">D-n: 가입 n일째(현지 날짜)에 활동한 비율 · (활동/판정 가능) · 판정 전이면 —</p>
             <div className="mt-2 overflow-x-auto">
               <table className="w-full min-w-[860px] text-left text-sm">
                 <thead className="bg-zinc-50 text-xs font-medium text-zinc-500">
@@ -190,28 +188,6 @@ export function RetentionSection({ user }: { user: User }) {
               </table>
             </div>
           </div>
-
-          <ul className="list-disc space-y-1 rounded-xl bg-zinc-50 py-3 pl-8 pr-4 text-xs leading-5 text-zinc-500">
-            <li>
-              <b className="text-zinc-700">D-n 재방문율</b>: 가입 후 정확히 n일째(가입일 다음 날이 D1, 사용자 현지 날짜)에
-              활동한 가입자 비율. 그 사이 다른 날의 활동은 세지 않는다. 괄호는 (활동한 사람/판정 가능한 사람).
-            </li>
-            <li>
-              그 날이 사용자 현지 기준으로 아직 끝나지 않은 가입자는 분모에서 뺀다. 방문 기준은 수집 시작(첫 핑) 전
-              시간이 섞인 날짜도 판정하지 않는다 — 보통 배포 당일까지, KST 19시 이후 배포면 다음 날까지. 판정할
-              사람이 없으면 —.
-            </li>
-            <li>
-              <b className="text-zinc-700">DAU</b>: 그 날 활동한 사용자 수. <b className="text-zinc-700">최근 7일 평균</b>은
-              오늘을 뺀 어제까지 7일의 일평균(방문 기준은 수집 첫날 제외). <b className="text-zinc-700">WAU·MAU</b>는 오늘
-              포함 최근 7일·30일 동안 한 번이라도 활동한 사용자 수.
-            </li>
-            <li>
-              방문 기준은 로그인 상태로 앱·웹을 연 날(하루 1회 핑), 달리기 기준은 운동 기록이 시작된 날.
-              코호트는 가입 주(월~일), 탈퇴 회원 포함 · 운영자 제외. 탈퇴하면 그 회원의 방문 기록은 지워져
-              방문 기준 과거 수치가 소급해 조금 줄 수 있다.
-            </li>
-          </ul>
         </div>
       )}
     </section>
