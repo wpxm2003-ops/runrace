@@ -7,9 +7,7 @@ import { LOCALES } from "@/lib/i18n";
 import { formatDistance } from "@/lib/units";
 import { useAuthUser } from "@/lib/useAuthUser";
 import { AcquisitionSection } from "./_components/AcquisitionSection";
-import { FirstUseSection } from "./_components/FirstUseSection";
 import { InternalTrafficToggle } from "./_components/InternalTrafficToggle";
-import { InviteSection } from "./_components/InviteSection";
 import { RetentionSection } from "./_components/RetentionSection";
 
 const dateTime = (value: string) =>
@@ -130,11 +128,9 @@ export default function AdminDashboardPage() {
         <span className="rounded-pill bg-brand px-3 py-1.5 text-xs font-bold text-night">LIVE</span>
       </div>
 
-      <FirstUseSection user={user} />
       <RetentionSection user={user} />
 
       <AcquisitionSection user={user} />
-      <InviteSection user={user} />
       <InternalTrafficToggle />
 
       <section className="mb-8 overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright";
@@ -165,89 +165,38 @@ async function installFixtures(context, locale, unit, initialUser = profile, ove
   });
 }
 
-const emptyRate = { observed: 0, eligible: 0, waiting: 0, uncovered: 0 };
-const emptyTime = { within20Seconds: 0, within2Minutes: 0, within10Minutes: 0, over10Minutes: 0 };
-const emptyFirstUsePeriod = {
-  days: 1, from: "2026-12-17", signups: 0, clientWindowSignups: 0, clientObservedSignups: 0,
-  stages: {}, lastObserved: {}, buttons: {}, screenToButton: emptyTime, signupToButton: emptyTime,
-  signupToAction: emptyTime, nextDayVisit: emptyRate, secondGpsInWeek: emptyRate, zeroRetry24h: emptyRate,
-  zeroToValid24h: emptyRate,
-};
-const staffedFirstUsePeriod = {
-  ...emptyFirstUsePeriod, days: 7, from: "2026-12-11", signups: 4, clientWindowSignups: 4, clientObservedSignups: 2,
-  stages: { SIGNED_UP: 4, GPS_STARTED: 3, WORKOUT_SAVED: 3, GPS_VALID: 2, GPS_ZERO_SAVED: 1, INDOOR_VALID: 1,
-    NEXT_DAY_VISIT: 1, SECOND_GPS_VALID: 1, HOME_VIEW: 2, LOCATION_DENIED: 1, RESERVATION_SAVED: 1 },
-  lastObserved: { SIGNED_UP: 2, SECOND_GPS_VALID: 1, RESERVATION_SAVED: 1 },
-  buttons: { GPS_START_TAP: { selections: 3, members: 2 }, ZERO_RETRY_TAP: { selections: 1, members: 1 } },
-  screenToButton: { ...emptyTime, within20Seconds: 2 },
-  signupToButton: { ...emptyTime, within2Minutes: 1 },
-  signupToAction: { ...emptyTime, within10Minutes: 3 },
-  nextDayVisit: { observed: 1, eligible: 2, waiting: 1, uncovered: 1 },
-  secondGpsInWeek: { ...emptyRate, waiting: 4 },
-  zeroRetry24h: { ...emptyRate, observed: 1, eligible: 1 },
-  zeroToValid24h: { ...emptyRate, observed: 1, eligible: 1 },
-};
-
 for (const width of [320, 390]) {
-  test(`신규 이용 /sb · 합성 관리자 ${width}px`, async () => {
+  test(`/sb · 합성 관리자 ${width}px`, async () => {
     const context = await browser.newContext({
       viewport: { width, height: width === 320 ? 568 : 844 }, isMobile: true, hasTouch: true, locale: "ko-KR",
     });
     try {
       await installFixtures(context, "ko", "km", profile, (path) => {
         if (path === "/api/admin/dashboard") return { json: { members: [], workouts: [], feedback: [], activities: [] } };
-        if (path === "/api/admin/first-use") return { json: {
-          asOf: "2026-12-16T16:00:00Z",
-          clientCollectionFrom: "2026-12-11T00:00:00Z",
-          visitFirstObservedAt: "2026-12-08T11:00:00Z",
-          periods: [emptyFirstUsePeriod, staffedFirstUsePeriod, {
-            ...staffedFirstUsePeriod, days: 30, from: "2026-11-18", signups: 12,
-            nextDayVisit: { observed: 3, eligible: 6, waiting: 1, uncovered: 3 },
-          }],
-        } };
         if (path === "/api/admin/access") return { status: 204 };
         if (path.startsWith("/api/admin/")) return { status: 503, json: { error: "fixture_unavailable" } };
         return null;
       });
       const page = await context.newPage();
       await page.goto(`${origin}/sb`, { waitUntil: "domcontentloaded" });
-      const report = page.getByRole("region", { name: "신규 이용 전환" });
-      await visible(report.getByText("2026-12-11부터 가입 4명"));
-      await visible(report.getByText("소표본"));
-      await visible(report.getByText("관측 기간 진행 중"));
-      await visible(report.getByText("3회 · 2명"));
-      assert.equal(await report.getByText("0%", { exact: true }).count(), 0);
+      await visible(page.getByRole("heading", { name: "최근 가입자" }));
+      await visible(page.getByText("재방문 지표를 불러오지 못했습니다."));
+      assert.equal(await page.getByText("신규 이용 전환").count(), 0);
+      assert.equal(await page.getByText("대결 초대").count(), 0);
       const widths = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
       assert.deepEqual(widths, [width, width]);
-
-      const screenshots = process.env.RUNRACE_FIRST_USE_SCREENSHOTS;
-      if (screenshots) {
-        mkdirSync(screenshots, { recursive: true });
-        await page.screenshot({ path: resolve(screenshots, `sb-first-use-ko-${width}-viewport.png`) });
-        await report.screenshot({
-          path: resolve(screenshots, `sb-first-use-ko-${width}.png`),
-          style: "nav.fixed { visibility: hidden !important; }",
-        });
-      }
-
-      await report.getByRole("button", { name: "오늘" }).click();
-      await visible(report.getByText("선택한 기간에 집계할 신규 가입자가 없습니다."));
-      await visible(report.getByText("이 기간의 화면·버튼 수집 범위 없음"));
-      await report.getByRole("button", { name: "30일" }).click();
-      await visible(report.getByText("2026-11-18부터 가입 12명"));
-      await visible(report.getByText("50%", { exact: true }));
     } finally {
       await context.close();
     }
   });
 }
 
-test("신규 이용 /sb · 관리자 권한 없는 계정", async () => {
+test("/sb · 관리자 권한 없는 계정", async () => {
   const context = await browser.newContext({ viewport: { width: 320, height: 568 }, locale: "ko-KR" });
   let aggregateRequests = 0;
   try {
     await installFixtures(context, "ko", "km", profile, (path) => {
-      if (path === "/api/admin/first-use") aggregateRequests++;
+      if (path.startsWith("/api/admin/") && path !== "/api/admin/dashboard" && path !== "/api/admin/access") aggregateRequests++;
       if (path.startsWith("/api/admin/")) return { status: 403, json: { error: "admin_access_required" } };
       return null;
     });
@@ -255,7 +204,6 @@ test("신규 이용 /sb · 관리자 권한 없는 계정", async () => {
     await page.goto(`${origin}/sb`);
     await visible(page.getByText("관리자 권한이 필요합니다."));
     assert.equal(aggregateRequests, 0);
-    assert.equal(await page.getByRole("region", { name: "신규 이용 전환" }).count(), 0);
   } finally {
     await context.close();
   }
@@ -469,12 +417,7 @@ for (const [locale, [dashboardLabel, settingsLabel]] of Object.entries(dashboard
         if (pathname === "/api/admin/dashboard") {
           return route.fulfill({ json: { members: [], workouts: [], activities: [], feedback: [] } });
         }
-        if (pathname === "/api/admin/first-use") return route.fulfill({ json: {
-          asOf: fixedDate.toISOString(), clientCollectionFrom: null, visitFirstObservedAt: null,
-          periods: [emptyFirstUsePeriod, { ...emptyFirstUsePeriod, days: 7 }, { ...emptyFirstUsePeriod, days: 30 }],
-        } });
         if (pathname === "/api/admin/acquisition") return route.fulfill({ json: { totalSignups: 0, rows: [] } });
-        if (pathname === "/api/admin/invites") return route.fulfill({ json: { invited: 0, inviters: 0, joined: 0 } });
         const activity = { dau: 0, avgDau7d: 0, avgDauDays: 0, wau: 0, mau: 0 };
         return route.fulfill({ json: {
           referenceDate: "2026-09-22", referenceTimeZone: "Asia/Seoul", newSignups7d: 0,

@@ -259,7 +259,7 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
   assert.equal(counts.has("HOME_GPS_TAP"), false);
   assert.equal((await apiRequest("/api/admin/first-use", { token })).status, 403);
 
-  // Advance the isolated clock to show both mature and waiting denominators on the actual /sb page.
+  // Advance the isolated clock to check both mature and waiting denominators in the admin report.
   const interim = new Date(tomorrowMs + 2 * 86_400_000);
   await serverTime(interim);
   const week = (await report()).periods[1];
@@ -271,21 +271,6 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
   assert.equal(week.stages.MISSION_WORKOUT_SAVED, 1);
   assert.equal(week.stages.MISSION_NEXT_DAY_WORKOUT, 1);
   assert.equal(week.buttons.GPS_START_TAP.selections, counts.get("GPS_START_TAP"));
-  for (const width of [320, 390]) {
-    const sb = await fixture(browser, width, "ko", interim, { height: width === 320 ? 568 : 844 });
-    // Admin navigation uses the same loopback API, without moving the fixture clock.
-    await sb.go("/sb");
-    const section = sb.page.getByRole("region", { name: "신규 이용 전환" });
-    await expect(section).toContainText(/GPS 실제 시작\s*1\/1명/);
-    for (const period of ["오늘", "7일", "30일"]) {
-      const selected = section.getByRole("button", { name: period, exact: true });
-      await selected.click();
-      await expect(selected).toHaveAttribute("aria-pressed", "true");
-      assert.equal(await sb.page.evaluate(() => document.documentElement.scrollWidth), width);
-      if (period === "7일") await screenshot(sb.page, `sb-isolated-ko-${width}`);
-    }
-    await sb.context.close();
-  }
   await serverTime(new Date(tomorrowMs + 8 * 86_400_000));
   const month = (await report()).periods[2];
   assert.deepEqual(month.secondGpsInWeek, { observed: 1, eligible: 2, waiting: 0, uncovered: 0 });
