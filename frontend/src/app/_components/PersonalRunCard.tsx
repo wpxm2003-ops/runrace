@@ -116,17 +116,16 @@ function PlanForm({ data, save, dismiss, tomorrow, busy }: {
   );
 }
 
-export function PersonalRunCard({ user, completion = false, earned = [], home = false, showRule = true }: {
+export function PersonalRunCard({ user, completion = false, earned = [], showRule = true }: {
   user: User;
   completion?: boolean;
   earned?: RunBadge[];
-  home?: boolean;
   showRule?: boolean;
 }) {
   const { locale } = useLocale();
   const { unit } = useUnit();
   const s = runningText[locale];
-  const { data, error, mutate } = usePersonalRunning(user, home ? "HOME" : undefined);
+  const { data, error, mutate } = usePersonalRunning(user);
   const [form, setForm] = useState<"tomorrow" | "choose" | null>(null);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
@@ -140,12 +139,12 @@ export function PersonalRunCard({ user, completion = false, earned = [], home = 
   }, [completion, mutate]);
   const nextDayAt = data?.dailyMission?.nextDayAt;
   useEffect(() => {
-    if (!nextDayAt || (!home && !completion)) return;
+    if (!nextDayAt || !completion) return;
     const remaining = Date.parse(nextDayAt) - Date.now();
     if (remaining <= 0 || !Number.isFinite(remaining)) return;
     const timer = setTimeout(() => { void mutate(); }, remaining + 1000);
     return () => clearTimeout(timer);
-  }, [completion, home, mutate, nextDayAt]);
+  }, [completion, mutate, nextDayAt]);
 
   async function act(operation: () => Promise<PersonalRunning>) {
     if (busyRef.current) return;
@@ -185,39 +184,15 @@ export function PersonalRunCard({ user, completion = false, earned = [], home = 
 
   return (
     <section aria-label={s.challenge} data-testid="personal-run-card"
-      className={home ? "min-w-0 border-t border-line px-1 pt-1 pb-1 text-left"
-        : "min-w-0 rounded-card border border-line bg-panel p-4 text-left shadow-card"}>
+      className="min-w-0 rounded-card border border-line bg-panel p-4 text-left shadow-card">
       {data.dailyMission && completion && <DailyMissionCard mission={data.dailyMission} />}
-      {home && challengeComplete ? (
-        <details>
-          <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-ink">
-            <span className="ml-1">{s.challenge}</span>
-            <span className="ml-2 text-xs font-medium text-emerald-800">{s.done} · 2/2</span>
-          </summary>
-          <p className="pb-1 text-xs text-muted">{s.challengeBasis}</p>
-        </details>
-      ) : (
-        <>
-          <div className={`flex items-baseline justify-between gap-2 ${home ? "pt-1.5" : ""}`}>
-            {home ? <h3 className="text-sm font-semibold text-ink">{s.challenge}</h3>
-              : <h2 className="min-w-0 text-base font-black text-ink">{s.challenge}</h2>}
-            <strong className={home ? "shrink-0 text-xs text-muted"
-              : "shrink-0 rounded-lg bg-emerald-50 px-2 py-1 text-sm text-emerald-800"}>{challenge.progress}/2</strong>
-          </div>
-          {home ? (
-            <>
-              <p className="mt-1 text-xs text-muted">{s.challengeBasis}</p>
-              <p className="mt-1 text-xs text-muted">{challenge.phase === "FIRST_RUN" ? s.first : challengeCopy}</p>
-            </>
-          ) : (
-            <>
-              {challengeCopy && <p className="mt-1 text-sm text-muted">{challengeCopy}</p>}
-              {showRule && challenge.phase !== "FIRST_RUN" && completion && (
-                <p className="mt-1 text-xs text-muted">{firstWorkoutText[locale].rule}</p>
-              )}
-            </>
-          )}
-        </>
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="min-w-0 text-base font-black text-ink">{s.challenge}</h2>
+        <strong className="shrink-0 rounded-lg bg-emerald-50 px-2 py-1 text-sm text-emerald-800">{challenge.progress}/2</strong>
+      </div>
+      {challengeCopy && <p className="mt-1 text-sm text-muted">{challengeCopy}</p>}
+      {showRule && challenge.phase !== "FIRST_RUN" && completion && (
+        <p className="mt-1 text-xs text-muted">{firstWorkoutText[locale].rule}</p>
       )}
       {earned.length ? (
         <div className="mt-2 grid gap-1 text-sm font-bold text-emerald-800" role="status" data-testid="earned-run-badges">
@@ -225,7 +200,7 @@ export function PersonalRunCard({ user, completion = false, earned = [], home = 
         </div>
       ) : null}
       {challengeComplete && !data.badges.includes(nextBadge) ? (
-        <p className={home ? "text-xs text-muted" : "mt-2 text-sm text-ink"}>{s.next} · <RunBadgeLabel badge={nextBadge} /> {nextProgress}</p>
+        <p className="mt-2 text-sm text-ink">{s.next} · <RunBadgeLabel badge={nextBadge} /> {nextProgress}</p>
       ) : null}
       {plan ? (
         <div role="status" className="mt-3 break-words rounded-xl bg-zinc-50 p-3 text-sm">
@@ -242,9 +217,9 @@ export function PersonalRunCard({ user, completion = false, earned = [], home = 
         })} /> : (
         <div className="mt-3 flex flex-wrap gap-2">
           {challenge.phase === "EXPIRED" ? (
-            <button type="button" className={home ? secondary : primary} disabled={busy} onClick={() => void act(() => restartRunChallenge(user))}>{s.restart}</button>
-          ) : !completion && (!home || data.ghostId) ? (
-            <button type="button" className={home ? secondary : primary} onClick={() => nativeNavigate(runHref)}>
+            <button type="button" className={primary} disabled={busy} onClick={() => void act(() => restartRunChallenge(user))}>{s.restart}</button>
+          ) : !completion ? (
+            <button type="button" className={primary} onClick={() => nativeNavigate(runHref)}>
               {data.ghostId ? s.ghost : s.start}
             </button>
           ) : null}

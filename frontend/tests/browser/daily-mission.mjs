@@ -168,7 +168,7 @@ test("daily mission uses saved integer meters, persists across dates, and render
   await expect(distance).toHaveText(/300\s*m\s*\/\s*500\s*m/);
   await expect(mission).toContainText(/200\s*m 남음/);
   await expect(mission.getByTestId("tomorrow-mission")).toHaveText(/내일 목표 · 500\s*m/);
-  await expect(page.getByTestId("personal-run-card")).toContainText("1/2");
+  await expect(page.getByTestId("personal-run-card")).toHaveCount(0);
   await page.screenshot({ path: resolve(root, "300-left-200-ko-390.png") });
 
   await seed(18, 199);

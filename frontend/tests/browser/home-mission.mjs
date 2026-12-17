@@ -76,7 +76,7 @@ test("home mission above one action pair, with isolated goal states and the prio
       await before.go("/");
       const page = before.page;
       await expect(distance(page)).toHaveText(/0\s*m\s*\/\s*1\.5\s*km/);
-      await expect(page.getByTestId("personal-run-card")).toContainText("2/2");
+      await expect(page.getByTestId("personal-run-card")).toHaveCount(0);
       await expect(page.getByTestId("weekly-goal-card")).toHaveAttribute("data-state", "none");
       await expect(indoorLinks(page)).toHaveCount(2);
       await expect(indoorLinks(page).first()).toBeInViewport();
@@ -95,17 +95,10 @@ test("home mission above one action pair, with isolated goal states and the prio
     await checkFirstFold(page, width, "ko");
     const weekly = page.getByRole("region", { name: "주간 러닝" });
     await expect(weekly.getByTestId("weekly-goal-card")).toHaveAttribute("data-state", "none");
-    const details = weekly.locator("summary").filter({ hasText: "도전 완료 · 2/2" });
-    await expect(details.locator("..")).not.toHaveAttribute("open", "");
-    await expect(weekly).toContainText("주간 목표 2주 연속 달성");
+    await expect(weekly).not.toContainText("7일 안에 두 번 달리기");
+    await expect(weekly.getByRole("button", { name: "날짜 선택", exact: true })).toHaveCount(0);
     await capture(page, `after-ko-${width}`);
     await capture(page, `after-full-ko-${width}`, true);
-    await details.focus();
-    await page.keyboard.press("Enter");
-    await expect(weekly.getByText("서로 다른 날에 GPS로 300m 이상씩 2회")).toBeVisible();
-    await weekly.getByRole("button", { name: "날짜 선택", exact: true }).click();
-    await expect(weekly.locator('input[type="date"]')).toBeVisible();
-    await weekly.getByRole("button", { name: "닫기", exact: true }).click();
     await page.getByRole("region", { name: title.ko }).locator('a[href="/workout"]').focus();
     await page.keyboard.press("Tab");
     await expect(indoorLinks(page)).toBeFocused();

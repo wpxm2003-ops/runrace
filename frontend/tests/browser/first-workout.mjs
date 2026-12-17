@@ -248,8 +248,7 @@ test("GPS permission recovery, protected finish, offline 0 m, 299/300/355 m, pla
   await setServerTime(tomorrow);
   await page.clock.setSystemTime(new Date(tomorrow));
   await go("/");
-  await expect(page.getByTestId("personal-run-card")).toContainText("1/2");
-  await expect(page.getByTestId("personal-run-card")).toContainText("Next run");
+  await expect(page.getByTestId("personal-run-card")).toHaveCount(0);
   await screenshot(page, "return-next-day-en-390");
   await go("/workout");
   await expect(page.getByRole("button", { name: "Start", exact: true })).toBeDisabled();

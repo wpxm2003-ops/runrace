@@ -83,12 +83,11 @@ test("GPS save, reservation, timed push, ghost return and mobile layout", { skip
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await go("/");
-  let card = page.getByTestId("personal-run-card");
-  await expect(card).toContainText("0/2");
+  await expect(page.getByTestId("personal-run-card")).toHaveCount(0);
   await page.getByRole("link", { name: "Start mission with GPS", exact: true }).click();
   await control("time", { now: "2026-10-26T12:12:00Z" });
   const first = await record(page, false);
-  card = page.getByRole("dialog").getByTestId("personal-run-card");
+  let card = page.getByRole("dialog").getByTestId("personal-run-card");
   await expect(card).toContainText("1/2");
   await expect(card).toContainText("Nov 2, 2026");
   await expect(card).toContainText("First steps");
@@ -144,9 +143,8 @@ test("GPS save, reservation, timed push, ghost return and mobile layout", { skip
   await page.clock.setSystemTime(new Date(nextDay));
   await control("time", { now: "2026-10-27T12:55:00Z" });
   await go("/");
-  card = page.getByTestId("personal-run-card");
-  await expect(card).toContainText("1/2");
-  await card.getByRole("button", { name: "Race your previous run" }).click();
+  await expect(page.getByTestId("personal-run-card")).toHaveCount(0);
+  await go("/workout?ghost=recommend");
   await expect(page.getByText(/Racing/)).toBeVisible();
   // Save a D+1 GPS workout after the account's local date has advanced, and lose the first badge response.
   await control("time", { now: "2026-10-29T12:55:00Z" });
@@ -182,18 +180,15 @@ test("GPS save, reservation, timed push, ghost return and mobile layout", { skip
   assert.equal((await apiWrite("/personal-running/plan", "PUT", noPushPlan, otherJwt)).status, 409);
   assert.equal((await apiWrite(`/personal-running/plan/${noPushPlan.revision}/cancel`, "POST")).status, 409);
 
-  for (const [locale, [title, save, report, retry]] of Object.entries(copy)) {
+  for (const [locale, [title, , report, retry]] of Object.entries(copy)) {
     for (const width of [320, 360, 412]) {
       const mobile = await fixture(browser, width, locale, "2026-11-02T12:00:00Z", { notify: false });
       try {
         await mobile.go("/");
-        const home = mobile.page.getByRole("region", { name: title, exact: true });
-        await expect(home).toContainText("2/2");
-        await checkControls(mobile.page, home, `${locale}/${width} home`);
-        await home.getByRole("button").last().click();
-        await expect(home.getByRole("button", { name: save, exact: true })).toBeVisible();
-        await checkControls(mobile.page, home, `${locale}/${width} reservation`);
-        if (width === 320) await mobile.page.screenshot({ path: resolve(artifacts, `plan-${locale}-320.png`) });
+        await expect(mobile.page.getByTestId("weekly-goal-card")).toBeVisible();
+        await expect(mobile.page.getByRole("region", { name: title, exact: true })).toHaveCount(0);
+        await checkControls(mobile.page, mobile.page.locator("main"), `${locale}/${width} home`);
+        if (width === 320) await mobile.page.screenshot({ path: resolve(artifacts, `home-${locale}-320.png`) });
         await mobile.go("/records");
         const growth = mobile.page.getByTestId("running-growth").filter({ visible: true });
         await expect(growth).toHaveCount(1);

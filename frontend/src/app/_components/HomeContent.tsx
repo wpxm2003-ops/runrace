@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { PageLayout } from "@/app/_components/PageLayout";
 import { WeeklyGoalCard } from "@/app/_components/WeeklyGoalCard";
-import { PersonalRunCard } from "@/app/_components/PersonalRunCard";
 import { DailyMissionCard, dailyMissionText } from "@/app/_components/DailyMissionCard";
 import { WeeklyGoalSheet } from "@/app/_components/WeeklyGoalSheet";
 import { WelcomeOnboarding, useWelcomeOnboarding } from "@/app/_components/WelcomeOnboarding";
@@ -139,7 +138,6 @@ export default function HomeContent() {
             loading={authRestoring || personal.isLoading || legacyGoal.isLoading}
             onOpen={() => setGoalSheetOpen(true)}
           />
-          {user && <PersonalRunCard key={user.uid} user={user} home />}
         </section>
       ) : null}
 

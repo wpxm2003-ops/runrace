@@ -233,7 +233,7 @@ test("Optional analytics, real UI taps and signup-to-return funnel agree with is
   await page.clock.setSystemTime(tomorrow);
   await serverTime(tomorrow);
   await go("/");
-  await expect(page.getByTestId("personal-run-card")).toContainText("Next run");
+  await expect(page.getByTestId("personal-run-card")).toHaveCount(0);
   await screenshot(page, "next-day-en-390");
   await go("/workout");
   await start(page);
